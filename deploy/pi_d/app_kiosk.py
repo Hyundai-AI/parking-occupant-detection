@@ -1,7 +1,12 @@
-"""출력 Pi(D) 터치스크린 실행기: 판정 Pi(C)의 이용자 안내 화면을 전체화면으로 띄운다.
+"""출력 Pi(D) 실행기: 판정 Pi(C)의 판정에 맞춰 화면(터치스크린)과 음성(스피커)·신호등을 함께 출력한다.
 
-    python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080      (실기)
+    python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080      (실기: 화면 + 음성 + 신호등)
+    python3 deploy/pi_d/app_kiosk.py --server ... --no-output           (화면만. 음성은 따로 띄울 때)
     python3 deploy/pi_d/app_kiosk.py --demo --windowed                  (판정 Pi 없이 화면 시연)
+
+화면과 음성은 같은 /api/events를 받아 같은 판정을 동시에 출력한다 (output_runner.py 설명 참고).
+    화면          이 프로세스 (PyQt5 브라우저 창 -> C의 web/screen)
+    음성·신호등   자식 프로세스 python -m psafe --config (config/output_d.yaml + 아래 옵션)
 
 이 프로그램은 판정하지 않고, 상태도 갖지 않는다 (docs/UI_SCREEN.md, docs/ARCHITECTURE.md §5).
 화면(web/screen/)은 C의 상태 서버가 제공하고, 화면 JS가 C의 /api/events를 직접 받는다.
@@ -13,7 +18,7 @@
     * Chromium --kiosk 대신 쓰는 실행기다. 둘 중 하나만 쓰면 된다.
 
 Pi D 설치: sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk
-음성·신호등은 이 프로그램이 아니라 출력 프로그램이 맡는다: python -m psafe --config config/output_d.yaml
+음성·신호등 출력에는 psafe 기본 의존성이 필요하다: sudo apt install -y python3-numpy python3-yaml python3-serial
 """
 
 import argparse
@@ -39,6 +44,9 @@ except ImportError:
     print("[오류] PyQt5 / QtWebEngine이 없습니다:")
     print("  sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk")
     sys.exit(1)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from output_runner import OutputProcess, build_output_config, default_voice_player, load_yaml  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCREEN_DIR = REPO / "web" / "screen"
@@ -118,6 +126,12 @@ def main() -> int:
     p.add_argument("--debug", action="store_true", help="카메라별 상태 줄 표시 (?debug=1)")
     p.add_argument("--windowed", action="store_true", help="전체화면 대신 일반 창 (테스트용)")
     p.add_argument("--hide-cursor", action="store_true", help="마우스 커서 숨기기 (터치 전용)")
+    p.add_argument("--no-output", action="store_true", help="음성·신호등 출력 프로그램을 띄우지 않음 (화면만)")
+    p.add_argument("--output-config", default="config/output_d.yaml", help="출력 프로그램 기본 설정")
+    p.add_argument("--voice", choices=["command", "winsound", "log"], default=default_voice_player(),
+                   help="음성 재생기: command=aplay(Pi), winsound(Windows PC), log=소리 없이 로그만")
+    p.add_argument("--voice-dir", default=None, help="음성 파일 폴더 (기본 assets/voice)")
+    p.add_argument("--light-port", default=None, help="신호등 ESP32 시리얼 포트 (예: /dev/ttyUSB0). 없으면 가짜 ESP32")
     args, qt_args = p.parse_known_args()
 
     if args.demo:
@@ -134,7 +148,31 @@ def main() -> int:
     print(" - 종료      : ESC  /  새로고침 : Ctrl+R")
     print("=" * 60)
 
+    output = None
+    if args.demo or args.no_output:
+        print(" - 음성·신호등: 끔" + (" (시연 모드는 판정 Pi가 없어 화면만)" if args.demo else ""))
+    else:
+        try:
+            cfg = build_output_config(load_yaml(args.output_config), args.server, args.voice,
+                                      args.voice_dir, args.light_port)
+            output = OutputProcess(cfg)
+            print(f" - 음성·신호등: 재생기 {args.voice}, 신호등 {args.light_port or '가짜 ESP32(로그)'}")
+        except (ImportError, OSError, KeyError) as e:
+            print(f"[kiosk] 음성·신호등 출력을 시작할 수 없음 ({e}). 화면만 띄웁니다.")
+            print("        Pi: sudo apt install -y python3-numpy python3-yaml python3-serial")
+
     app = QApplication([sys.argv[0], *qt_args, *_FLAGS])
+    # pkill 등 SIGTERM에도 정상 종료 경로(aboutToQuit -> 출력 프로그램 정리)를 타게 한다.
+    # 파이썬 신호 처리가 돌 수 있게 Qt 이벤트 루프를 주기적으로 깨운다.
+    import signal as _signal
+    _signal.signal(_signal.SIGTERM, lambda *_: app.quit())
+    _wake = QTimer(interval=300, timeout=lambda: None)
+    _wake.start()
+    if output is not None:
+        output.poll()                                           # 바로 시작
+        watchdog = QTimer(interval=500, timeout=output.poll)    # 죽으면 3초 뒤 다시 띄움
+        watchdog.start()
+        app.aboutToQuit.connect(output.stop)
     view = KioskView(url, args.windowed, args.hide_cursor)
     screen = app.primaryScreen().geometry()
     print(f" - 디스플레이: {screen.width()} x {screen.height()}")

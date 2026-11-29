@@ -185,8 +185,8 @@
 
   function onState(text) {
     if (rx.feed(text)) {
-      const dot = $("live-dot");
-      dot.classList.toggle("on");                    // 메시지마다 깜빡임
+      $("live-dot").classList.toggle("on");          // 메시지마다 깜빡임
+      render();                                      // 받는 즉시 그린다 (음성 출력과 시차를 줄임)
     }
   }
 

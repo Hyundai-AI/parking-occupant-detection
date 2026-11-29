@@ -255,11 +255,11 @@ data: {"v":1,"seq":1234,...}
 # Pi C: 판정 + 출력 상태 서버
 python -m psafe --config config/hub_c.yaml
 
-# Pi D: 출력 프로그램 (음성 · 신호등)
-python -m psafe --config config/output_d.yaml
+# Pi D: 화면 + 음성 + 신호등 (명령 하나. 출력 프로그램을 자식 프로세스로 함께 띄움)
+python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080 --light-port /dev/ttyUSB0
 
-# Pi D: 화면 (둘 중 하나)
-python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                  # 권장: C에 연결 못 하면 빨간 화면 + 재시도
+# Pi D (다른 방법): 출력 프로그램(음성 · 신호등)과 화면(Chromium)을 따로 실행
+python -m psafe --config config/output_d.yaml
 chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/        # 배포판에 따라 chromium-browser
 ```
 
