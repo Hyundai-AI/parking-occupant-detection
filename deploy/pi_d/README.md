@@ -32,6 +32,16 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 
 Chromium을 쓸 수 있으면 실행기 대신 `chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/`도 됩니다. 이 경우 C가 꺼져 있을 때 오류 페이지가 남으므로, 실행기 쪽이 더 안전합니다.
 
+## 안내 음성 (스피커)
+
+음성은 화면이 아니라 출력 프로그램이 재생합니다. 음성 파일(`assets/voice/*.wav`)은 PC에서 `python -m psafe.tools.make_voice`로 만들어 커밋하거나 Pi D에 복사합니다.
+
+```bash
+aplay assets/voice/idle.wav                 # 스피커 확인 (안 들리면 sudo raspi-config > System Options > Audio)
+# config/output_d.yaml: server를 C 주소로, voice를 { player: command, options: { directory: assets/voice } }로
+python -m psafe --config config/output_d.yaml
+```
+
 ## 부팅 시 자동 실행
 
 ```bash

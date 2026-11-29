@@ -58,6 +58,7 @@ def test_samples_still_valid():
 # ---- 가짜 허브 -------------------------------------------------------------
 
 EXPECTED = {   # 키 -> (출력 상태, 화면 색, 운행 허가)
+    "boot": ("UNKNOWN", "red", False),
     "1": ("IDLE", "green", True),
     "2": ("CHECKING", "yellow", False),
     "3": ("CHECKING", "yellow", False),

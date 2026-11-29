@@ -13,5 +13,7 @@ output_client:
 sinks:
   - name: light           # 신호등. 실기: { output: serial, options: { port: /dev/ttyUSB0 } }
     options: { output: mock_mcu }
-  - name: voice           # 음성. 실기: { player: command, options: { directory: assets/voice } }
+  - name: voice           # 음성 파일: python -m psafe.tools.make_voice -> assets/voice/*.wav
     options: { player: log }
+    # 실기 Pi D (aplay):   options: { player: command, options: { directory: assets/voice } }
+    # 개발 PC (Windows):   options: { player: winsound, options: { directory: assets/voice } }

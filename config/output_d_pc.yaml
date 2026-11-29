@@ -1,0 +1,17 @@
+# 출력 프로그램을 개발 PC(Windows)에서 시험: 가짜 ESP32(로그) + 스피커로 음성 재생.
+#   1) python -m psafe.tools.make_voice                 (assets/voice/*.wav 만들기, 한 번)
+#   2) python -m psafe.tools.fake_hub --open            (가짜 판정 Pi C, 숫자 키)
+#   3) python -m psafe --config config/output_d_pc.yaml (다른 터미널에서. 키를 누를 때마다 음성)
+# 실기 Pi D는 config/output_d.yaml (player: command = aplay)
+
+output_client:
+  server: http://127.0.0.1:8080
+  stale_ms: 1000
+  heartbeat_ms: 200
+  reconnect_s: 1.0
+
+sinks:
+  - name: light
+    options: { output: mock_mcu }
+  - name: voice
+    options: { player: winsound, options: { directory: assets/voice } }
