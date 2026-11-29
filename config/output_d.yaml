@@ -1,4 +1,5 @@
 # 출력 Pi (D): 판정하지 않는다. C의 상태 서버를 받아 신호등·음성으로 그대로 출력한다 (docs/UI_SCREEN.md §4).
+# 실기에서는 deploy/pi_d/app_kiosk.py가 이 파일을 읽어 server·LED·음성 옵션을 덮어쓰고 화면과 함께 띄운다.
 # 화면은 이 프로그램이 아니라 Chromium이 C에 직접 접속한다:
 #   chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/
 #
@@ -7,12 +8,15 @@
 output_client:
   server: http://127.0.0.1:8080
   stale_ms: 1000          # C의 메시지가 이보다 오래 없으면 빨간 신호등 + "확인할 수 없습니다"
-  heartbeat_ms: 200       # ESP32에 보내는 주기 (워치독 500 ms보다 짧게)
+  heartbeat_ms: 200       # 신호등·음성 갱신 주기 (LED·ESP32 워치독 500 ms보다 짧게)
   reconnect_s: 1.0
 
 sinks:
-  - name: light           # 신호등. 실기: { output: serial, options: { port: /dev/ttyUSB0 } }
-    options: { output: mock_mcu }
+  - name: led             # 신호등 LED를 Pi D GPIO로 직접 (BCM 번호). 실기: backend: gpiozero
+    options: { backend: mock, pins: { red: 17, yellow: 27, green: 22 } }
+  # ESP32 신호등을 쓸 때는 led 대신:
+  # - name: light
+  #   options: { output: serial, options: { port: /dev/ttyUSB0 } }
   - name: voice           # 음성 파일: python -m psafe.tools.make_voice -> assets/voice/*.wav
     options: { player: log }
     # 실기 Pi D (aplay):   options: { player: command, options: { directory: assets/voice } }

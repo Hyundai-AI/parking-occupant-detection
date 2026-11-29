@@ -28,13 +28,35 @@ def test_server_follows_screen_server():
     assert BASE["output_client"]["server"] == "http://127.0.0.1:8080"          # 원본은 그대로
 
 
-def test_voice_and_light_overrides_make_a_valid_output_config():
-    cfg = runner.build_output_config(BASE, "http://c:8080", voice_player="command", light_port="/dev/ttyUSB0")
+def test_voice_and_led_overrides_make_a_valid_output_config():
+    pins = runner.parse_pins("5, 6, 13")
+    cfg = runner.build_output_config(BASE, "http://c:8080", voice_player="command", light="led",
+                                     led_pins=pins, permit_pin=26)
     sinks = {s["name"]: s["options"] for s in cfg["sinks"]}
+    assert "light" not in sinks                                                  # 신호등은 하나만
+    assert sinks["led"] == {"backend": "gpiozero", "pins": {"red": 5, "yellow": 6, "green": 13}, "permit_pin": 26}
     assert sinks["voice"]["player"] == "command"
     assert sinks["voice"]["options"]["directory"].endswith(str(Path("assets") / "voice"))
-    assert sinks["light"] == {"output": "serial", "options": {"port": "/dev/ttyUSB0"}}
     parse_output_config(cfg)                                                     # 출력 프로그램이 받아들이는 형식
+
+
+def test_light_choices():
+    mock = runner.build_output_config(BASE, "http://c:8080", light="mock")
+    assert [s for s in mock["sinks"] if s["name"] == "led"][0]["options"]["backend"] == "mock"
+    esp = runner.build_output_config(BASE, "http://c:8080", light="esp32", light_port="/dev/ttyUSB0")
+    names = [s["name"] for s in esp["sinks"]]
+    assert "light" in names and "led" not in names
+    with pytest.raises(ValueError):
+        runner.build_output_config(BASE, "http://c:8080", light="esp32")                # 포트 없음
+    with pytest.raises(ValueError):
+        runner.parse_pins("17,27")
+
+
+def test_red_hold_is_harmless_without_gpio():
+    logs = []
+    h = runner.RedHold({"red": 17, "yellow": 27, "green": 22}, log=logs.append)
+    h.hold()                    # PC·CI: gpiozero 없음 -> 아무것도 하지 않음 (예외 없음)
+    h.release()
 
 
 def test_log_player_has_no_options():

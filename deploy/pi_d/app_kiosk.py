@@ -1,6 +1,6 @@
-"""출력 Pi(D) 실행기: 판정 Pi(C)의 판정에 맞춰 화면(터치스크린)과 음성(스피커)·신호등을 함께 출력한다.
+"""출력 Pi(D) 실행기: 판정 Pi(C)의 판정에 맞춰 화면(터치스크린)·음성(USB 스피커)·신호등 LED(GPIO)를 함께 출력한다.
 
-    python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080      (실기: 화면 + 음성 + 신호등)
+    python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080      (실기: 화면 + 음성 + LED)
     python3 deploy/pi_d/app_kiosk.py --server ... --no-output           (화면만. 음성은 따로 띄울 때)
     python3 deploy/pi_d/app_kiosk.py --demo --windowed                  (판정 Pi 없이 화면 시연)
 
@@ -18,7 +18,7 @@
     * Chromium --kiosk 대신 쓰는 실행기다. 둘 중 하나만 쓰면 된다.
 
 Pi D 설치: sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk
-음성·신호등 출력에는 psafe 기본 의존성이 필요하다: sudo apt install -y python3-numpy python3-yaml python3-serial
+음성·신호등 출력에 필요한 것: sudo apt install -y python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
 """
 
 import argparse
@@ -46,7 +46,8 @@ except ImportError:
     sys.exit(1)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from output_runner import OutputProcess, build_output_config, default_voice_player, load_yaml  # noqa: E402
+from output_runner import (OutputProcess, RedHold, build_output_config, default_light,  # noqa: E402
+                           default_voice_player, load_yaml, parse_pins)
 
 REPO = Path(__file__).resolve().parents[2]
 SCREEN_DIR = REPO / "web" / "screen"
@@ -131,7 +132,11 @@ def main() -> int:
     p.add_argument("--voice", choices=["command", "winsound", "log"], default=default_voice_player(),
                    help="음성 재생기: command=aplay(Pi), winsound(Windows PC), log=소리 없이 로그만")
     p.add_argument("--voice-dir", default=None, help="음성 파일 폴더 (기본 assets/voice)")
-    p.add_argument("--light-port", default=None, help="신호등 ESP32 시리얼 포트 (예: /dev/ttyUSB0). 없으면 가짜 ESP32")
+    p.add_argument("--light", choices=["led", "mock", "esp32"], default=default_light(),
+                   help="신호등: led=Pi D GPIO LED(기본, Pi), mock=로그만(PC), esp32=ESP32 시리얼")
+    p.add_argument("--led-pins", default="17,27,22", help="LED BCM 핀 번호 빨강,노랑,초록 (기본 17,27,22)")
+    p.add_argument("--permit-pin", type=int, default=None, help="모의 운행 허가 출력 핀 (릴레이 등, 선택)")
+    p.add_argument("--light-port", default=None, help="--light esp32일 때 시리얼 포트 (예: /dev/ttyUSB0)")
     args, qt_args = p.parse_known_args()
 
     if args.demo:
@@ -153,13 +158,16 @@ def main() -> int:
         print(" - 음성·신호등: 끔" + (" (시연 모드는 판정 Pi가 없어 화면만)" if args.demo else ""))
     else:
         try:
-            cfg = build_output_config(load_yaml(args.output_config), args.server, args.voice,
-                                      args.voice_dir, args.light_port)
-            output = OutputProcess(cfg)
-            print(f" - 음성·신호등: 재생기 {args.voice}, 신호등 {args.light_port or '가짜 ESP32(로그)'}")
-        except (ImportError, OSError, KeyError) as e:
+            pins = parse_pins(args.led_pins)
+            cfg = build_output_config(load_yaml(args.output_config), args.server, args.voice, args.voice_dir,
+                                      args.light, pins, args.permit_pin, args.light_port)
+            output = OutputProcess(cfg, red_hold=RedHold(pins) if args.light == "led" else None)
+            light = {"led": f"GPIO LED 빨강{pins['red']} 노랑{pins['yellow']} 초록{pins['green']}",
+                     "mock": "LED 로그만", "esp32": f"ESP32 {args.light_port}"}[args.light]
+            print(f" - 음성: {args.voice}  /  신호등: {light}")
+        except (ImportError, OSError, KeyError, ValueError) as e:
             print(f"[kiosk] 음성·신호등 출력을 시작할 수 없음 ({e}). 화면만 띄웁니다.")
-            print("        Pi: sudo apt install -y python3-numpy python3-yaml python3-serial")
+            print("        Pi: sudo apt install -y python3-numpy python3-yaml python3-gpiozero python3-lgpio")
 
     app = QApplication([sys.argv[0], *qt_args, *_FLAGS])
     # pkill 등 SIGTERM에도 정상 종료 경로(aboutToQuit -> 출력 프로그램 정리)를 타게 한다.
