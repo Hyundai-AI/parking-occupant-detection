@@ -1,0 +1,105 @@
+/* 이용자 안내 화면. 기준 크기 1024x600 (app.js의 fitToScreen이 실제 화면에 맞춰 늘리고 줄인다).
+   외부 글꼴·CSS 프레임워크를 쓰지 않는다 (인터넷 없이 동작). Pi: sudo apt install fonts-noto-cjk */
+
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+html, body {
+  width: 100%; height: 100%; margin: 0; overflow: hidden;
+  background: #080d1a; color: #fff;
+  font-family: "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+#root {
+  position: absolute; top: 0; left: 0; width: 1024px; height: 600px;
+  transform-origin: 0 0; overflow: hidden;
+  display: flex; flex-direction: column; padding: 18px 22px 12px;
+  background: #080d1a;
+  --c: #ef4444; --c-soft: rgba(239, 68, 68, 0.14); --c-line: rgba(239, 68, 68, 0.65);
+  transition: background-color 0.25s;
+}
+/* 화면 색 = display.color. 색만으로 구분하지 않도록 제목·아이콘이 항상 함께 나온다 (UI_SCREEN §4-5) */
+#root.lv-green  { --c: #10b981; --c-soft: rgba(16, 185, 129, 0.14); --c-line: rgba(16, 185, 129, 0.65); background: #06140f; }
+#root.lv-yellow { --c: #f59e0b; --c-soft: rgba(245, 158, 11, 0.14); --c-line: rgba(245, 158, 11, 0.65); background: #141006; }
+#root.lv-red    { --c: #ef4444; --c-soft: rgba(239, 68, 68, 0.14);  --c-line: rgba(239, 68, 68, 0.65);  background: #160a0c; }
+
+svg.ic { width: 22px; height: 22px; flex: none; }
+svg.ic-big { width: 92px; height: 92px; flex: none; color: var(--c); }
+svg.ic-red { color: #ef4444; }
+
+/* ---- 상단 ---- */
+.top { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid #1f2937; }
+.top-title { text-align: center; }
+.top-main { font-size: 17px; font-weight: 700; color: var(--c); }
+.top-sub { font-size: 12px; color: #9ca3af; margin-top: 2px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 14px; border: 1px solid transparent; color: #fff;
+  font: inherit; font-size: 16px; font-weight: 800; padding: 11px 20px; cursor: pointer;
+}
+.btn:active { transform: scale(0.97); }
+.btn-ghost { background: #1f2937; border-color: #4b5563; }
+.btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); }
+.btn-wide { flex: 1; padding: 15px 20px; font-size: 18px; }
+.btn-blue { background: #2563eb; }
+.btn-gray { background: #374151; }
+.btn-red  { background: #dc2626; }
+.modal-box > .btn-wide { align-self: stretch; }
+.btn-row { display: flex; gap: 14px; width: 100%; margin-top: 6px; }
+
+/* ---- 가운데 ---- */
+.body { flex: 1; display: flex; gap: 18px; padding: 16px 0; min-height: 0; }
+.card {
+  flex: 1; display: flex; align-items: center; gap: 26px; padding: 26px 30px;
+  border-radius: 26px; border: 2px solid var(--c-line); background: var(--c-soft);
+}
+.card-action { flex: 0.8; border-color: #3b82f6; background: rgba(59, 130, 246, 0.12); }
+.card-action svg.ic-big { color: #60a5fa; width: 76px; height: 76px; }
+.status-tag {
+  display: inline-block; font-size: 15px; font-weight: 800; color: var(--c);
+  border: 1px solid var(--c-line); border-radius: 999px; padding: 3px 12px; margin-bottom: 10px;
+}
+.status-tag:empty { display: none; }
+.status-title { margin: 0 0 12px; font-size: 44px; line-height: 1.2; font-weight: 900; color: var(--c); letter-spacing: -0.5px; }
+.status-message { margin: 0; font-size: 22px; line-height: 1.5; color: #e5e7eb; font-weight: 500; }
+.action-label { font-size: 14px; color: #93c5fd; font-weight: 700; margin-bottom: 6px; }
+.action-title { font-size: 30px; font-weight: 900; line-height: 1.25; margin-bottom: 8px; }
+.action-message { margin: 0; font-size: 18px; line-height: 1.5; color: #dbeafe; }
+
+/* ---- 카메라별 상태 (debug) ---- */
+.nodes { display: flex; gap: 8px; padding-bottom: 8px; font-size: 12px; font-family: monospace; }
+.node { padding: 4px 10px; border-radius: 8px; background: #1f2937; border: 1px solid #374151; }
+.node.dead { border-color: #ef4444; color: #fca5a5; }
+
+/* ---- 하단 ---- */
+.bottom { display: flex; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px solid #1f2937; font-size: 13px; color: #9ca3af; }
+.live { display: flex; align-items: center; gap: 8px; min-width: 260px; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: #4b5563; transition: background-color 0.1s; }
+.live-dot.on { background: var(--c); }
+.site { font-family: monospace; letter-spacing: 1px; }
+.clock { font-family: monospace; font-size: 16px; color: #d1d5db; min-width: 260px; text-align: right; }
+
+.demo-bar {
+  position: absolute; left: 50%; top: 4px; transform: translateX(-50%);
+  background: #7c3aed; color: #fff; font-size: 12px; font-weight: 700; padding: 3px 12px; border-radius: 999px;
+}
+
+/* ---- 모달 ---- */
+.modal { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.82); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal[hidden], .card[hidden], .nodes[hidden], .demo-bar[hidden] { display: none; }
+.modal-box {
+  width: 920px; background: #111827; border: 2px solid #3b82f6; border-radius: 26px; padding: 26px;
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+}
+.modal-small { width: 560px; text-align: center; }
+.modal-head { align-self: stretch; display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 900; color: #60a5fa; padding-bottom: 12px; border-bottom: 1px solid #374151; }
+.modal-title { margin: 0; font-size: 28px; font-weight: 900; }
+.modal-text { margin: 0; font-size: 18px; line-height: 1.5; color: #d1d5db; }
+.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
+.help-item { background: #1f2937; border: 1px solid #374151; border-left-width: 6px; border-radius: 16px; padding: 14px 18px; }
+.help-item p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: #e5e7eb; }
+.help-h { font-size: 17px; font-weight: 900; }
+.hi-yellow { border-left-color: #f59e0b; } .hi-yellow .help-h { color: #fbbf24; }
+.hi-blue   { border-left-color: #3b82f6; } .hi-blue .help-h   { color: #60a5fa; }
+.hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
+.hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
