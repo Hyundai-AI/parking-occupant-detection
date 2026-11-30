@@ -27,7 +27,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
 
-from psafe.common.verdict import Verdict, VerdictKind
+from psafe.common.verdict import CycleState, Verdict, VerdictKind
 from psafe.ui.contract import LEVEL_COLORS, Display
 
 
@@ -120,20 +120,26 @@ class Frame:
 
 
 class OutputFsm:
-    def __init__(self, cfg: OutputFsmConfig | None = None, looks: dict[OutState, Look] | None = None):
+    def __init__(
+        self,
+        cfg: OutputFsmConfig | None = None,
+        looks: dict[OutState, Look] | None = None,
+        exterior: frozenset[str] | set[str] | tuple[str, ...] = (),
+    ):
         self.cfg = cfg or OutputFsmConfig()
         self.looks = {**DEFAULT_LOOKS, **(looks or {})}
+        self.exterior = frozenset(exterior)
         self.state = OutState.STARTING
         self.since: float | None = None            # 현재 상태에 들어간 시각
         self._occupied_since: float | None = None
-        self._seen_person = False                  # 켜진 뒤(또는 IDLE로 돌아간 뒤) 사람(OCCUPIED)을 봤는가
+        self._seen_person = False                  # CycleFSM이 없을 때만 쓰는 보조 이력 (DEC-012)
         self._voice_seq = 0
         self._voice_name: str | None = None
         self._voice_at: float | None = None        # 마지막으로 말한 시각
         self._pending = False                      # 간격 때문에 미룬 음성이 있음
 
-    def frame(self, permit: bool = False) -> Frame:
-        look = self.looks[self.state]
+    def frame(self, permit: bool = False, look: Look | None = None) -> Frame:
+        look = look or self.looks[self.state]
         display = Display(look.level, LEVEL_COLORS[look.level], look.title, look.message, look.action)
         return Frame(self.state, display, self._voice_name, self._voice_seq, permit)
 
@@ -145,9 +151,10 @@ class OutputFsm:
             self._on_enter(old, now)
         else:
             self._on_stay(now)
-        # 규칙 1: 허가는 판정 EMPTY에서만. 상태 이름이나 표시 설정과 무관하게 여기서 고정한다.
-        permit = verdict.kind == VerdictKind.EMPTY and self.state in (OutState.IDLE, OutState.CONFIRMED)
-        return self.frame(permit)
+        # 규칙 1: 허가는 판정 EMPTY + (CycleFSM 활성 시 사이클 허가)에서만. 표시 설정과 무관하게 고정.
+        cycle_ok = verdict.cycle is None or verdict.cycle.permit_allowed
+        permit = verdict.kind == VerdictKind.EMPTY and cycle_ok and self.state in (OutState.IDLE, OutState.CONFIRMED)
+        return self.frame(permit, self._look_for(verdict))
 
     # ---- 상태 결정 ----------------------------------------------------------
 
@@ -155,6 +162,13 @@ class OutputFsm:
         if v.kind != VerdictKind.OCCUPIED:
             self._occupied_since = None
         if v.kind == VerdictKind.EMPTY:
+            if v.cycle is not None:
+                # 상위 CycleFSM이 활성화된 경우 도메인 추측(_seen_person)을 하지 않고 그대로 따른다.
+                if v.cycle.state == CycleState.STANDBY:
+                    return OutState.IDLE
+                if v.cycle.state == CycleState.CONFIRMED:
+                    return OutState.CONFIRMED
+                return OutState.CHECKING
             if not self._seen_person:
                 return OutState.IDLE
             hold = self.cfg.confirmed_hold_s
@@ -174,6 +188,18 @@ class OutputFsm:
             return OutState.OCCUPIED_BLOCKED
         return OutState.OCCUPIED
 
+    def _look_for(self, v: Verdict) -> Look:
+        """판정 사유·카메라 역할에 맞춘 문구 보정. 표시 단계(level)는 바꾸지 않는다."""
+        base = self.looks[self.state]
+        if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
+            return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)
+        if self.state == OutState.UNKNOWN and v.reason == "exit_count_mismatch":
+            return Look(base.level, "하차 인원이 맞지 않습니다",
+                        "차량 내부를 확인하고 관리자를 호출해 주세요.", action="call_admin", voice=base.voice)
+        if self.state == OutState.OCCUPIED and v.reason.startswith("person_") and v.reason[7:] in self.exterior:
+            return Look(base.level, "차량 주변에 사람이 있습니다", "차량 주변을 확인해 주세요.",
+                        base.action, base.voice)
+        return base
 
     # ---- 음성 ---------------------------------------------------------------
 

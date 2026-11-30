@@ -23,8 +23,8 @@
 |---|---|---|---|---|
 | Pi A | NoIR | 차량 내부 인원 감지 → C에 보고 | 유선 | `config/node_a.yaml` |
 | Pi B | NoIR | 차량 내부 인원 감지 → C에 보고 | 유선 | `config/node_b.yaml` |
-| Pi RGB | RGB | 외부 인원(앞좌석 보완) 감지 → C에 보고 | Wi-Fi | `config/node_rgb.yaml` (예정) |
-| Pi C | 없음 | 보고 종합 → 최종 판정 → 출력 상태를 D에 제공 | Wi-Fi | `config/hub_c.yaml` |
+| Pi RGB | RGB | 외부 인원(앞좌석 보완)·차량 존재·퇴장 인원 감지 → C에 보고 | Wi-Fi | `config/node_rgb.yaml` |
+| Pi C | 없음 | 보고 종합 → 최종 판정(+ 상위 검사 사이클 FSM, DEC-012) → 출력 상태를 D에 제공 | Wi-Fi | `config/hub_c.yaml` / `config/hub_c_cycle.yaml` |
 | Pi D | 없음 | **판정하지 않음.** C가 정한 상태를 화면·음성·신호등으로 출력 | 미정 | `config/output_d.yaml` |
 
 - **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7).
@@ -33,7 +33,7 @@
   python -m psafe --config config/hub_c.yaml     # Pi C
   python -m psafe --config config/output_d.yaml  # Pi D (보통은 deploy/pi_d/app_kiosk.py가 화면과 함께 띄움)
   ```
-- 카메라 Pi → C 보고는 UDP로 짧은 메시지(JSON)를 주고받습니다. 영상은 보내지 않고 **판단 결과만** 보냅니다.
+- 카메라 Pi → C 보고는 UDP로 짧은 메시지(JSON, **프로토콜 v3, 최대 640 B**)를 주고받습니다. 영상은 보내지 않고 **판단 결과만** 보냅니다. v2 메시지는 버전 불일치(`bad_version`)로 거부되므로 5대를 같은 커밋으로 동시에 업데이트합니다(§7.2).
 - C → D는 HTTP(SSE)로 "보여 줄 상태"를 보냅니다(§5, [UI_SCREEN.md](UI_SCREEN.md)).
 - 5대는 같은 네트워크에 있고, A·B는 유선, C와 RGB는 Wi-Fi, D는 미정입니다.
 - C가 Wi-Fi이므로 **모든 보고가 Wi-Fi 구간을 지납니다.** [실험(EXP-012)](EXPERIMENTS.md)에서 Wi-Fi는 지연 기준을 통과하지 못했습니다(수신 공백 최대 약 400 ms, 무응답 기준 500 ms). 보고가 늦으면 안전한 쪽(판단 불가)으로 가지만, 너무 자주 그러면 빈 차도 막힙니다. 대응은 §9에서 정합니다.
@@ -299,7 +299,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 3 | 선팅으로 안 보일 때 UNKNOWN으로 볼 기준 | TODO |
 | 4 | WARNING → BLOCKED 전환 조건 | DEC-007 미확정 |
 | 5 | 판정 → 표시 연결 표(§5) 확정 | 위 제안 |
-| 6 | 차량 1대 단위 검사 흐름 (대기 → 검사 → 결과) | 지금 코드는 "구역을 계속 감시"하는 구조라 추가 필요 |
+| 6 | 차량 1대 단위 검사 흐름 (대기 → 검사 → 결과) | 상위 사이클 FSM(`hub/cycle.py`, DEC-012) 구현됨 (`config/hub_c_cycle.yaml`). 무한 미닫힘 휴리스틱 복구 정책은 TODO, 실기 검증 필요 |
 | 7 | 카메라 입력 picamera2 Source | 실기 전에 필요 |
 | 8 | 터치스크린 UI, 음성 출력 | `VerdictOutput`으로 추가. 화면 연결 규격 v1 초안: [UI_SCREEN.md](UI_SCREEN.md) |
 | 9 | Coral(1개)을 어느 카메라 Pi에 꽂을지 | 코드는 준비됨. 실제 장치 인식·모델 변환(Colab) 남음. 그 Pi만 Python 3.12 환경 필요 |

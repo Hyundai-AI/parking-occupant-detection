@@ -37,15 +37,17 @@
 | ① | 카메라 상태 검사 | A·B | `node/health.py:16` `HealthMonitor.check` | (정상 / 사유) + 멈춤 연속 수 | 너무 어두움·밝음·화면 정지·빈 프레임이면 고장 사유를 낸다 |
 | ② | **카메라 판단 FSM** | A·B | `node/fsm.py:33` `SafetyFSM` | INIT · OCCUPIED · VERIFYING · CLEAR · FAULT | 프레임마다 "내 카메라로는 사람이 있나" |
 | ②' | 재확인 응답 | A·B | `node/confirm.py:43` `ConfirmTracker` | (없음) · pending · empty · occupied · fault | C가 재확인을 요청하면 **요청 뒤에 찍은 프레임만으로** 다시 확인해 답한다 |
-| — | 판단 만료 | A·B | `node/runners.py:45` `expire_decision`, `:78` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
+| — | 판단 만료 | A·B | `node/runners.py:45` `expire_decision`, `:96` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
 | — | 수신 신선도 | A·B·C | `common/peer.py:45` `PeerTracker` | 응답 / 무응답 (500 ms) · boot·seq | 상대가 살아 있는지, 메시지가 순서대로인지. 재시작(boot 변경)도 여기서 구분 |
-| ③ | **판정** | C | `hub/aggregator.py:36` `Aggregator.step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 최종 판정. 재확인 번호를 발급·폐기 |
-| ④ | **출력 FSM** | C | `ui/output_fsm.py:122` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정 → 화면 문구·색·요청 행동·음성·허가 |
+| ③ | **판정 (안전 코어)** | C | `hub/aggregator.py:36` `Aggregator.step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 "지금 사람이 없는가" 최종 안전 판정. 재확인 번호 발급·폐기 |
+| ③' | **상위 사이클 FSM** (선택, DEC-012) | C | `hub/cycle.py:52` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
+| ④ | **출력 FSM** | C | `ui/output_fsm.py:122` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
 | ⑤ | 화면 수신 | D (화면 실행기 `app_kiosk.py` 안의 JS) | `web/screen/app.js:64` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/client.py:122` `StateReceiver`, `:92` `VoiceSink` | 같음 + 음성 seq | 신호등·음성. 1초 무수신이면 빨강 + "확인할 수 없습니다" 1번 |
 | ⑦ | 신호등 | D | **기본: GPIO LED** `ui/gpio_led.py:59` `LedSink` (+ `deploy/pi_d/output_runner.py:93` `RedHold`) · 선택: ESP32 `ui/client.py:57` `signal_decision` → `firmware/esp32/psafe_gate/psafe_gate.ino:39` | 빨강 · 노랑 · 초록 (한 색만) | 갱신이 500 ms 멈추면 빨강. 출력 프로그램이 죽어 있는 동안은 실행기가 빨강을 잡아 둔다. ESP32를 쓰면 펌웨어 워치독이 500 ms 뒤 N |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `app.js:144` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
+**사이클 FSM 적용 현황 (2026-11-30, DEC-012):** 차 한 대 단위의 **상위 사이클 FSM(`hub/cycle.py`)**과 RGB 차량·퇴장 추적기(`node/exit_tracker.py`)가 구현되었다(`config/hub_c_cycle.yaml`, `config/node_rgb.yaml`). 기본 설정(`config/hub_c.yaml`)은 아직 A·B 2대 기준(`cycle` 미활성)이며, RGB를 연결할 때 `hub.cycle.enabled: true`로 켠다. 무한 미닫힘(카운트 불일치 지속) 복구 휴리스틱은 TODO 슬롯으로 두었다.
 
 ---
 
@@ -61,8 +63,8 @@
 | ④ 출력 FSM | → | ⑤·⑥ | **상태 JSON v1**: display, voice, signal(light·permit), verdict, nodes | 200 ms, 바뀌지 않아도 보냄 | 1초 무수신 → D가 스스로 **빨강** |
 | ⑥ 출력 프로그램 | → | ⑦ 신호등 | GPIO LED: `signal.light` 색 그대로 · ESP32: 5바이트 패킷 (STATE, SAFE) | 200 ms | 500 ms 갱신 없음 → **빨강** (ESP32는 N) |
 
-판정 ③과 출력 ④가 이어지는 방식은 단순하다: `hub/runner.py:92` `Hub.tick()`이 200 ms마다
-`Aggregator.step()` → `StateServer.show(verdict)` → `OutputFsm.step(verdict)` → JSON → SSE 순서로 부른다.
+판정 ③과 출력 ④가 이어지는 방식은 단순하다: `hub/runner.py:94` `Hub.tick()`이 200 ms마다
+`Aggregator.step()` → (`CycleFSM.step()`, 활성 시) → `StateServer.show(verdict)` → `OutputFsm.step(verdict)` → JSON → SSE 순서로 부른다.
 **④는 ③의 결과를 받아 바꾸기만 하고, ③에 아무것도 돌려주지 않는다** (단방향).
 
 ### ③ 판정 → ④ 출력 FSM 대응표
@@ -217,7 +219,7 @@ stateDiagram-v2
 
 | # | 무엇 | 왜 문제인가 | 근거 | 제안 | 우선 |
 |---|---|---|---|---|---|
-| 5-1 | **재확인 시간 초과 때 화면이 0.2초 빨강으로 깜빡이고 "확인할 수 없습니다" 음성이 3초마다 반복** | ③ 4c: 시간 초과 → UNKNOWN 한 주기 → 다음 주기에 새 번호로 다시 CHECKING. ④는 더 엄격해질 때 음성을 즉시 내므로 매번 "확인할 수 없습니다". 원인이 안 풀리면 약 3.2초 주기로 반복 | [EXPERIMENTS.md](EXPERIMENTS.md) **E-23** (EXP-010, 유실 20%에서 관찰, 미측정), `hub/aggregator.py:93-95`, `tests/hub/test_aggregator.py` `test_confirm_timeout_and_retry` (UNKNOWN 다음 주기 CHECKING을 확인하는 테스트). 출력 FSM과 이어 붙인 시뮬레이션에서 3.2초·6.4초에 빨강 1주기씩 확인 | 첫 시간 초과는 CHECKING 유지 + 새 번호로 재시도(사유 `confirm_retry`), **연속 2~3번 실패하면 UNKNOWN**. 노랑·빨강 모두 허가 없음이라 안전은 같다 | 높음 |
+| 5-1 | **재확인 시간 초과 때 화면이 0.2초 빨강으로 깜빡이고 "확인할 수 없습니다" 음성이 3초마다 반복** | ③ 4c: 시간 초과 → UNKNOWN 한 주기 → 다음 주기에 새 번호로 다시 CHECKING. ④는 더 엄격해질 때 음성을 즉시 내므로 매번 "확인할 수 없습니다". 원인이 안 풀리면 약 3.2초 주기로 반복 | [EXPERIMENTS.md](EXPERIMENTS.md) **E-23** (EXP-010, 유실 20%에서 관찰, 미측정), `hub/aggregator.py:97-99`, `tests/hub/test_aggregator.py` `test_confirm_timeout_and_retry` (UNKNOWN 다음 주기 CHECKING을 확인하는 테스트). 출력 FSM과 이어 붙인 시뮬레이션에서 3.2초·6.4초에 빨강 1주기씩 확인 | 첫 시간 초과는 CHECKING 유지 + 새 번호로 재시도(사유 `confirm_retry`), **연속 2~3번 실패하면 UNKNOWN**. 노랑·빨강 모두 허가 없음이라 안전은 같다 | 높음 |
 | 5-2 | **재확인 3초 안에 끝나려면 카메라가 약 3.5 FPS 이상이어야 함** | 요청 뒤 10프레임 + 보고·판정 주기(최대 0.4초) + 통신. 4.6 FPS(416)면 약 2.6초로 여유 0.3초, 프레임 1~2장만 밀려도 5-1이 난다. 2 FPS(640)는 항상 실패 | `config/node_a.yaml` `confirm_frames: 10`, `config/hub_c.yaml` `confirm_timeout_s: 3.0`, AI 레포 요약 문서의 Pi 4 FPS (320: 7.26, 416: 4.61, 640: 2.14) | 모델 입력 크기를 정할 때 이 조건을 같이 본다. 416을 쓰면 `confirm_frames`를 줄이거나(예: 6) `confirm_timeout_s`를 늘린다(예: 4초). 둘 다 "빈 차 확인이 덜 엄격해지는" 쪽이라 팀 결정 | 높음 |
 | 5-3 | **RGB가 판정에 들어오면 화면이 "차량 안에 사람이 있습니다"라고 틀리게 말함** | ③은 카메라 역할을 구분하지 않는다. RGB가 차 밖 사람을 봐도 OCCUPIED → ④는 `reason`을 보지 않고 같은 문구 | `hub/aggregator.py` 순서 1, `ui/output_fsm.py` `DEFAULT_LOOKS[OCCUPIED]`. 지금 `config/hub_c.yaml`에는 A·B만 있어서 아직은 맞다. `tools/fake_hub.py`는 RGB를 판정에 넣은 장면을 쓴다 (규칙 미정, §9-1·§9-2) | 판정 종류는 나누지 않는다(차 밖 사람도 막아야 함). ④가 사유의 카메라 역할을 보고 문구만 고른다: 차 안 → "차량 안에 사람이 있습니다", 차 밖 → "차량 주변에 사람이 있습니다". RGB 규칙이 정해질 때 함께 | 중간 (RGB 연결 전 필수) |
 | 5-4 | **선팅으로 사람이 안 보이면 초록이 될 수 있음** | 모든 고리가 "보이는 것"만 판단한다. 안 보이는 것을 UNKNOWN으로 보내는 고리가 없다 | 합성 데이터 v2 확인불가 사진 평가 (2026-11-30, yolov8n 320): 보이는 사람이 없는 사진의 장면 144개 중 **24개는 L·R 둘 다 "사람 없음"** (INT8이면 39개) | 판정 쪽에 "내부가 보이는가" 검사 추가 (창문 영역 밝기·대비, 또는 선팅 분류 모델) → 안 보이면 UNKNOWN + "유리창을 내려 주세요" (`open_window`). ARCHITECTURE §9-3 | **가장 큰 안전 과제** |

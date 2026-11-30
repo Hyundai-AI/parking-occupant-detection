@@ -90,6 +90,7 @@ class StateServer(VerdictOutput):
         self.exterior = frozenset(["RGB"] if exterior is None else exterior)
         self.fsm = OutputFsm(
             OutputFsmConfig(occupied_block_s, dict(voice_repeat_s or {}), voice_gap_s, confirmed_hold_s),
+            exterior=self.exterior,
         )
         self.max_clients = max_clients
         self._lock = threading.Lock()

@@ -36,6 +36,7 @@ def raw(d: dict) -> bytes:
 def test_roundtrip_both_types():
     for m in (report(), report(state=State.OCCUPIED, safe=False, count=2, reason="person_in_roi",
                                evidence_age_ms=None, confirm_id=None, confirm=None),
+              report(car_present=True, exit_total=3, enter_total=1),
               control(), control(confirm_id=None)):
         assert decode(encode(m)) == m
 
@@ -48,7 +49,8 @@ def test_field_sets_match_to_dict():
 def test_report_size_is_well_under_limit():
     big = report(node="X" * 64, boot="b" * 64, reason="r" * 64, seq=2**53 - 1,
                  evidence_age_ms=2**53 - 1, confirm_id=2**53 - 1, confirm="occupied", safe=False,
-                 state=State.FAULT, echo_seq=2**53 - 1, echo_hold_ms=2**53 - 1)
+                 state=State.FAULT, echo_seq=2**53 - 1, echo_hold_ms=2**53 - 1,
+                 car_present=True, exit_total=2**53 - 1, enter_total=2**53 - 1)
     assert len(encode(big)) < MAX_MESSAGE_BYTES
 
 
@@ -62,6 +64,8 @@ def test_report_size_is_well_under_limit():
     dict(node=""), dict(node="노드"), dict(reason="a\nb"),
     dict(evidence_age_ms=1.5),
     dict(echo_seq=1), dict(echo_hold_ms=1), dict(echo_seq=1, echo_hold_ms=-1),
+    dict(car_present=1), dict(car_present="yes"), dict(exit_total=-1), dict(exit_total=True),
+    dict(enter_total=-1), dict(enter_total=True),
 ])
 def test_invalid_reports_cannot_be_built(kw):
     with pytest.raises(ValueError):
