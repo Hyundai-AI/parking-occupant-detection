@@ -4,7 +4,8 @@
 
     상태               들어가는 조건                    화면      신호등  운행 허가  음성
     STARTING           첫 판정 전                       BLOCKED   red     X          -
-    IDLE               판정 EMPTY                       IDLE      green   O (유일)   idle
+    IDLE               판정 EMPTY, 켜진 뒤 아직 사람을 못 봄  IDLE      green   O          -
+    CONFIRMED          판정 EMPTY, 사람을 본 뒤 재확인 통과  IDLE      green   O          confirmed
     CHECKING           판정 CHECKING                    WARNING   yellow  X          checking
     OCCUPIED           판정 OCCUPIED                    WARNING   yellow  X          occupied
     OCCUPIED_BLOCKED   OCCUPIED가 occupied_block_s 이상  BLOCKED   red     X          blocked
@@ -13,6 +14,9 @@
 
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
+       IDLE과 CONFIRMED는 판정이 같고(EMPTY) 이름·문구만 다르다. 시스템은 차가 들어왔는지 모르므로
+       "사람을 본 적이 있는가"로 나눈다: 켜진 뒤 처음 = 대기(IDLE), 사람이 나간 뒤 = 검사 완료(CONFIRMED).
+       confirmed_hold_s를 주면 CONFIRMED가 그만큼 이어진 뒤 IDLE로 돌아간다 (차가 떠났다고 봄). 기본은 다음 사람까지 유지.
     2. 더 엄격한 쪽으로는 즉시 바뀐다. 풀어 주는 쪽은 판정을 그대로 따른다 (판정이 이미 느리게 푼다).
     3. 음성은 C가 "언제 말할지"까지 정한다. 새로 말할 때마다 voice_seq를 올리고, D는 바뀔 때만 재생한다.
        - 더 엄격해질 때: 즉시
@@ -29,7 +33,8 @@ from psafe.ui.contract import LEVEL_COLORS, Display
 
 class OutState(str, Enum):
     STARTING = "STARTING"
-    IDLE = "IDLE"
+    IDLE = "IDLE"                # 사람 없음 재확인. 켜진 뒤 아직 사람을 본 적 없음 (차 진입 전 대기)
+    CONFIRMED = "CONFIRMED"      # 사람 없음 재확인. 사람을 본 뒤 (사람이 내리고 나간 뒤 = 검사 완료)
     CHECKING = "CHECKING"
     OCCUPIED = "OCCUPIED"
     OCCUPIED_BLOCKED = "OCCUPIED_BLOCKED"
@@ -40,6 +45,7 @@ class OutState(str, Enum):
 # 엄격한 정도. 클수록 더 막는 쪽.
 SEVERITY: dict[OutState, int] = {
     OutState.IDLE: 0,
+    OutState.CONFIRMED: 0,
     OutState.CHECKING: 1,
     OutState.OCCUPIED: 2,
     OutState.OCCUPIED_BLOCKED: 3,
@@ -62,7 +68,9 @@ class Look:
 # 문구는 초안이다 (DEC-006). "출발하세요"처럼 허가로 읽히는 표현은 쓰지 않는다 (DEC-007).
 DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.STARTING: Look("BLOCKED", "확인할 수 없습니다", "시스템을 시작하는 중입니다."),
-    OutState.IDLE: Look("IDLE", "대기 중입니다", "차량 내부 확인이 끝났습니다.", voice="idle"),
+    # 둘 다 표시 단계 IDLE(DEC-007, 초록). 판정은 같고 이력만 다르다 (docs/FSM_FLOW.md)
+    OutState.IDLE: Look("IDLE", "대기 중입니다", "승하차장 안에 사람이 없습니다."),
+    OutState.CONFIRMED: Look("IDLE", "확인이 끝났습니다", "승하차장 안에 사람이 없습니다.", voice="confirmed"),
     OutState.CHECKING: Look("WARNING", "확인 중입니다", "잠시만 기다려 주세요.", voice="checking"),
     OutState.OCCUPIED: Look("WARNING", "차량 안에 사람이 있습니다", "차량 내부를 확인해 주세요.",
                             action="check_inside", voice="occupied"),
@@ -84,12 +92,16 @@ class OutputFsmConfig:
     voice_repeat_s: dict[str, float] = field(default_factory=dict)
     # 풀어지거나 같은 수준으로 바뀔 때, 마지막 음성 뒤 최소 간격 (초)
     voice_gap_s: float = 3.0
+    # CONFIRMED(검사 완료)가 이 시간 이어지면 IDLE(대기)로 돌아간다. None = 다음 사람이 나타날 때까지 유지
+    confirmed_hold_s: float | None = None
 
     def __post_init__(self) -> None:
         if self.occupied_block_s is not None and self.occupied_block_s < 0:
             raise ValueError("occupied_block_s must be >= 0 or None")
         if self.voice_gap_s < 0:
             raise ValueError("voice_gap_s must be >= 0")
+        if self.confirmed_hold_s is not None and self.confirmed_hold_s <= 0:
+            raise ValueError("confirmed_hold_s must be > 0 or None")
         for k, v in self.voice_repeat_s.items():
             if k not in OutState.__members__:
                 raise ValueError(f"voice_repeat_s: unknown state {k!r}")
@@ -114,6 +126,7 @@ class OutputFsm:
         self.state = OutState.STARTING
         self.since: float | None = None            # 현재 상태에 들어간 시각
         self._occupied_since: float | None = None
+        self._seen_person = False                  # 켜진 뒤(또는 IDLE로 돌아간 뒤) 사람(OCCUPIED)을 봤는가
         self._voice_seq = 0
         self._voice_name: str | None = None
         self._voice_at: float | None = None        # 마지막으로 말한 시각
@@ -133,7 +146,7 @@ class OutputFsm:
         else:
             self._on_stay(now)
         # 규칙 1: 허가는 판정 EMPTY에서만. 상태 이름이나 표시 설정과 무관하게 여기서 고정한다.
-        permit = verdict.kind == VerdictKind.EMPTY and self.state == OutState.IDLE
+        permit = verdict.kind == VerdictKind.EMPTY and self.state in (OutState.IDLE, OutState.CONFIRMED)
         return self.frame(permit)
 
     # ---- 상태 결정 ----------------------------------------------------------
@@ -142,17 +155,25 @@ class OutputFsm:
         if v.kind != VerdictKind.OCCUPIED:
             self._occupied_since = None
         if v.kind == VerdictKind.EMPTY:
-            return OutState.IDLE
+            if not self._seen_person:
+                return OutState.IDLE
+            hold = self.cfg.confirmed_hold_s
+            if hold is not None and self.state == OutState.CONFIRMED and now - self.since >= hold:
+                self._seen_person = False          # 차가 떠났다고 본다 -> 다음 차까지 대기
+                return OutState.IDLE
+            return OutState.CONFIRMED
         if v.kind == VerdictKind.CHECKING:
             return OutState.CHECKING
         if v.kind == VerdictKind.UNKNOWN:
             return OutState.SHUTDOWN if v.reason == "shutdown" else OutState.UNKNOWN
+        self._seen_person = True
         if self._occupied_since is None:
             self._occupied_since = now
         block = self.cfg.occupied_block_s
         if block is not None and now - self._occupied_since >= block:
             return OutState.OCCUPIED_BLOCKED
         return OutState.OCCUPIED
+
 
     # ---- 음성 ---------------------------------------------------------------
 

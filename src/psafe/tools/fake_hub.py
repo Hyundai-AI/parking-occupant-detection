@@ -13,7 +13,7 @@
 그래서 화면에 나오는 색·제목·문구·요청 행동은 Pi C에서 나오는 것과 같다.
 키는 이 터미널에서 눌러도 되고, 브라우저 화면을 클릭한 뒤 눌러도 된다 (?testkeys=1).
 
-    1 비었음(EMPTY)            -> 초록 "대기 중입니다"
+    1 비었음(EMPTY)            -> 초록 "대기 중입니다" (4로 사람을 본 뒤면 "확인이 끝났습니다")
     2 확인 중(A VERIFYING)     -> 노랑 "확인 중입니다"
     3 재확인 중(confirming)    -> 노랑 "확인 중입니다"
     4 사람 있음(B가 1명)        -> 노랑 "차량 안에 사람이 있습니다" + 요청 "차량 내부 확인"
@@ -185,6 +185,7 @@ class KeyedStateServer(StateServer):
                     srv.hub.on_key(self.rfile.read(n).decode("utf-8", "replace"))
                     self._send(200, b"{}", "application/json")
                 elif path == "/api/sos" and srv.hub.sos_accept:
+                    self._drain_body()
                     print("[SOS] 화면에서 관리자 호출 요청 받음 -> accepted", flush=True)
                     self._send(200, b'{"accepted": true}', "application/json; charset=utf-8")
                 else:
