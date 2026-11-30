@@ -2,5 +2,7 @@
 
     fake_hub.py   PC 화면 시험용 가짜 판정 Pi(C): 숫자 키 -> 실제 출력 FSM·상태 서버 -> web/screen
     fake_nodes.py 판정 규칙 시험: 숫자 키 -> 가짜 노드 A·B 보고 -> 실제 Aggregator -> 출력 FSM·상태 서버
+    fake_states.py Pi C 대용 시험 서버: 숫자 키 -> 출력 상태 7종 -> Pi D (실기 종합 시험)
+    sync_report.py Pi D 실행기 --timing 로그 -> 화면 대비 LED·음성 시차 표
     make_voice.py 안내 음성 wav 만들기 (TTS)
 """

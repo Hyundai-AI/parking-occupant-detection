@@ -74,9 +74,27 @@ def serve_demo(port: int) -> str:
     return f"http://127.0.0.1:{port}/?demo=1"
 
 
+def _stamp() -> str:
+    from datetime import datetime
+    return datetime.now().strftime("%H:%M:%S.%f")[:-3]
+
+
+class _ScreenPage(QWebEnginePage):
+    """화면 JS의 console 출력 중 [screen] 줄(화면이 바뀐 순간)과 오류를 시각과 함께 터미널에 남긴다."""
+
+    def __init__(self, parent, timing: bool):
+        super().__init__(parent)
+        self.timing = timing
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        if (self.timing and message.startswith("[screen]")) or level == QWebEnginePage.ErrorMessageLevel:
+            print(f"{_stamp()} {message}", flush=True)
+
+
 class KioskView(QWebEngineView):
-    def __init__(self, url: str, windowed: bool, hide_cursor: bool):
+    def __init__(self, url: str, windowed: bool, hide_cursor: bool, timing: bool = False):
         super().__init__()
+        self.setPage(_ScreenPage(self, timing))
         self.url = QUrl(url)
         self.setContextMenuPolicy(Qt.NoContextMenu)
         if not windowed:
@@ -132,6 +150,8 @@ def main() -> int:
     p.add_argument("--debug", action="store_true", help="카메라별 상태 줄 표시 (?debug=1)")
     p.add_argument("--windowed", action="store_true", help="전체화면 대신 일반 창 (테스트용)")
     p.add_argument("--hide-cursor", action="store_true", help="마우스 커서 숨기기 (터치 전용)")
+    p.add_argument("--timing", action="store_true",
+                   help="화면·음성·LED가 바뀐 시각을 출력 (python3 -m psafe.tools.sync_report 로그파일 로 시차 표)")
     p.add_argument("--no-output", action="store_true", help="음성·신호등 출력 프로그램을 띄우지 않음 (화면만)")
     p.add_argument("--output-config", default="config/output_d.yaml", help="출력 프로그램 기본 설정")
     p.add_argument("--voice", choices=["command", "winsound", "log"], default=default_voice_player(),
@@ -193,7 +213,7 @@ def main() -> int:
         watchdog = QTimer(interval=500, timeout=output.poll)    # 죽으면 3초 뒤 다시 띄움
         watchdog.start()
         app.aboutToQuit.connect(output.stop)
-    view = KioskView(url, args.windowed, args.hide_cursor)
+    view = KioskView(url, args.windowed, args.hide_cursor, args.timing)
     screen = app.primaryScreen().geometry()
     print(f" - 디스플레이: {screen.width()} x {screen.height()}")
     if args.windowed:

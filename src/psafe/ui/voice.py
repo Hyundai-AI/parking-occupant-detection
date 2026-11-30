@@ -58,6 +58,7 @@ class CommandPlayer(Player):
         try:
             self._proc = subprocess.Popen([*self.command, str(path)],
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            log.info("voice: %s", name)
         except OSError as e:
             log.warning("voice player failed (%s): %s", self.command[0], e)
 

@@ -253,10 +253,12 @@ class OutputApp:
         inject = {"clock": self.clock}
         self.sinks = sinks if sinks is not None else [SINKS.create(s.name, inject, **s.options) for s in cfg.sinks]
         self._stop = threading.Event()
+        self._wake = threading.Event()        # 새 메시지가 오면 하트비트를 기다리지 않고 바로 출력
         self.ticks = 0
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
 
     def tick(self) -> str:
         msg, reason = self.receiver.current()
@@ -281,7 +283,7 @@ class OutputApp:
             rx = threading.Thread(target=self._rx_loop, name="state-rx", daemon=True)
             rx.start()
             log.info("output client: %s, sinks %s", c.server, [type(s).__name__ for s in self.sinks])
-            start = next_t = next_metrics = self.clock.now()
+            start = next_metrics = self.clock.now()
             last_reason = None
             while not self._stop.is_set():
                 reason = self.tick()
@@ -294,8 +296,10 @@ class OutputApp:
                     next_metrics = now + c.metrics_interval_s
                 if max_seconds is not None and now - start >= max_seconds:
                     break
-                next_t += c.heartbeat_ms / 1000.0
-                self._stop.wait(max(0.0, next_t - self.clock.now()))
+                # 다음 출력: 새 메시지가 오면 즉시(화면과 같은 때), 아니면 heartbeat_ms 뒤(끊김 감시·LED 갱신).
+                # 마지막 출력 시각 기준으로만 잰다: 메시지가 자주 와도 끊김 감시가 밀리지 않게.
+                self._wake.wait(c.heartbeat_ms / 1000.0)
+                self._wake.clear()
         except KeyboardInterrupt:
             log.info("interrupted")
         finally:
@@ -313,7 +317,11 @@ class OutputApp:
         while not self._stop.is_set():
             self.receiver.new_connection()
             try:
-                read_events(c.server, self.receiver.feed, self._stop)
+                read_events(c.server, self._on_data, self._stop)
             except Exception as e:
                 log.debug("state stream: %s", e)
             self._stop.wait(c.reconnect_s)
+
+    def _on_data(self, data: str) -> None:
+        self.receiver.feed(data)
+        self._wake.set()

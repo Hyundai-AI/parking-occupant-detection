@@ -70,6 +70,36 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 
 종료 ESC, 새로고침 Ctrl+R. 실행기를 끄면 음성·LED 프로그램도 같이 꺼지고 LED는 빨강으로 정리됩니다.
 
+## 실기 종합 시험: Pi C(시험 서버) → Pi D(화면·음성·LED)
+
+Pi C에서 **출력 상태 7종을 숫자 키로 골라** 보내고, Pi D가 실제 경로(HTTP/SSE)로 받아 출력하는지 확인합니다. Pi C에는 판정 대신 시험 서버를 띄웁니다.
+
+```bash
+# Pi C (저장소 폴더, sudo apt install -y python3-numpy python3-yaml)
+PYTHONPATH=src python3 -m psafe.tools.fake_states --bind 0.0.0.0:8080
+#   1 STARTING  2 IDLE  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN
+#   0 송신 멈춤/재개   a 자동 순환(4초)   q 종료
+
+# Pi D: --timing으로 화면·LED·음성이 바뀐 시각을 남김
+curl -s http://<C IP>:8080/api/state | head -c 100; echo        # 연결 확인
+DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing 2>&1 | tee /tmp/d.log
+# (시험 후 ESC)
+PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대비 LED·음성 시차 표
+```
+
+| 키 | 출력 상태 | 화면 · LED | 음성 |
+|---|---|---|---|
+| 1 | STARTING | 빨강 "확인할 수 없습니다 / 시스템을 시작하는 중입니다" | (없음) |
+| 2 | IDLE | 초록 "대기 중입니다" (운행 허가) | idle |
+| 3 | CHECKING | 노랑 "확인 중입니다" | checking |
+| 4 | OCCUPIED | 노랑 "차량 안에 사람이 있습니다" + 요청 카드 | occupied |
+| 5 | OCCUPIED_BLOCKED | 빨강 "운행할 수 없습니다" | blocked |
+| 6 | UNKNOWN | 빨강 "확인할 수 없습니다" | unknown |
+| 7 | SHUTDOWN | 빨강 "확인할 수 없습니다 / 시스템이 멈췄습니다" | (없음) |
+| 0 | 송신 멈춤 | 1초 뒤 빨강 "화면 연결 끊김" | link_lost |
+
+시험 서버는 키를 누를 때마다 음성을 바로 냅니다(실제 출력 FSM의 `voice_gap_s` 간격 없음). PC 측정(가짜 LED·로그 음성): 화면 대비 LED·음성 차이 평균 10 ms 이내.
+
 ## Pi C 없이 Pi D에서 시험
 
 판정 규칙(ARCHITECTURE의 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
