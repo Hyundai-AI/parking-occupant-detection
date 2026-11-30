@@ -3,7 +3,7 @@
 **On-Device AI for Vehicle Occupant Detection**
 
 > 현대 AI Campus · 온디바이스 AI 프로젝트  
-> Team. 멈춰조 · 2026.11.20 ~ 2026.12.10......
+> Team. 멈춰조 · 2026.11.20 ~ 2026.12.10..........
 
 `On-Device AI` `Computer Vision` `Raspberry Pi 4` `Near-Infrared` `Blender`
 
