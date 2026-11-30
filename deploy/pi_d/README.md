@@ -1,19 +1,48 @@
-# 출력 Pi(D) 화면 실행
+# 출력 Pi(D) 실행: 화면 + 음성 + 신호등 LED
 
-출력 Pi(D)의 터치스크린에 이용자 안내 화면을 띄우는 파일입니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
+출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. ESP32는 쓰지 않습니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
 
 | 파일 | 역할 |
 |---|---|
-| `app_kiosk.py` | 판정 Pi(C)의 화면(`http://<C>:8080/`)을 전체화면으로 띄우는 실행기 (PyQt5). C에 연결할 수 없으면 빨간 화면 + 2초마다 재시도 |
+| `app_kiosk.py` | 실행기. 화면을 전체화면으로 띄우고(PyQt5), 음성·LED 출력 프로그램을 자식 프로세스로 함께 띄운다. C에 연결할 수 없으면 빨간 화면 + 2초마다 재시도 |
+| `output_runner.py` | 음성·LED 출력 프로그램(`python -m psafe --config`)을 설정·실행·감시. 죽으면 3초 뒤 재시작하고 그동안 LED 빨강 유지, 실행기가 끝나면 같이 끝남 |
 | `start_kiosk.sh` | 부팅 시 자동 실행 스크립트 (비정상 종료 시 재시작) |
 
-화면 자체(HTML·JS·CSS)는 [`web/screen/`](../../web/screen/)에 있고, 판정 Pi(C)의 상태 서버가 제공합니다. 화면을 고치면 C만 업데이트하면 됩니다.
+```
+            [Pi C] 판정 → 출력 FSM → /api/events (200 ms마다, 상태 JSON v1)
+                                        │
+        ┌───────────────────────────────┴───────────────────────────────┐
+[Pi D]  app_kiosk.py (화면)                     출력 프로그램 (자식 프로세스)
+        display 블록 → 디스플레이                  voice 블록  → USB 스피커 (voice.seq가 바뀔 때 1번)
+                                                 signal 블록 → 신호등 LED (GPIO, src/psafe/ui/gpio_led.py)
+```
 
-## 설치 (Pi D)
+세 출력 모두 **같은 메시지**를 받아 각자 바로 출력하므로 같은 판정을 같은 때 냅니다(PC 측정 차이 0.1초 이내). C와 연결이 끊기면 셋 다 1초 뒤 스스로 빨강 + "연결이 끊겼습니다"로 바뀝니다.
+
+## 신호등 LED 배선
+
+| 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
+|---|---|---|---|
+| 빨강 | GPIO17 | 11 | 판단 불가 · 운행 불가 · 시작 중 · 연결 끊김 · 종료 |
+| 노랑 | GPIO27 | 13 | 확인 중 · 사람 있음 |
+| 초록 | GPIO22 | 15 | 비었음 확인 (판정 EMPTY일 때만) |
+| GND | — | 9 또는 14 | |
+
+`GPIO 핀 → 저항(220~330 Ω) → LED 긴 다리(+)`, `LED 짧은 다리(−) → GND`. 항상 **한 색만** 켜집니다. 핀을 바꾸려면 `--led-pins 빨강,노랑,초록`(BCM). 모의 운행 허가 출력(릴레이 등)이 있으면 `--permit-pin`으로 지정하면 초록(EMPTY)일 때만 켜집니다.
+
+**LED 안전 동작:** 켜자마자 빨강 → C가 보낸 색을 따름 → 메시지가 1초 넘게 없거나 규격이 어긋나면 빨강 → 출력 프로그램이 0.5초 넘게 멈추면 빨강(내부 워치독) → 출력 프로그램이 죽으면 다시 뜰 때까지 실행기가 빨강 유지 → 종료할 때 빨강.
+
+**ESP32 대비 약점:** ESP32는 별도 칩의 워치독이 있어 Pi가 통째로 멈춰도 500 ms 뒤 빨강이 됐습니다. GPIO 직접 구동은 **Pi D 자체가 멈추거나 전원이 나가면** 마지막 LED 상태가 남을 수 있습니다. 모의 인터록 프로토타입이므로 받아들이되, 실제 설비 연동에는 별도 하드웨어 워치독이 필요합니다.
+
+## 설치 (Pi D, 한 번)
 
 ```bash
-sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk
+sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk \
+                    python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
+aplay assets/voice/idle.wav       # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
 ```
+
+**스피커 선택:** USB 스피커가 기본 출력이 아니면 `aplay -l`로 카드 번호를 확인하고, 작업 표시줄 소리 아이콘(오른쪽 클릭)에서 USB 장치를 고르거나 `~/.asoundrc`에 기본 카드를 지정합니다.
 
 ## 실행
 
@@ -21,18 +50,74 @@ sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk
 # Pi C: 판정 + 상태 서버 (config/hub_c.yaml의 state_server bind를 0.0.0.0:8080으로)
 python -m psafe --config config/hub_c.yaml
 
-# Pi D: 화면
+# Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (키 1~6: 시작·대기·확인 중·사람 있음·판단 불가·RGB 끊김, 0: 수신 중단)
+# 판정 Pi 없이 화면만 시연 (키 1~6, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 
-옵션: `--windowed`(일반 창), `--debug`(카메라별 상태 줄), `--hide-cursor`. 종료 ESC, 새로고침 Ctrl+R.
+| 옵션 | 뜻 |
+|---|---|
+| `--server` | 판정 Pi(C) 주소. 화면·음성·LED가 **같은 주소**를 씁니다 |
+| `--light led` | 신호등: `led`=GPIO LED(Pi 기본), `mock`=로그만(PC 기본), `esp32`=ESP32 시리얼(`--light-port` 필요) |
+| `--led-pins 17,27,22` | LED BCM 핀 빨강,노랑,초록 |
+| `--permit-pin` | 모의 운행 허가 출력 핀 (선택) |
+| `--voice command` | 음성 재생기: `command`=aplay(Pi 기본), `winsound`(Windows PC), `log`(소리 없이 로그) |
+| `--voice-dir` | 음성 파일 폴더 (기본 `assets/voice`) |
+| `--no-output` | 화면만 (음성·LED를 따로 실행할 때) |
+| `--windowed` · `--debug` · `--hide-cursor` | 일반 창 · 카메라별 상태 줄 · 커서 숨김 |
 
-Chromium을 쓸 수 있으면 실행기 대신 `chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/`도 됩니다. 이 경우 C가 꺼져 있을 때 오류 페이지가 남으므로, 실행기 쪽이 더 안전합니다.
+종료 ESC, 새로고침 Ctrl+R. 실행기를 끄면 음성·LED 프로그램도 같이 꺼지고 LED는 빨강으로 정리됩니다.
+
+## 실기 종합 시험: Pi C(시험 서버) → Pi D(화면·음성·LED)
+
+Pi C에서 **출력 상태 7종을 숫자 키로 골라** 보내고, Pi D가 실제 경로(HTTP/SSE)로 받아 출력하는지 확인합니다. Pi C에는 판정 대신 시험 서버를 띄웁니다.
+
+```bash
+# Pi C (저장소 폴더, sudo apt install -y python3-numpy python3-yaml)
+PYTHONPATH=src python3 -m psafe.tools.fake_states --bind 0.0.0.0:8080
+#   1 STARTING  2 IDLE  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN
+#   0 송신 멈춤/재개   a 자동 순환(4초)   q 종료
+
+# Pi D: --timing으로 화면·LED·음성이 바뀐 시각을 남김
+curl -s http://<C IP>:8080/api/state | head -c 100; echo        # 연결 확인
+DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing 2>&1 | tee /tmp/d.log
+# (시험 후 ESC)
+PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대비 LED·음성 시차 표
+```
+
+| 키 | 출력 상태 | 화면 · LED | 음성 |
+|---|---|---|---|
+| 1 | STARTING | 빨강 "확인할 수 없습니다 / 시스템을 시작하는 중입니다" | (없음) |
+| 2 | IDLE | 초록 "대기 중입니다" (운행 허가) | idle |
+| 3 | CHECKING | 노랑 "확인 중입니다" | checking |
+| 4 | OCCUPIED | 노랑 "차량 안에 사람이 있습니다" + 요청 카드 | occupied |
+| 5 | OCCUPIED_BLOCKED | 빨강 "운행할 수 없습니다" | blocked |
+| 6 | UNKNOWN | 빨강 "확인할 수 없습니다" | unknown |
+| 7 | SHUTDOWN | 빨강 "확인할 수 없습니다 / 시스템이 멈췄습니다" | (없음) |
+| 0 | 송신 멈춤 | 1초 뒤 빨강 "화면 연결 끊김" | link_lost |
+
+시험 서버는 키를 누를 때마다 음성을 바로 냅니다(실제 출력 FSM의 `voice_gap_s` 간격 없음). PC 측정(가짜 LED·로그 음성): 화면 대비 LED·음성 차이 평균 10 ms 이내.
+
+## Pi C 없이 Pi D에서 시험
+
+판정 규칙(ARCHITECTURE의 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
+
+```bash
+PYTHONPATH=src python3 -m psafe.tools.fake_nodes                      # 창 A: 노드 A·B 흉내 + 실제 Aggregator
+DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # 창 B: 화면 + 음성 + LED
+```
+
+창 A의 키: `1` 정상(④→⑤) · `2` VERIFYING(③) · `3` 사람(①) · `4` 무응답(②) · `5` FAULT(②) · `6` INIT(②) · `7` 근거 오래됨(②) · `8` 재확인 fault(⑥) · `9` 재확인 무응답(④ 3초→⑥) · `p` 사람+무응답(① 우선) · `0` 송신 멈춤. 판정을 직접 고르는 `psafe.tools.fake_hub`도 같은 방식으로 씁니다.
+
+## 음성이 화면보다 늦게 나오는 경우
+
+판정 Pi(C)의 출력 FSM은 **더 위험한 쪽**(초록 → 노랑 → 빨강)으로 바뀔 때는 바로 말하고, **풀어지는 쪽**으로 바뀔 때는 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(음성이 겹치지 않게, UI_SCREEN §3.2). 화면과 LED는 항상 바로 바뀝니다. 모든 전환에서 음성까지 맞추려면 C의 `config/hub_c.yaml`에서 `voice_gap_s: 0`(대신 빠르게 바뀔 때 앞 음성이 끊길 수 있음).
 
 ## 부팅 시 자동 실행
+
+`start_kiosk.sh`의 `C_URL`(판정 Pi 주소)과 `LED_PINS`를 확인한 뒤:
 
 ```bash
 chmod +x deploy/pi_d/start_kiosk.sh
@@ -46,4 +131,4 @@ X-GNOME-Autostart-enabled=true
 EOF
 ```
 
-`start_kiosk.sh`의 `C_URL`을 판정 Pi(C) 주소로 바꿉니다. 로그: `recordings/kiosk.log`. 끄기: `pkill -f start_kiosk.sh; pkill -f app_kiosk.py`.
+로그: `recordings/kiosk.log`. 끄기: `pkill -f start_kiosk.sh; pkill -f app_kiosk.py` (음성·LED 프로그램도 같이 꺼짐).

@@ -233,7 +233,7 @@ def test_repo_output_config_loads():
     from psafe.common.config import read_yaml
     cfg = parse_output_config(read_yaml("config/output_d.yaml"))
     app = OutputApp(cfg, FakeClock())
-    assert [type(s).__name__ for s in app.sinks] == ["LightSink", "VoiceSink"]
+    assert [type(s).__name__ for s in app.sinks] == ["LedSink", "VoiceSink"]     # 신호등: Pi D GPIO LED (ESP32 대신)
 
 
 def test_server_exterior_default_and_empty_list():

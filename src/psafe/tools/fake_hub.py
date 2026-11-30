@@ -57,6 +57,9 @@ def nv(node, state, count=0, reason="clear", age=200.0, confirm=None):
 
 CLEAR = State.CLEAR
 SCENES = {
+    # 키를 누르기 전: 실제 허브가 막 켜졌을 때처럼 카메라 노드 보고가 아직 없음 (키로는 고를 수 없음)
+    "boot": ("시작 직후 (카메라 노드 보고 전)", VerdictKind.UNKNOWN, "A_timeout",
+             lambda: (nv("A", None), nv("B", None), nv("RGB", None))),
     "1": ("비었음 (EMPTY, 재확인 통과)", VerdictKind.EMPTY, "confirmed",
           lambda: (nv("A", CLEAR, confirm="empty"), nv("B", CLEAR, confirm="empty"), nv("RGB", CLEAR, confirm="empty"))),
     "2": ("확인 중 (A가 아직 VERIFYING)", VerdictKind.CHECKING, "A_verifying",
@@ -75,7 +78,7 @@ SCENES = {
           lambda: tuple(NodeView(n, False, None, 0, "shutdown", None, None) for n in ("A", "B", "RGB"))),
 }
 
-KEYS_HELP = "\n".join(f"  {k} {v[0]}" for k, v in SCENES.items()) + (
+KEYS_HELP = "\n".join(f"  {k} {v[0]}" for k, v in SCENES.items() if len(k) == 1) + (
     "\n  0 송신 멈춤/재개 (C가 죽은 상황)\n  a 자동 시나리오\n  s SOS 응답 전환 (501 <-> 성공)\n  q 종료")
 
 def make_verdict(key: str, now: float) -> Verdict:
@@ -93,7 +96,7 @@ class FakeHub:
         self.server = server
         self.clock = server.clock
         self.lock = threading.Lock()
-        self.key = None              # None = 첫 판정 전 (화면은 STARTING 빨강)
+        self.key = "boot"            # 실제 허브처럼 켜자마자 200 ms마다 판정을 보낸다 (노드 보고 전 = 판단 불가)
         self.paused = False
         self.auto = False
         self.sos_accept = False
@@ -105,7 +108,7 @@ class FakeHub:
         while self.running:
             with self.lock:
                 key, paused = self.key, self.paused
-            if key is not None and not paused:
+            if not paused:
                 label = SCENES[key][0]
                 self.server.show(make_verdict(key, self.clock.now()))
                 msg = json.loads(self.server.latest())
@@ -135,7 +138,7 @@ class FakeHub:
         if not k:
             return
         with self.lock:
-            if k in SCENES:
+            if k in SCENES and k != "boot":
                 self.key, self.auto = k, False
             elif k == "0":
                 self.paused = not self.paused
@@ -252,7 +255,7 @@ def main() -> int:
     print(f" 화면 주소: {url}")
     print(" 키: 1 비었음  2 확인 중  3 재확인  4 사람 있음  5~7 판단 불가  8 C 종료")
     print("     0 송신 멈춤/재개  a 자동 시나리오  s SOS 응답 전환  h 도움말  q 종료")
-    print(" 아무 키도 누르기 전에는 첫 판정 전(STARTING) 빨간 화면입니다.")
+    print(" 키를 누르기 전에는 실제 허브가 막 켜졌을 때처럼 '확인할 수 없습니다'(빨강)입니다.")
     print("=" * 72, flush=True)
     if args.open:
         webbrowser.open(url)

@@ -255,11 +255,11 @@ data: {"v":1,"seq":1234,...}
 # Pi C: 판정 + 출력 상태 서버
 python -m psafe --config config/hub_c.yaml
 
-# Pi D: 출력 프로그램 (음성 · 신호등)
-python -m psafe --config config/output_d.yaml
+# Pi D: 화면 + 음성 + 신호등 (명령 하나. 출력 프로그램을 자식 프로세스로 함께 띄움)
+python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080 --light-port /dev/ttyUSB0
 
-# Pi D: 화면 (둘 중 하나)
-python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                  # 권장: C에 연결 못 하면 빨간 화면 + 재시도
+# Pi D (다른 방법): 출력 프로그램(음성 · 신호등)과 화면(Chromium)을 따로 실행
+python -m psafe --config config/output_d.yaml
 chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/        # 배포판에 따라 chromium-browser
 ```
 
@@ -271,11 +271,11 @@ Pi D 설치와 부팅 시 자동 실행은 [`deploy/pi_d/README.md`](../deploy/p
 python -m psafe.tools.fake_hub --open
 ```
 
-카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
+카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 판정까지 실제 코드(`Aggregator.step()`)로 돌리려면 `python -m psafe.tools.fake_nodes`(키로 노드 A·B의 상태만 바꿈, 판정 표 ①~⑥ 확인용)를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
 
 | 키 | 판정 | 화면 |
 |---|---|---|
-| (누르기 전) | 첫 판정 전 | 빨강 (시작 중) |
+| (누르기 전) | UNKNOWN (켜진 직후, 카메라 노드 보고 전) | 빨강 "확인할 수 없습니다" |
 | 1 | EMPTY | 초록 "대기 중입니다" |
 | 2 · 3 | CHECKING (확인 중 · 재확인 중) | 노랑 "확인 중입니다" |
 | 4 | OCCUPIED (B가 1명) | 노랑 + 요청 "차량 내부 확인" |
@@ -283,6 +283,27 @@ python -m psafe.tools.fake_hub --open
 | 8 | 판정 Pi 종료 | 빨강 "시스템이 멈췄습니다" |
 | 0 | 송신 멈춤·재개 (C가 죽은 상황) | 1초 뒤 빨강 "화면 연결 끊김" |
 | a · s · q | 자동 시나리오 · SOS 응답 전환(501 ↔ 성공) · 종료 | |
+
+### 안내 음성 파일 (TTS)
+
+음성은 D의 출력 프로그램이 `assets/voice/<voice.name>.wav`를 재생합니다(`aplay`). 파일은 TTS로 만듭니다. 문구는 `src/psafe/tools/make_voice.py`의 `VOICE_TEXTS` 한 곳에만 둡니다.
+
+```
+python -m psafe.tools.make_voice                  # Windows 내장 한국어 음성 (오프라인)
+python -m psafe.tools.make_voice --engine edge    # 신경망 음성 (인터넷, pip install edge-tts, ffmpeg)
+python -m psafe.tools.make_voice --list           # 문구 확인
+```
+
+| 파일 | 언제 (C의 출력 FSM이 정함) | 문구 (초안, DEC-006) |
+|---|---|---|
+| `idle.wav` | 판정 EMPTY (초록) | 차량 내부 확인이 끝났습니다. |
+| `checking.wav` | 판정 CHECKING (노랑) | 확인 중입니다. 잠시만 기다려 주세요. |
+| `occupied.wav` | 판정 OCCUPIED (노랑) | 차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요. |
+| `blocked.wav` | OCCUPIED가 `occupied_block_s` 이상 계속 (빨강). 설정 전에는 나오지 않음 | 운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요. |
+| `unknown.wav` | 판정 UNKNOWN (빨강) | 차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요. |
+| `link_lost.wav` | D가 C와 1초 넘게 끊김 (D가 스스로) | 시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요. |
+
+PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python -m psafe --config config/output_d_pc.yaml` (Windows 재생기 `winsound`).
 
 옵션: `--port`, `--bind 0.0.0.0`(다른 기기에서 보기), `--occupied-block-s 10`(사람 있음이 계속되면 빨강). 판정 Pi 없이 화면만 보려면 `?demo=1`도 됩니다.
 

@@ -202,6 +202,8 @@
         $("action-title").textContent = a.title;
         $("action-message").textContent = a.message;
       }
+      // 화면이 바뀐 순간 기록 (실행기 --timing이 시각과 함께 출력 -> 음성·LED와 시차 측정)
+      if (typeof console !== "undefined") console.info(`[screen] ${color} ${title}${tag ? " (" + tag + ")" : ""}`);
       // 더 엄격한 쪽으로 바뀌면 도움말을 닫아 상태가 가려지지 않게 한다
       if (SEVERITY[color] > SEVERITY[lastColor]) closeModal("modal-help");
       lastColor = color;
@@ -243,8 +245,8 @@
 
   function onState(text) {
     if (rx.feed(text)) {
-      const dot = $("live-dot");
-      dot.classList.toggle("on");                    // 메시지마다 깜빡임
+      $("live-dot").classList.toggle("on");          // 메시지마다 깜빡임
+      render();                                      // 받는 즉시 그린다 (음성 출력과 시차를 줄임)
     }
   }
 
