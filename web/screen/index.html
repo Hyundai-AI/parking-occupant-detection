@@ -118,6 +118,13 @@
       <button id="btn-sos-result-close" class="btn btn-wide btn-gray" type="button">닫기</button>
     </div>
   </div>
+
+  <!-- 화면 멈춤 덮개: JS가 1.5초 넘게 갱신하지 못하면 CSS만으로 드러난다 (app.js beat(), style.css) -->
+  <div id="frozen" class="frozen" aria-hidden="true">
+    <svg class="ic-big"><use href="#i-blocked"/></svg>
+    <div class="frozen-title">확인할 수 없습니다</div>
+    <div class="frozen-text">화면이 멈췄습니다. 잠시 기다려 주세요.</div>
+  </div>
 </div>
 
 <!-- 아이콘 (외부 파일 없이) -->

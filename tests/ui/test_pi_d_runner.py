@@ -119,5 +119,6 @@ def test_kiosk_fallback_page_renders():
     src = (REPO / "deploy" / "pi_d" / "app_kiosk.py").read_text(encoding="utf-8")
     assert "FALLBACK_HTML %" not in src
     page = re.search(r'FALLBACK_HTML = """(.*?)"""', src, re.S).group(1)
-    out = page.replace("__DETAIL__", html.escape("http://127.0.0.1:8080/"))
-    assert "확인할 수 없습니다" in out and "127.0.0.1" in out and "__DETAIL__" not in out
+    out = page.replace("{detail}", html.escape("http://127.0.0.1:8080/"))
+    assert "확인할 수 없습니다" in out and "127.0.0.1" in out and "{detail}" not in out
+    assert "def fallback_html" in src
