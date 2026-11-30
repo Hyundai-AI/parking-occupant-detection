@@ -264,7 +264,7 @@
   }
 
   // ---- 시연 모드: samples/ JSON을 200 ms마다 보내는 것처럼 흉내 ------------------
-  const SAMPLES = ["starting", "idle", "checking", "occupied", "unknown", "rgb_lost"];
+  const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
@@ -282,7 +282,7 @@
       }
     };
     document.addEventListener("keydown", (e) => {
-      if (e.key >= "1" && e.key <= "6") pick(Number(e.key) - 1);
+      if (e.key >= "1" && e.key <= String(SAMPLES.length)) pick(Number(e.key) - 1);
       if (e.key === "0" && demoTimer) { clearInterval(demoTimer); demoTimer = null; }   // 수신 중단 -> 1초 뒤 빨강
     });
     pick(0);

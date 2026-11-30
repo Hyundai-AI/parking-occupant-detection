@@ -65,3 +65,14 @@ class Roi:
 
     def touches(self, bbox: BBox) -> bool:
         return bbox_overlaps_polygon(bbox, self.polygon)
+
+    def contains(self, p: Point) -> bool:
+        """점이 다각형 내부 또는 변 위에 있는가 (발 위치 등 기준점 판정용)."""
+        if point_in_polygon(p, self.polygon):
+            return True
+        n = len(self.polygon)
+        for i in range(n):
+            a, b = self.polygon[i], self.polygon[(i + 1) % n]
+            if _cross(a, b, p) == 0 and _on_segment(p, a, b):
+                return True
+        return False

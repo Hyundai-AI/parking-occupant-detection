@@ -79,7 +79,10 @@ def test_from_json_rejects_bad_messages(mutate):
 
 def test_samples_on_disk_are_up_to_date():
     from pathlib import Path
-    for name, m in sample_messages().items():
+    samples = sample_messages()
+    assert samples["idle"].voice.name is None
+    assert samples["confirmed"].voice.name == "confirmed"
+    for name, m in samples.items():
         p = Path("web/screen/samples") / f"{name}.json"
         assert p.read_text(encoding="utf-8") == render(m), f"{p}: run python -m psafe.ui.samples"
 
@@ -125,7 +128,9 @@ def test_fsm_never_blocks_occupied_by_default():
 def test_fsm_voice_escalates_now_relaxes_after_gap():
     fsm = OutputFsm(OutputFsmConfig(voice_gap_s=3.0))
     f = fsm.step(verdict(K.EMPTY), 0.0)
-    assert (f.voice_name, f.voice_seq) == ("idle", 1)
+    assert (f.state, f.voice_seq) == (OutState.IDLE, 0)          # 대기는 말하지 않음
+    f = fsm.step(verdict(K.CHECKING), 0.1)
+    assert (f.voice_name, f.voice_seq) == ("checking", 1)
     f = fsm.step(verdict(K.OCCUPIED), 1.0)                     # 더 엄격 -> 즉시
     assert (f.voice_name, f.voice_seq) == ("occupied", 2)
     f = fsm.step(verdict(K.CHECKING), 1.5)                     # 풀어짐, 간격 전 -> 미룸
@@ -151,6 +156,41 @@ def test_fsm_config_validation():
         OutputFsmConfig(voice_repeat_s={"NOPE": 1.0})
     with pytest.raises(ValueError):
         OutputFsmConfig(occupied_block_s=-1)
+    with pytest.raises(ValueError):
+        OutputFsmConfig(confirmed_hold_s=0)
+
+
+def test_fsm_idle_before_any_person_confirmed_after_person_left():
+    """초록 두 가지: 켜진 뒤 사람을 못 봤으면 대기(IDLE), 사람이 나간 뒤 재확인이면 검사 완료(CONFIRMED)."""
+    fsm = OutputFsm()
+    fsm.step(verdict(K.CHECKING), 0.0)
+    f = fsm.step(verdict(K.EMPTY), 1.0)
+    assert (f.state, f.display.title, f.permit) == (OutState.IDLE, "대기 중입니다", True)
+    fsm.step(verdict(K.OCCUPIED), 2.0)                         # 차가 들어와 사람이 보임
+    fsm.step(verdict(K.CHECKING), 3.0)                         # 사람이 나감 -> 확인 중
+    f = fsm.step(verdict(K.EMPTY), 10.0)
+    assert (f.state, f.display.title, f.permit, f.voice_name) == (OutState.CONFIRMED, "확인이 끝났습니다", True, "confirmed")
+    assert fsm.step(verdict(K.UNKNOWN), 11.0).state == OutState.UNKNOWN
+    assert fsm.step(verdict(K.EMPTY), 12.0).state == OutState.CONFIRMED   # 판단 불가를 거쳐도 이력은 유지
+    assert fsm.step(verdict(K.EMPTY), 3600.0).state == OutState.CONFIRMED  # 기본: 다음 사람까지 유지
+
+
+def test_fsm_confirmed_returns_to_idle_after_hold():
+    fsm = OutputFsm(OutputFsmConfig(confirmed_hold_s=30.0))
+    fsm.step(verdict(K.OCCUPIED), 0.0)
+    assert fsm.step(verdict(K.EMPTY), 5.0).state == OutState.CONFIRMED
+    assert fsm.step(verdict(K.EMPTY), 34.9).state == OutState.CONFIRMED
+    f = fsm.step(verdict(K.EMPTY), 35.0)                       # 30초 -> 차가 떠났다고 보고 대기
+    assert (f.state, f.permit) == (OutState.IDLE, True)
+    fsm.step(verdict(K.OCCUPIED), 40.0)                        # 다음 차
+    assert fsm.step(verdict(K.EMPTY), 45.0).state == OutState.CONFIRMED
+
+
+def test_fsm_permit_only_on_empty_even_if_green_state():
+    """허가는 상태 이름이 아니라 판정 EMPTY에 묶여 있다 (IDLE·CONFIRMED 둘 다, 다른 판정이면 없음)."""
+    fsm = OutputFsm()
+    for kind in (K.CHECKING, K.OCCUPIED, K.UNKNOWN):
+        assert not fsm.step(verdict(kind), 0.0).permit
 
 
 def test_compose_estimate_uses_max_per_role_and_none_when_unknown():
@@ -208,13 +248,13 @@ def test_voice_sink_plays_on_seq_change_and_once_on_loss():
     sink = VoiceSink(player="log")
     played = sink.player.played
     sink.render(None, "connecting")                          # 시작 중에는 말하지 않는다
-    sink.render(msg(voice=Voice("idle", 1)), "ok")
-    sink.render(msg(voice=Voice("idle", 1)), "ok")
+    sink.render(msg(voice=Voice("confirmed", 1)), "ok")
+    sink.render(msg(voice=Voice("confirmed", 1)), "ok")
     sink.render(None, "link_lost")
     sink.render(None, "link_lost")
-    sink.render(msg(voice=Voice("idle", 1)), "ok")           # 복구: 같은 seq는 다시 말하지 않음
+    sink.render(msg(voice=Voice("confirmed", 1)), "ok")           # 복구: 같은 seq는 다시 말하지 않음
     sink.render(msg(voice=Voice("checking", 2)), "ok")
-    assert played == ["idle", "link_lost", "checking"]
+    assert played == ["confirmed", "link_lost", "checking"]
 
 
 def test_output_config_parsing():
@@ -288,7 +328,7 @@ def test_server_streams_to_client_and_shutdown_is_last(server):
     server.close()                                           # 마지막 메시지를 보낸 뒤 스트림을 닫는다
     rx.join(3)
     assert not rx.is_alive()
-    assert [m.state for m in got] == ["STARTING", "OCCUPIED", "IDLE", "SHUTDOWN"]
+    assert [m.state for m in got] == ["STARTING", "OCCUPIED", "CONFIRMED", "SHUTDOWN"]
     assert [m.seq for m in got] == [0, 1, 2, 3]
     server.close = lambda: None                              # fixture가 다시 닫지 않게
 

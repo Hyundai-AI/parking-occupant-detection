@@ -1,4 +1,4 @@
-"""Pi C 대용 시험 서버: 숫자 키로 **출력 상태 7종**을 골라 Pi D(화면·음성·LED)에 보낸다.
+"""Pi C 대용 시험 서버: 숫자 키로 **출력 상태 8종**을 골라 Pi D(화면·음성·LED)에 보낸다.
 
     Pi C:  python3 -m psafe.tools.fake_states --bind 0.0.0.0:8080
     Pi D:  python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing
@@ -9,14 +9,15 @@
 
     키  출력 상태          화면·LED   음성
     1   STARTING          빨강       (없음)
-    2   IDLE              초록       idle       운행 허가 O (유일)
+    2   CONFIRMED         초록       confirmed  운행 허가 O (검사 완료)
     3   CHECKING          노랑       checking
     4   OCCUPIED          노랑       occupied   + 요청 카드 "차량 내부 확인"
     5   OCCUPIED_BLOCKED  빨강       blocked
     6   UNKNOWN           빨강       unknown
     7   SHUTDOWN          빨강       (없음)
+    8   IDLE              초록       (없음)     운행 허가 O (차 진입 전 대기)
     0   송신 멈춤/재개 (C가 멈춘 상황: D가 1초 뒤 스스로 빨강 + link_lost)
-    a   자동 순환 (1~7을 4초씩)    s SOS 응답 전환    h 도움말    q 종료
+    a   자동 순환 (1~8을 4초씩)    s SOS 응답 전환    h 도움말    q 종료
 
 실제 출력 FSM과 다른 점: 키를 누를 때마다 음성을 바로 낸다 (voice_gap_s 간격을 두지 않음). 같은 키를
 다시 누르면 같은 음성을 다시 낸다. 장치 시험이 목적이기 때문이다.
@@ -40,17 +41,19 @@ HEARTBEAT_S = 0.2
 
 KEYS: dict[str, OutState] = {
     "1": OutState.STARTING,
-    "2": OutState.IDLE,
+    "2": OutState.CONFIRMED,
     "3": OutState.CHECKING,
     "4": OutState.OCCUPIED,
     "5": OutState.OCCUPIED_BLOCKED,
     "6": OutState.UNKNOWN,
     "7": OutState.SHUTDOWN,
+    "8": OutState.IDLE,
 }
 
 # 출력 상태 -> 그 상태를 만드는 판정 (상태 메시지의 verdict 블록과 안전 규칙 검사용)
 _VERDICTS = {
     OutState.IDLE: (VerdictKind.EMPTY, "confirmed", State.CLEAR, 0),
+    OutState.CONFIRMED: (VerdictKind.EMPTY, "confirmed", State.CLEAR, 0),
     OutState.CHECKING: (VerdictKind.CHECKING, "A_verifying", State.VERIFYING, 0),
     OutState.OCCUPIED: (VerdictKind.OCCUPIED, "person_A", State.OCCUPIED, 1),
     OutState.OCCUPIED_BLOCKED: (VerdictKind.OCCUPIED, "person_A", State.OCCUPIED, 1),
@@ -111,7 +114,7 @@ class StatePublisher:
             state, vname, vseq = self.state, self.voice_name, self.voice_seq
         look = DEFAULT_LOOKS[state]
         display = Display(look.level, LEVEL_COLORS[look.level], look.title, look.message, look.action)
-        frame = Frame(state, display, vname, vseq, permit=state == OutState.IDLE)
+        frame = Frame(state, display, vname, vseq, permit=state in (OutState.IDLE, OutState.CONFIRMED))
         with self.server._lock:
             self.server._seq += 1
             seq = self.server._seq
@@ -135,7 +138,7 @@ class StatePublisher:
         i = 0
         while self.running:
             if self.auto:
-                self.select(KEYS[str(i % 7 + 1)])
+                self.select(KEYS[str(i % len(KEYS) + 1)])
                 i += 1
                 end = time.monotonic() + AUTO_S
                 while self.running and self.auto and time.monotonic() < end:
@@ -153,7 +156,7 @@ class StatePublisher:
             print(f"{stamp()} [C] 송신 {'멈춤 -> D는 1초 뒤 빨강 + link_lost' if self.paused else '재개'}", flush=True)
         elif k == "a":
             self.auto = not self.auto
-            print(f"[C] 자동 순환 {'시작 (4초마다 1->7)' if self.auto else '끝'}", flush=True)
+            print(f"[C] 자동 순환 {'시작 (4초마다 1->8)' if self.auto else '끝'}", flush=True)
         elif k == "s":
             self.sos_accept = not self.sos_accept
             print(f"[C] SOS 응답: {'성공' if self.sos_accept else '501 미구현'}", flush=True)
@@ -164,7 +167,7 @@ class StatePublisher:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Pi C 대용: 출력 상태 7종을 숫자 키로 Pi D에 보냄")
+    p = argparse.ArgumentParser(description="Pi C 대용: 출력 상태 8종을 숫자 키로 Pi D에 보냄")
     p.add_argument("--bind", default="0.0.0.0:8080", help="Pi D가 접속할 주소 (기본 0.0.0.0:8080)")
     p.add_argument("--static-dir", default="web/screen")
     args = p.parse_args()
@@ -182,9 +185,9 @@ def main() -> int:
         return 1
 
     print("=" * 72)
-    print(" Pi C 시험 서버: 출력 상태 7종 -> Pi D (화면 · 음성 · LED)")
+    print(" Pi C 시험 서버: 출력 상태 8종 -> Pi D (화면 · 음성 · LED)")
     print(f" 주소: http://{args.bind}   (Pi D: app_kiosk.py --server http://<이 Pi의 IP>:{server.port})")
-    print(" 1 STARTING  2 IDLE  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN")
+    print(" 1 STARTING  2 CONFIRMED  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN  8 IDLE")
     print(" 0 송신 멈춤/재개   a 자동 순환   s SOS   h 도움말   q 종료")
     print("=" * 72, flush=True)
     pub.select(OutState.STARTING)

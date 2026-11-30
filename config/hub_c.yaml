@@ -24,3 +24,4 @@ outputs:
       occupied_block_s: null      # OCCUPIED가 이만큼 계속되면 BLOCKED (DEC-007 미정 -> 사용 안 함)
       voice_repeat_s: {}          # 예: { OCCUPIED: 10 }
       voice_gap_s: 3.0
+      confirmed_hold_s: null      # 검사 완료(CONFIRMED)가 이만큼 이어지면 대기(IDLE)로. null = 다음 사람까지 유지

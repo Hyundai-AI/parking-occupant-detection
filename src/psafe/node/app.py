@@ -8,6 +8,7 @@ from psafe.common.config import AppConfig, parse_address
 from psafe.node.link import NodeLink
 from psafe.common.transport import Transport, UdpTransport
 from psafe.node.confirm import ConfirmTracker
+from psafe.node.exit_tracker import ExitTracker
 from psafe.node.fsm import SafetyFSM
 from psafe.node.health import HealthMonitor
 from psafe.node.detectors import DETECTORS, Detector
@@ -26,6 +27,7 @@ class Components:
     outputs: list[Output]
     link: NodeLink | None = None           # C와 통신 (cfg.link가 있을 때만)
     confirm: ConfirmTracker | None = None  # link와 항상 함께 있다
+    exit_tracker: ExitTracker | None = None  # RGB 노드용 차량 존재 + 출구 퇴장 추적기 (선택)
 
 
 def make_clock(cfg: AppConfig) -> Clock:
@@ -58,4 +60,5 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
         outputs=[OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs],
         link=link,
         confirm=confirm,
+        exit_tracker=ExitTracker(cfg.exit_tracker) if cfg.exit_tracker is not None else None,
     )

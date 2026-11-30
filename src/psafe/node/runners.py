@@ -64,15 +64,33 @@ def step_confirm(c: Components, d: Decision) -> ConfirmStatus:
     return c.confirm.step(c.link.request(c.clock.now()), d)
 
 
-def send_report(c: Components, d: Decision, confirm: ConfirmStatus) -> None:
+def send_report(
+    c: Components,
+    d: Decision,
+    confirm: ConfirmStatus,
+    car_present: bool | None = None,
+    exit_total: int | None = None,
+    enter_total: int | None = None,
+) -> None:
     """하트비트마다: C에게 Report를 보낸다. 실패해도 다른 출력을 막지 않는다
     (C는 무응답으로 판정한다)."""
     if c.link is None:
         return
     try:
-        c.link.send_report(d, confirm, c.clock.now())
+        c.link.send_report(
+            d, confirm, c.clock.now(),
+            car_present=car_present, exit_total=exit_total, enter_total=enter_total,
+        )
     except Exception:
         log.exception("link report failed")
+
+
+def step_exit_tracker(c: Components, dets: FrameDetections | None) -> tuple[bool | None, int | None, int | None]:
+    """RGB 노드의 차량 존재·출구 양방향 누적기 갱신. 설정되지 않았으면 (None, None, None)."""
+    if c.exit_tracker is None:
+        return None, None, None
+    st = c.exit_tracker.step(dets)
+    return st.car_present, st.exit_total, st.enter_total
 
 
 def expired_confirm(confirm: ConfirmStatus) -> ConfirmStatus:
@@ -176,8 +194,9 @@ class SyncRunner:
                     result.timeouts += 1
 
                 decision, dets = process_frame(c, pkt)
+                car_present, exit_total, enter_total = step_exit_tracker(c, dets)
                 last_t = decision.decided_at
-                self._emit(decision, result)
+                self._emit(decision, result, car_present=car_present, exit_total=exit_total, enter_total=enter_total)
                 notify_frame(c, pkt, dets, decision)
                 result.frames += 1
                 result.infer_ms_total += dets.infer_ms if dets else 0.0
@@ -194,12 +213,24 @@ class SyncRunner:
         )
         return result
 
-    def _emit(self, decision: Decision, result: RunResult, record: bool = True, final: bool = False) -> None:
+    def _emit(
+        self,
+        decision: Decision,
+        result: RunResult,
+        record: bool = True,
+        final: bool = False,
+        car_present: bool | None = None,
+        exit_total: int | None = None,
+        enter_total: int | None = None,
+    ) -> None:
         # Sync 모드에서는 판단 1개 = worker 1회 = 하트비트 1회로 본다.
         confirm = expired_confirm(self.c.confirm.status) if final and self.c.confirm else step_confirm(self.c, decision)
         for o in self.c.outputs:
             o.send(decision)
-        send_report(self.c, decision, confirm)
+        send_report(
+            self.c, decision, confirm,
+            car_present=car_present, exit_total=exit_total, enter_total=enter_total,
+        )
         if record:
             result.decisions.append(decision)
             result.confirms.append(confirm)
@@ -218,11 +249,22 @@ class DecisionBoard:
         self._lock = threading.Lock()
         self._d: Decision | None = None
         self._confirm = NO_CONFIRM
+        self._car_present: bool | None = None
+        self._exit_total: int | None = None
+        self._enter_total: int | None = None
 
-    def publish(self, d: Decision, confirm: ConfirmStatus = NO_CONFIRM) -> None:
-        """판단과 그 판단 시점의 확인 상태를 한 쌍으로 게시한다 (따로 읽으면 어긋날 수 있다)."""
+    def publish(
+        self,
+        d: Decision,
+        confirm: ConfirmStatus = NO_CONFIRM,
+        car_present: bool | None = None,
+        exit_total: int | None = None,
+        enter_total: int | None = None,
+    ) -> None:
+        """판단과 그 판단 시점의 확인 상태·사이클 신호를 한 쌍으로 게시한다."""
         with self._lock:
             self._d, self._confirm = d, confirm
+            self._car_present, self._exit_total, self._enter_total = car_present, exit_total, enter_total
 
     def latest(self) -> Decision | None:
         with self._lock:
@@ -231,6 +273,10 @@ class DecisionBoard:
     def snapshot(self) -> tuple[Decision | None, ConfirmStatus]:
         with self._lock:
             return self._d, self._confirm
+
+    def snapshot_full(self) -> tuple[Decision | None, ConfirmStatus, bool | None, int | None, int | None]:
+        with self._lock:
+            return self._d, self._confirm, self._car_present, self._exit_total, self._enter_total
 
 
 class ThreadedRunner:
@@ -398,11 +444,13 @@ class ThreadedRunner:
                 return
             if pkt is None:
                 decision = c.fsm.on_no_frame(c.clock.now())
-                self.board.publish(decision, step_confirm(c, decision))
+                car_present, exit_total, enter_total = step_exit_tracker(c, None)
+                self.board.publish(decision, step_confirm(c, decision), car_present, exit_total, enter_total)
                 r.timeouts += 1
             else:
                 decision, dets = process_frame(c, pkt)
-                self.board.publish(decision, step_confirm(c, decision))   # 먼저 게시: 화면 그리기가 하트비트를 늦추면 안 된다
+                car_present, exit_total, enter_total = step_exit_tracker(c, dets)
+                self.board.publish(decision, step_confirm(c, decision), car_present, exit_total, enter_total)   # 먼저 게시: 화면 그리기가 하트비트를 늦추면 안 된다
                 r.frames += 1
                 r.infer_ms_total += dets.infer_ms if dets else 0.0
                 notify_frame(c, pkt, dets, decision)
@@ -414,14 +462,19 @@ class ThreadedRunner:
         next_t = c.clock.now()
         while not self._stop.is_set():
             now = c.clock.now()
-            d, confirm = self.board.snapshot()
+            d, confirm, car_present, exit_total, enter_total = self.board.snapshot_full()
             if d is None:
                 d = unsafe(State.INIT, "no_decision_yet", now)
+                car_present = None
             elif (stale := expire_decision(d, now, self.max_decision_age_s)) is not None:
                 d, confirm = stale, expired_confirm(confirm)
+                car_present = None
                 r.stale_heartbeats += 1
             self._send_all(d)
-            send_report(c, d, confirm)
+            send_report(
+                c, d, confirm,
+                car_present=car_present, exit_total=exit_total, enter_total=enter_total,
+            )
             r.heartbeats += 1
 
             next_t += self.period_s

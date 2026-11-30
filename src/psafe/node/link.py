@@ -92,7 +92,15 @@ class NodeLink:
 
     # ---- 송신 (heartbeat 스레드) -------------------------------------------
 
-    def send_report(self, d: Decision, confirm: ConfirmStatus, now: float) -> None:
+    def send_report(
+        self,
+        d: Decision,
+        confirm: ConfirmStatus,
+        now: float,
+        car_present: bool | None = None,
+        exit_total: int | None = None,
+        enter_total: int | None = None,
+    ) -> None:
         self._seq += 1
         evidence_age_ms = None if d.seq < 0 else max(0, round((now - d.timestamp) * 1000))
         if confirm.confirm_id is None:
@@ -109,6 +117,7 @@ class NodeLink:
             evidence_age_ms=evidence_age_ms,
             confirm_id=confirm.confirm_id, confirm=confirm.result,
             echo_seq=echo_seq, echo_hold_ms=echo_hold_ms,
+            car_present=car_present, exit_total=exit_total, enter_total=enter_total,
         )
         self.transport.send(encode(rep), self.hub)
         self.counts["sent"] += 1
