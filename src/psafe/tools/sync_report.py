@@ -9,7 +9,7 @@
     12:00:01.120 INFO  MainThread psafe.ui.gpio_led | LED yellow (ok)   <- GPIO LED를 바꾼 순간
     12:00:01.154 INFO  MainThread psafe.ui.voice | voice: occupied      <- aplay를 시작한 순간
 
-화면 변경마다 그 뒤 1.5초 안(다음 화면 변경 전)의 LED·음성 변경을 짝지어 차이를 보여 준다.
+LED·음성 변경을 가장 가까운 화면 변경(1.5초 안)에 짝지어 차이를 보여 준다.
 실제 소리가 나는 시각은 aplay 시작보다 수십 ms 늦고, 화면이 실제로 그려지는 시각은 DOM 변경보다
 한 프레임쯤 늦다. 풀어지는 쪽 음성은 C의 voice_gap_s 때문에 늦을 수 있다 (fake_states는 간격 없음).
 """
@@ -22,7 +22,7 @@ WINDOW_S = 1.5
 
 _TIME = r"(\d\d):(\d\d):(\d\d)\.(\d{3})"
 _SCREEN = re.compile(rf"^{_TIME} \[screen\] (\w+) (.*)$")
-_LED = re.compile(rf"^{_TIME} .*psafe\.ui\.gpio_led \| LED (\w+)")
+_LED = re.compile(rf"^{_TIME} .*psafe\.ui\.gpio_led \| LED (\w+).*\((\w+)\)")
 _VOICE = re.compile(rf"^{_TIME} .*psafe\.ui\.voice \| voice: (\w+)")
 
 
@@ -45,25 +45,33 @@ def parse(lines) -> list[Event]:
         line = line.rstrip("\n")
         if m := _SCREEN.match(line):
             events.append(Event(_t(m), "screen", m.group(5), m.group(6)))
-        elif m := _LED.match(line):
-            events.append(Event(_t(m), "led", m.group(5)))
+        elif (m := _LED.match(line)) and m.group(6) != "start":     # 켜질 때의 빨강은 전환이 아님
+            events.append(Event(_t(m), "led", m.group(5), m.group(6)))
         elif m := _VOICE.match(line):
             events.append(Event(_t(m), "voice", m.group(5)))
     return sorted(events, key=lambda e: e.t)
 
 
 def pair(events: list[Event]) -> list[dict]:
+    """LED·음성 변경을 가장 가까운 화면 변경(1.5초 안)에 붙인다. 화면보다 조금 먼저 바뀐 것도 같은 전환이다."""
     screens = [e for e in events if e.kind == "screen"]
+    assigned: dict[int, list[Event]] = {i: [] for i in range(len(screens))}
+    for e in events:
+        if e.kind == "screen" or not screens:
+            continue
+        lost = e.kind == "voice" and e.value == "link_lost"
+        # link_lost는 D가 스스로 내는 음성이라 "화면 연결 끊김" 화면에만 붙인다 (반대도 마찬가지)
+        cands = [(abs(e.t - s.t), i) for i, s in enumerate(screens)
+                 if abs(e.t - s.t) <= WINDOW_S and (e.kind != "voice" or lost == ("연결 끊김" in s.text))]
+        if cands:
+            assigned[min(cands)[1]].append(e)
     rows = []
     for i, s in enumerate(screens):
-        end = min(s.t + WINDOW_S, screens[i + 1].t if i + 1 < len(screens) else float("inf"))
-        near = [e for e in events if e.kind != "screen" and s.t - 0.3 <= e.t < end]
+        near = assigned[i]
         led = next((e for e in near if e.kind == "led" and e.value == s.value), None)
         before = [e for e in events if e.kind == "led" and e.t < s.t - 0.3]
         kept = led is None and bool(before) and before[-1].value == s.value     # LED가 이미 같은 색
-        # link_lost는 D가 스스로 내는 음성이라 "화면 연결 끊김" 화면과만 짝짓는다
-        lost = "연결 끊김" in s.text
-        voice = next((e for e in near if e.kind == "voice" and (e.value == "link_lost") == lost), None)
+        voice = next((e for e in near if e.kind == "voice"), None)
         rows.append({"screen": s, "led": led, "led_kept": kept, "voice": voice})
     return rows
 
