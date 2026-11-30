@@ -80,3 +80,75 @@ def test_sync_report_pairs_screen_led_voice():
     assert rows[2]["led"] is None and rows[2]["led_kept"]            # 노랑 -> 노랑: LED 그대로
     text = sync_report.report(rows)
     assert "유지" in text and "occupied +5ms" in text
+
+
+# ---- 부팅 자동 실행 (--headless, deploy/pi_c/exitguard-c.service) -----------------
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _get_state(port):
+    import urllib.request
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=1) as r:
+        return from_json(r.read().decode())
+
+
+def _wait_state(port, want, timeout=5.0):
+    import time
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        try:
+            last = _get_state(port).state
+            if last == want:
+                return
+        except OSError:
+            pass
+        time.sleep(0.1)
+    raise AssertionError(f"state {last!r} != {want!r}")
+
+
+def test_headless_server_boots_without_stdin_and_stops_on_sigterm():
+    """systemd처럼 키보드(stdin) 없이 떠서 IDLE로 넘어가고, HTTP 키를 받고, SIGTERM에 SHUTDOWN 후 정상 종료."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import urllib.request
+
+    port = _free_port()
+    env = dict(os.environ, PYTHONPATH="src", PYTHONUNBUFFERED="1")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "psafe.tools.fake_states", "--bind", f"127.0.0.1:{port}",
+         "--headless", "--start", "2", "--start-delay", "0.5"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+    try:
+        _wait_state(port, "STARTING")
+        _wait_state(port, "IDLE")                                     # 부팅 뒤 자동으로 초록
+        urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/test/key", data=b"5"), timeout=1).read()
+        _wait_state(port, "OCCUPIED_BLOCKED")                         # 키보드 대신 HTTP 키
+        assert proc.poll() is None                                    # stdin EOF로 끝나지 않음
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0
+    assert "SHUTDOWN" in out
+
+
+def test_start_kiosk_reads_env_and_defaults_to_pi_c(tmp_path):
+    """start_kiosk.sh: 기본 C 주소 192.168.20.42, kiosk.env로 바꿀 수 있고 빈 PSAFE_KIOSK_ARGS는 옵션을 끔."""
+    import re
+    from pathlib import Path
+
+    s = Path("deploy/pi_d/start_kiosk.sh").read_text(encoding="utf-8")
+    assert "http://192.168.20.42:8080" in s
+    assert 'deploy/pi_d/kiosk.env' in s
+    assert re.search(r'\$\{PSAFE_KIOSK_ARGS---timing --testkeys\}', s)   # ":-"가 아니라 "-": 빈 값 허용
+    assert "flock -n" in s

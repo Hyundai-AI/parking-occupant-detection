@@ -10,3 +10,7 @@ __pycache__/
 
 recordings/
 .pio/
+
+# 장비별 설정 (설치 스크립트가 만듦)
+deploy/pi_c/pi_c.env
+deploy/pi_d/kiosk.env

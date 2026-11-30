@@ -6,7 +6,9 @@
 |---|---|
 | `app_kiosk.py` | 실행기. 화면을 전체화면으로 띄우고(PyQt5), 음성·LED 출력 프로그램을 자식 프로세스로 함께 띄운다. C에 연결할 수 없으면 빨간 화면 + 2초마다 재시도 |
 | `output_runner.py` | 음성·LED 출력 프로그램(`python -m psafe --config`)을 설정·실행·감시. 죽으면 3초 뒤 재시작하고 그동안 LED 빨강 유지, 실행기가 끝나면 같이 끝남 |
-| `start_kiosk.sh` | 부팅 시 자동 실행 스크립트 (비정상 종료 시 재시작) |
+| `start_kiosk.sh` | 부팅 시 자동 실행 스크립트 (비정상 종료 시 재시작, 두 번 실행 방지) |
+| `install_autostart.sh` | 자동 실행 등록 (데스크톱 자동 로그인 · 화면 꺼짐 끔 · 볼륨 저장 포함) |
+| `kiosk.env` | 설치 때 생김(git 제외). C 주소 · LED 핀 · 추가 옵션 |
 
 ```
             [Pi C] 판정 → 출력 FSM → /api/events (200 ms마다, 상태 JSON v1)
@@ -86,6 +88,8 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 | `--voice command` | 음성 재생기: `command`=aplay(Pi 기본), `winsound`(Windows PC), `log`(소리 없이 로그) |
 | `--voice-dir` | 음성 파일 폴더 (기본 `assets/voice`) |
 | `--no-output` | 화면만 (음성·LED를 따로 실행할 때) |
+| `--testkeys` | Pi D 키보드의 숫자 키를 C 시험 서버로 보냄 (실제 판정 Pi에서는 효과 없음) |
+| `--timing` | 화면·LED·음성이 바뀐 시각을 로그에 남김 (`sync_report`용) |
 | `--windowed` · `--debug` · `--hide-cursor` | 일반 창 · 카메라별 상태 줄 · 커서 숨김 |
 
 종료 ESC, 새로고침 Ctrl+R. 실행기를 끄면 음성·LED 프로그램도 같이 꺼지고 LED는 빨강으로 정리됩니다.
@@ -135,20 +139,28 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 
 판정 Pi(C)의 출력 FSM은 **더 위험한 쪽**(초록 → 노랑 → 빨강)으로 바뀔 때는 바로 말하고, **풀어지는 쪽**으로 바뀔 때는 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(음성이 겹치지 않게, UI_SCREEN §3.2). 화면과 LED는 항상 바로 바뀝니다. 모든 전환에서 음성까지 맞추려면 C의 `config/hub_c.yaml`에서 `voice_gap_s: 0`(대신 빠르게 바뀔 때 앞 음성이 끊길 수 있음).
 
-## 부팅 시 자동 실행
+## 부팅 시 자동 실행 (전원만 넣으면 화면 · 음성 · LED)
 
-`start_kiosk.sh`의 `C_URL`(판정 Pi 주소)과 `LED_PINS`를 확인한 뒤:
+Pi C에도 자동 실행을 설치합니다([deploy/pi_c/README.md](../pi_c/README.md)). 그다음 Pi D에서 한 번:
 
 ```bash
-chmod +x deploy/pi_d/start_kiosk.sh
-mkdir -p ~/.config/autostart
-cat > ~/.config/autostart/exitguard-screen.desktop << EOF
-[Desktop Entry]
-Type=Application
-Name=ExitGuard Screen
-Exec=$(pwd)/deploy/pi_d/start_kiosk.sh
-X-GNOME-Autostart-enabled=true
-EOF
+cd ~/parking-occupant-detection && git pull
+bash deploy/pi_d/install_autostart.sh                      # C 주소 기본 http://192.168.20.42:8080
+sudo reboot
 ```
 
-로그: `recordings/kiosk.log`. 끄기: `pkill -f start_kiosk.sh; pkill -f app_kiosk.py` (음성·LED 프로그램도 같이 꺼짐).
+설치 스크립트가 하는 일: `~/.config/autostart/exitguard-screen.desktop` 등록(예전 `app_kiosk` 자동 실행 항목은 `.disabled`로 끔) · `kiosk.env` 작성 · 데스크톱 자동 로그인 · 화면 꺼짐 끔 · 지금 스피커 볼륨 저장(`alsactl store`). **볼륨을 먼저 원하는 만큼 올려 둔 뒤** 실행하세요.
+
+**켜지는 순서:** 전원 → 데스크톱 자동 로그인 → 빨간 화면 "연결 중"(LED 빨강) → C의 서버가 응답하는 순간(최대 약 2초 간격 재시도) 화면 · LED · 음성이 C의 상태로 바뀜. C를 나중에 켜도, C를 껐다 켜도 같은 방식으로 따라옵니다.
+
+**설정 바꾸기:** `deploy/pi_d/kiosk.env`
+
+```bash
+PSAFE_SCREEN_URL=http://192.168.20.42:8080   # C 주소 (다른 망이면 바꿈)
+PSAFE_LED_PINS=17,27,22
+PSAFE_KIOSK_ARGS="--timing --testkeys"       # 시험 기간 기본. 운용 때는  PSAFE_KIOSK_ARGS=
+```
+
+바꾼 뒤 `pkill -f app_kiosk.py`(3초 뒤 새 설정으로 다시 뜸) 또는 재부팅.
+
+로그: `tail -f recordings/kiosk.log` (`--timing` 줄은 `sync_report`로 바로 분석 가능). 끄기: `pkill -f start_kiosk.sh; pkill -f app_kiosk.py` (음성·LED도 같이 꺼지고 LED 빨강). 해제: `bash deploy/pi_d/install_autostart.sh remove`.

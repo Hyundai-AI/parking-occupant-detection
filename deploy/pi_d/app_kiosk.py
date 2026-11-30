@@ -222,6 +222,8 @@ def main() -> int:
     p.add_argument("--debug", action="store_true", help="카메라별 상태 줄 표시 (?debug=1)")
     p.add_argument("--windowed", action="store_true", help="전체화면 대신 일반 창 (테스트용)")
     p.add_argument("--hide-cursor", action="store_true", help="마우스 커서 숨기기 (터치 전용)")
+    p.add_argument("--testkeys", action="store_true",
+                   help="Pi D에 꽂은 키보드의 숫자 키를 Pi C 시험 서버로 보냄 (실제 판정 Pi에서는 효과 없음)")
     p.add_argument("--timing", action="store_true",
                    help="화면·음성·LED가 바뀐 시각을 출력 (python3 -m psafe.tools.sync_report 로그파일 로 시차 표)")
     p.add_argument("--no-output", action="store_true", help="음성·신호등 출력 프로그램을 띄우지 않음 (화면만)")
@@ -240,6 +242,8 @@ def main() -> int:
         url = serve_demo(args.demo_port)
     else:
         url = args.server.rstrip("/") + "/"
+    if args.testkeys:                   # Pi D 키보드로 누른 숫자를 시험 서버(fake_states·fake_hub)로 보냄
+        url += ("&" if "?" in url else "?") + "testkeys=1"
     if args.debug:
         url += ("&" if "?" in url else "?") + "debug=1"
 
@@ -277,7 +281,8 @@ def main() -> int:
     # pkill 등 SIGTERM에도 정상 종료 경로(aboutToQuit -> 출력 프로그램 정리)를 타게 한다.
     # 파이썬 신호 처리가 돌 수 있게 Qt 이벤트 루프를 주기적으로 깨운다.
     import signal as _signal
-    _signal.signal(_signal.SIGTERM, lambda *_: app.quit())
+    # 종료 코드 143: start_kiosk.sh가 "멈춤(ESC=0)"이 아니라 "다시 띄움"으로 본다 (pkill -f app_kiosk.py = 새 설정으로 재시작)
+    _signal.signal(_signal.SIGTERM, lambda *_: app.exit(128 + _signal.SIGTERM))
     _wake = QTimer(interval=300, timeout=lambda: None)
     _wake.start()
     if output is not None:

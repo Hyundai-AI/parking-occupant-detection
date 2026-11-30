@@ -3,6 +3,10 @@
     Pi C:  python3 -m psafe.tools.fake_states --bind 0.0.0.0:8080
     Pi D:  python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing
 
+    부팅 자동 실행(키보드 없음): --headless  (deploy/pi_c/exitguard-c.service)
+      이때 키는 HTTP로 보낸다:  curl -d 4 http://<C IP>:8080/api/test/key
+      또는 Pi D 실행기를 --testkeys로 띄우고 Pi D에 꽂은 키보드로 누른다.
+
 판정(Aggregator)과 출력 FSM의 상태 결정을 건너뛰고, 출력 상태를 직접 고른다. 나머지(상태 메시지
 규격 v1, 실제 상태 서버의 HTTP·SSE, 화면 파일 제공)는 실제 Pi C 코드 그대로다. 그래서 D 쪽은
 실기와 똑같은 경로로 받는다. 화면 문구·색·음성 이름은 ui/output_fsm.py의 DEFAULT_LOOKS를 쓴다.
@@ -167,6 +171,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Pi C 대용: 출력 상태 7종을 숫자 키로 Pi D에 보냄")
     p.add_argument("--bind", default="0.0.0.0:8080", help="Pi D가 접속할 주소 (기본 0.0.0.0:8080)")
     p.add_argument("--static-dir", default="web/screen")
+    p.add_argument("--headless", action="store_true",
+                   help="키보드 없이 실행 (부팅 자동 실행용). 키는 POST /api/test/key 로. 종료는 SIGTERM")
+    p.add_argument("--start", default="1",
+                   help="STARTING 다음에 넘어갈 상태 키 (기본 1=그대로, 2=IDLE, a=자동 순환)")
+    p.add_argument("--start-delay", type=float, default=3.0, help="--start 키를 누르기까지 초 (기본 3)")
     args = p.parse_args()
     if not (Path(args.static_dir) / "index.html").is_file():
         print(f"[오류] {args.static_dir}/index.html이 없습니다. 저장소 폴더에서 실행하세요.")
@@ -190,8 +199,18 @@ def main() -> int:
     pub.select(OutState.STARTING)
     threading.Thread(target=pub.heartbeat, daemon=True).start()
     threading.Thread(target=pub.auto_loop, daemon=True).start()
+    if args.start != "1":               # 부팅 직후 STARTING을 잠깐 보인 뒤 넘어감
+        threading.Timer(args.start_delay, pub.on_key, (args.start,)).start()
     try:
-        read_keys(pub)
+        if args.headless:
+            # systemd가 끌 때(SIGTERM)도 SHUTDOWN을 보내고 닫는다
+            import signal
+            signal.signal(signal.SIGTERM, lambda *_: setattr(pub, "running", False))
+            print(f" 키보드 없음: curl -d <키> http://<이 Pi의 IP>:{server.port}/api/test/key", flush=True)
+            while pub.running:
+                time.sleep(0.2)
+        else:
+            read_keys(pub)
     except KeyboardInterrupt:
         pass
     pub.running = False

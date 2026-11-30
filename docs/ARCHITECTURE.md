@@ -204,6 +204,7 @@ firmware/esp32/   신호등 ESP32 펌웨어
 config/           보드별 설정 파일 (node_a.yaml, node_b.yaml, node_rgb.yaml, hub_c.yaml, output_d.yaml)
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
+deploy/pi_c/      Pi C 부팅 자동 실행 (systemd 서비스 exitguard-c: 시험 서버 또는 실제 판정)
 deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
 scenarios/        자동 시험 시나리오
 tests/            자동 테스트 (common · node · hub · ui · 통합)
@@ -263,7 +264,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 1. 개발 PC에서 테스트 통과(CI 초록불) 후 main에 머지
 2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 5대가 같은 커밋인지 확인
 3. 설치 그룹이 바뀌었으면 위 표의 설치 명령을 다시 실행
-4. 서비스 재시작 (자동 실행 설정은 추후 추가)
+4. 서비스 재시작: Pi C `sudo systemctl restart exitguard-c` ([deploy/pi_c](../deploy/pi_c/README.md)), Pi D 재부팅 또는 `pkill -f app_kiosk.py` ([deploy/pi_d](../deploy/pi_d/README.md)). 두 Pi 모두 전원만 넣으면 자동으로 뜹니다.
 
 ### 7.5 구조 재구성 진행 상황
 

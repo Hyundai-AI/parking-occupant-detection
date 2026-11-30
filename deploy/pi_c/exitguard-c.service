@@ -1,0 +1,24 @@
+# 판정 Pi(C) 부팅 시 자동 실행 (systemd). 직접 복사하지 말고 deploy/pi_c/install_autostart.sh로 설치한다.
+#   @USER@ @REPO@ @EXEC@ 는 설치 스크립트가 채운다.
+[Unit]
+Description=ExitGuard Pi C state server (Pi D가 접속하는 HTTP 8080)
+# 0.0.0.0에 묶으므로 네트워크가 늦게 올라와도 바로 뜨고, IP가 생기는 순간부터 Pi D가 접속된다.
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+Environment=PYTHONPATH=@REPO@/src
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-@REPO@/deploy/pi_c/pi_c.env
+ExecStart=@EXEC@
+# SIGTERM -> 시험 서버가 SHUTDOWN을 한 번 보내고 닫는다
+KillSignal=SIGTERM
+TimeoutStopSec=5
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
