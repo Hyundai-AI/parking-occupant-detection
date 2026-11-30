@@ -130,7 +130,7 @@ RT-DETR은 Ultralytics에서 바로 내보낼 수 있습니다: `yolo export mod
 | YOLO11n의 Edge TPU 매핑 결과·지연 | 공개 자료 없음 → §4.3 컴파일 로그로 확인 |
 | 전처리·NMS를 포함한 end-to-end 지연 | 위 모든 출처가 모델 실행 시간만 보고함 |
 
-> **우리 프로젝트의 평가 지표는 COCO 전체 mAP가 아닙니다.** 목표는 차 안 탑승자를 포함한 **person 한 클래스**를 놓치지 않는 것이므로, 같은 테스트셋에서 ① person recall(장면별: 일반 / 차창 너머 / 저조도 / 썬팅) ② 장면별 미탐 사례 ③ RPi 4 + Coral USB에서 **전처리 + 추론 + NMS 전체(end-to-end)** 지연을 잽니다. 위 표의 mAP와 ms는 후보를 좁히는 참고용입니다.
+> **우리 프로젝트의 평가 지표는 COCO 전체 mAP가 아닙니다.** 목표는 차 안 탑승자를 포함한 **person 한 클래스**를 놓치지 않는 것이므로, 같은 테스트셋에서 ① person recall(장면별: 일반 / 차창 너머 / 저조도 / 선팅) ② 장면별 미탐 사례 ③ RPi 4 + Coral USB에서 **전처리 + 추론 + NMS 전체(end-to-end)** 지연을 잽니다. 위 표의 mAP와 ms는 후보를 좁히는 참고용입니다.
 
 **최종 추천**
 
@@ -182,7 +182,7 @@ yolo val model=best_saved_model/best_full_integer_quant_edgetpu.tflite data=data
 
 - 출력 파일명은 `_edgetpu.tflite`로 끝나야 Ultralytics가 Edge TPU 모델로 인식합니다(이름을 바꾸면 일반 TFLite로 로드).
 - 구버전 ultralytics는 `quantize` 대신 `int8=True`를 씁니다. 설치된 버전에 맞춰 쓰세요.
-- **calibration 데이터 구성(우리 프로젝트):** 일반 사람 장면뿐 아니라 **차창 너머 탑승자(반사·썬팅·저조도)** 이미지가 반드시 섞여야 합니다. 빠지면 INT8 활성화 범위가 그 장면에 맞지 않아, 가장 중요한 장면에서 recall이 떨어집니다. INT8 변환 전후 recall을 같은 테스트셋으로 비교하세요.
+- **calibration 데이터 구성(우리 프로젝트):** 일반 사람 장면뿐 아니라 **차창 너머 탑승자(반사·선팅·저조도)** 이미지가 반드시 섞여야 합니다. 빠지면 INT8 활성화 범위가 그 장면에 맞지 않아, 가장 중요한 장면에서 recall이 떨어집니다. INT8 변환 전후 recall을 같은 테스트셋으로 비교하세요.
 
 출처: [Ultralytics Edge TPU 문서](https://docs.ultralytics.com/integrations/edge-tpu/), [Raspberry Pi + Coral 가이드](https://docs.ultralytics.com/guides/coral-edge-tpu-on-raspberry-pi).
 

@@ -23,13 +23,13 @@
                              │ HTTP (내부 네트워크)
  [Pi D] 출력 Pi               ▼
  ┌──────────────────────────────────────────────────────┐
- │  Chromium (키오스크) ── web/screen/ 의 HTML·JS·CSS ─▶ 터치스크린 │
+ │  화면 실행기 (app_kiosk) ── web/screen/ HTML·JS·CSS ─▶ 터치스크린│
  │  출력 프로그램 (Python, ui) ──┬─▶ 스피커 (음성 안내)        │
- │                             └─▶ ESP32 ─▶ 신호등        │
+ │                             └─▶ 신호등 (GPIO LED/ESP32)│
  └──────────────────────────────────────────────────────┘
 ```
 
-- 상태 서버는 **판정 Pi(C)**에서 돌고, 출력 Pi(D)의 Chromium이 `http://<C 주소>:8080/`에 접속합니다. 화면 파일(`web/screen/`)도 C가 제공하므로, 화면을 고치면 C만 업데이트하면 됩니다.
+- 상태 서버는 **판정 Pi(C)**에서 돌고, 출력 Pi(D)의 화면 실행기(`deploy/pi_d/app_kiosk.py`, PyQt5 웹엔진. Chromium `--kiosk`로 띄워도 됨)가 `http://<C 주소>:8080/`에 접속합니다. 화면 파일(`web/screen/`)도 C가 제공하므로, 화면을 고치면 C만 업데이트하면 됩니다.
 - D의 **화면(JS)과 출력 프로그램(Python)은 같은 `/api/events`를 받습니다.** 그래서 화면·음성·신호등이 서로 다른 내용을 보여 줄 수 없습니다.
 - 서버는 프로젝트 **내부 네트워크 주소에서만** 엽니다(인터넷에 노출하지 않음). 지금은 인증이 없으므로 같은 네트워크의 기기는 상태를 읽을 수 있습니다. 상태 읽기와 SOS(막는 쪽)만 있고 운행을 허가하는 요청은 없으므로, 받아들일 수 있는 범위로 봅니다.
 - 관리자 알림(HTTP, ARCHITECTURE §5)은 이 경로와 **별도**입니다.
@@ -40,7 +40,7 @@
 | 누가 | 하는 일 | 위치 |
 |---|---|---|
 | Python (판정 Pi C, 판정 담당) | 판정 → 출력 상태(`display`) 변환, 상태 서버, 이 규격 유지 | `src/psafe/ui/` |
-| Python (출력 Pi D, 판정 담당) | 상태를 받아 음성 재생, 신호등(ESP32) 출력, 연결 끊김 처리 | `src/psafe/ui/` |
+| Python (출력 Pi D, 판정 담당) | 상태를 받아 음성 재생, 신호등(기본 GPIO LED, 선택 ESP32) 출력, 연결 끊김 처리 | `src/psafe/ui/` |
 | JS (출력 Pi D, 화면 담당) | 화면 그리기, 연결 끊김 처리, 버튼(SOS 등) | `web/screen/` |
 
 **무엇을 보여 주고 들려줄지(색, 제목, 안내 문구, 음성)는 판정 Pi의 Python이 정합니다.** JS가 판정 종류(`kind`)를 보고 색이나 문구를 다시 계산하지 않습니다. 그래야 판정 규칙이 바뀌어도 화면 코드를 고치지 않고, 판정과 화면이 어긋나지 않습니다.
@@ -57,7 +57,7 @@ web/screen/
 
 화면은 **외부 인터넷(CDN)을 쓰지 않습니다.** 아이콘은 `index.html` 안의 SVG, 글꼴은 Pi에 설치된 Noto Sans CJK(`sudo apt install fonts-noto-cjk`)입니다. Pi D가 인터넷 없이 켜져도 화면이 깨지지 않게 하기 위해서이며, `tests/ui/test_screen.py`가 검사합니다.
 
-화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 키 1~6, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
+화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 키 1~7, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
 
 ---
 
@@ -118,11 +118,11 @@ data: {"v":1,"seq":1234,...}
   "nodes": [
     { "name": "A",   "role": "interior", "alive": true, "state": "VERIFYING", "count": 0, "reason": "clear", "evidence_age_ms": 210 },
     { "name": "B",   "role": "interior", "alive": true, "state": "CLEAR",     "count": 0, "reason": "clear", "evidence_age_ms": 190 },
-    { "name": "RGB", "role": "exterior", "alive": true, "state": "CLEAR",     "count": 1, "reason": "clear", "evidence_age_ms": 340 }
+    { "name": "RGB", "role": "exterior", "alive": true, "state": "CLEAR",     "count": 0, "reason": "clear", "evidence_age_ms": 340 }
   ],
   "estimate": {
     "interior": 0,
-    "exterior": 1
+    "exterior": 0
   }
 }
 ```
@@ -176,7 +176,8 @@ data: {"v":1,"seq":1234,...}
 | `state` | 들어가는 조건 | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|---|
 | `STARTING` | 첫 판정 전 | `BLOCKED` / `red` | 확인할 수 없습니다 | `null` | — | `false` |
-| `IDLE` | 판정 `EMPTY` | `IDLE` / `green` | 대기 중입니다 | `null` | `idle` | **`true` (유일)** |
+| `IDLE` | 판정 `EMPTY`, 켜진 뒤 아직 사람을 못 봄 (차 진입 전 대기) | `IDLE` / `green` | 대기 중입니다 | `null` | — | **`true`** |
+| `CONFIRMED` | 판정 `EMPTY`, 사람을 본 뒤 재확인 통과 (검사 완료) | `IDLE` / `green` | 확인이 끝났습니다 | `null` | `confirmed` | **`true`** |
 | `CHECKING` | 판정 `CHECKING` | `WARNING` / `yellow` | 확인 중입니다 | `null` | `checking` | `false` |
 | `OCCUPIED` | 판정 `OCCUPIED` | `WARNING` / `yellow` | 차량 안에 사람이 있습니다 | `check_inside` | `occupied` | `false` |
 | `OCCUPIED_BLOCKED` | `OCCUPIED`가 `occupied_block_s` 이상 계속 | `BLOCKED` / `red` | 운행할 수 없습니다 | `call_admin` | `blocked` | `false` |
@@ -185,19 +186,20 @@ data: {"v":1,"seq":1234,...}
 
 규칙
 
-- **운행 허가는 판정이 `EMPTY`일 때만** 나갑니다. 표시 설정을 바꿔도 이 조건은 코드로 고정되어 있습니다.
+- **운행 허가는 판정이 `EMPTY`일 때만** 나갑니다(`IDLE`·`CONFIRMED` 둘 다, 그 밖의 상태는 없음). 표시 설정을 바꿔도 이 조건은 코드로 고정되어 있습니다.
 - 더 엄격한 쪽(초록 → 노랑 → 빨강)으로는 즉시 바뀝니다. 풀어 주는 쪽은 판정을 그대로 따릅니다. 판정이 이미 "푸는 건 느리게"를 지킵니다.
 - `OCCUPIED_BLOCKED`로 바꾸는 시간은 아직 정하지 않았습니다(DEC-007). 정해지기 전까지는 사용하지 않으므로 `OCCUPIED`는 `WARNING`만 보냅니다.
 - `UNKNOWN`의 `action`(유리창 개방 / 관리자 호출)은 정해지기 전까지 비워 둡니다. 실제로 호출하지 않았는데 "관리자를 호출했습니다"를 띄우면 안 되기 때문입니다.
-- `IDLE`(초록)은 화면에서 **운행 허가를 뜻하지 않습니다**(DEC-007). 화면 문구에서도 "출발하세요" 같은 표현은 쓰지 않습니다.
+- `IDLE`과 `CONFIRMED`는 판정이 같고(`EMPTY`, 감시 구역에 사람이 없음을 재확인) 이력만 다릅니다. 시스템은 차가 들어왔는지 모르므로 "사람을 본 적이 있는가"로 나눕니다: 켜진 뒤 처음은 대기(`IDLE`), 사람이 내리고 나간 뒤는 검사 완료(`CONFIRMED`). `confirmed_hold_s`를 주면 `CONFIRMED`가 그만큼 이어진 뒤 `IDLE`로 돌아갑니다(기본: 다음 사람까지 유지). 출력 상태 이름과 표시 단계 `level: IDLE`(DEC-007)은 다른 층입니다. 차 한 대 단위 사이클은 [FSM_FLOW.md](FSM_FLOW.md) §5-5.
+- 초록(`level: IDLE`)은 화면에서 **운행 허가를 뜻하지 않습니다**(DEC-007). 화면 문구에서도 "출발하세요" 같은 표현은 쓰지 않습니다.
 
 음성 (`voice.seq`를 올리는 때)
 
 - 더 엄격한 상태로 바뀌면 **즉시** 말합니다.
-- 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다. 사람 있음 ↔ 확인 중이 빠르게 오갈 때 음성이 겹치지 않게 하기 위해서입니다. 그래서 화면은 초록이 되었는데 "대기 중" 음성은 조금 늦게 나올 수 있습니다.
+- 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다. 사람 있음 ↔ 확인 중이 빠르게 오갈 때 음성이 겹치지 않게 하기 위해서입니다. 그래서 화면은 초록이 되었는데 `idle` 음성은 조금 늦게 나올 수 있습니다.
 - 같은 상태가 계속되면 `voice_repeat_s`에 적은 상태만 그 간격으로 반복합니다(기본: 반복 없음).
 
-설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).
+설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `confirmed_hold_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).
 
 ### 3.3 예시 (JS 개발용)
 
@@ -206,7 +208,8 @@ data: {"v":1,"seq":1234,...}
 | 파일 | 상황 |
 |---|---|
 | `starting.json` | 판정 Pi가 막 켜짐 (첫 판정 전) |
-| `idle.json` | 차가 비었고 대기 중 |
+| `idle.json` | 켜진 뒤 사람 없음, 차 진입 전 대기 (출력 상태 `IDLE`) |
+| `confirmed.json` | 사람이 나간 뒤 재확인 통과, 검사 완료 (출력 상태 `CONFIRMED`) |
 | `checking.json` | 사람이 사라졌고 확인 중 |
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
@@ -221,7 +224,7 @@ data: {"v":1,"seq":1234,...}
 안전과 직결되는 규칙입니다. 화면 디자인은 자유지만, 아래는 지켜 주세요.
 
 1. **판단하지 않습니다.** `display`에 있는 값만 그립니다. `verdict.kind`나 `nodes`를 보고 색·문구를 바꾸지 않습니다.
-2. **연결이 끊기면 스스로 빨간 화면으로 바꿉니다.** 마지막 메시지를 받은 뒤 **1초 넘게** 새 메시지가 없으면, 받은 값과 상관없이 `BLOCKED` / `red` / "확인할 수 없습니다 (화면 연결 끊김)"을 표시합니다. 판정 Pi가 멈추거나 C–D 연결이 끊겼을 때 **멈춘 초록 화면이 남지 않게** 하기 위해서입니다(신호등의 ESP32 워치독과 같은 원리).
+2. **연결이 끊기면 스스로 빨간 화면으로 바꿉니다.** 마지막 메시지를 받은 뒤 **1초 넘게** 새 메시지가 없으면, 받은 값과 상관없이 `BLOCKED` / `red` / "확인할 수 없습니다 (화면 연결 끊김)"을 표시합니다. 판정 Pi가 멈추거나 C–D 연결이 끊겼을 때 **멈춘 초록 화면이 남지 않게** 하기 위해서입니다(신호등의 500 ms 감시·ESP32 워치독과 같은 원리).
 3. **처음 켜질 때는 빨간 화면으로 시작합니다.** 첫 메시지를 받기 전에는 "확인할 수 없습니다 (연결 중)"을 표시합니다. 초록으로 시작하지 않습니다.
 4. **살아 있음을 보여 줍니다.** 메시지마다 바뀌는 작은 표시(예: 점 깜빡임)와 "마지막 갱신 N초 전"을 화면 구석에 둡니다.
 5. **색만으로 구분하지 않습니다.** 색과 함께 제목 글자(가능하면 아이콘)를 표시합니다. 고령자·색각 이상 이용자를 위한 것입니다(DEC-006).
@@ -233,10 +236,10 @@ data: {"v":1,"seq":1234,...}
 화면 JS와 같은 원칙입니다. 판정 담당이 구현합니다.
 
 1. **판단하지 않습니다.** 신호등은 `signal`, 음성은 `voice`만 따릅니다. 구현: `src/psafe/ui/client.py`.
-2. **1초 넘게 새 메시지가 없거나, 처음 켜져 아직 받지 못했거나, 버전이 다르면** 신호등에 빨강을 보냅니다. 초록을 다시 보내지 않으므로, D 프로그램 자체가 죽어도 ESP32 워치독(500 ms)이 빨간불로 바꿉니다.
+2. **1초 넘게 새 메시지가 없거나, 처음 켜져 아직 받지 못했거나, 버전이 다르면** 신호등에 빨강을 보냅니다. 초록을 다시 보내지 않으므로, D 프로그램이 멈추면 신호등 감시(500 ms)가 빨간불로 바꿉니다. 기본 구성(GPIO LED)은 출력 프로그램 안의 감시와 실행기(`deploy/pi_d/output_runner.py`)가, ESP32 구성은 펌웨어 워치독이 맡습니다.
 3. **음성은 `voice.seq`가 바뀔 때만 한 번 재생합니다.** 연결이 끊기면 `link_lost` 음성을 한 번 재생합니다(시작 중·종료 때는 말하지 않음).
-5. **신호등 → ESP32:** 전송 형식(프로토콜 v1, 5바이트)은 그대로 쓰고 색을 상태 코드로 바꿔 보냅니다. 초록+허가 → `CLEAR`+`Y`, 노랑 → `VERIFYING`+`N`, 빨강 → `FAULT`+`N`. 지금 펌웨어는 Y/N만 켜므로 노랑은 빨강처럼 보입니다. 3색은 펌웨어에서 상태 코드로 색을 고르면 되고, 전송 형식은 바뀌지 않습니다.
 4. **같은 연결 안에서 `seq`가 이전보다 작거나 같은 메시지는 버립니다.** 다시 연결한 뒤 첫 메시지는 받아들입니다.
+5. **신호등 → ESP32 (ESP32 구성일 때):** 전송 형식(프로토콜 v1, 5바이트)은 그대로 쓰고 색을 상태 코드로 바꿔 보냅니다. 초록+허가 → `CLEAR`+`Y`, 노랑 → `VERIFYING`+`N`, 빨강 → `FAULT`+`N`. 지금 펌웨어는 Y/N만 켜므로 노랑은 빨강처럼 보입니다. 3색은 펌웨어에서 상태 코드로 색을 고르면 되고, 전송 형식은 바뀌지 않습니다.
 
 ---
 
@@ -256,9 +259,10 @@ data: {"v":1,"seq":1234,...}
 python -m psafe --config config/hub_c.yaml
 
 # Pi D: 화면 + 음성 + 신호등 (명령 하나. 출력 프로그램을 자식 프로세스로 함께 띄움)
-python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080 --light-port /dev/ttyUSB0
+python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                                   # 신호등: GPIO LED (기본)
+python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080 --light esp32 --light-port /dev/ttyUSB0   # 신호등: ESP32
 
-# Pi D (다른 방법): 출력 프로그램(음성 · 신호등)과 화면(Chromium)을 따로 실행
+# Pi D (다른 방법): 출력 프로그램(음성 · 신호등)과 화면(Chromium 키오스크)을 따로 실행
 python -m psafe --config config/output_d.yaml
 chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/        # 배포판에 따라 chromium-browser
 ```
@@ -271,12 +275,12 @@ Pi D 설치와 부팅 시 자동 실행은 [`deploy/pi_d/README.md`](../deploy/p
 python -m psafe.tools.fake_hub --open
 ```
 
-카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 판정까지 실제 코드(`Aggregator.step()`)로 돌리려면 `python -m psafe.tools.fake_nodes`(키로 노드 A·B의 상태만 바꿈, 판정 표 ①~⑥ 확인용)를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
+카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 판정까지 실제 코드(`Aggregator.step()`)로 돌리려면 `python -m psafe.tools.fake_nodes`(키로 노드 A·B의 상태만 바꿈, [FSM_FLOW.md](FSM_FLOW.md) §3 판정 표 ①~⑥ 확인용)를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
 
 | 키 | 판정 | 화면 |
 |---|---|---|
 | (누르기 전) | UNKNOWN (켜진 직후, 카메라 노드 보고 전) | 빨강 "확인할 수 없습니다" |
-| 1 | EMPTY | 초록 "대기 중입니다" |
+| 1 | EMPTY | 초록 "대기 중입니다" (4로 사람을 본 뒤면 "확인이 끝났습니다") |
 | 2 · 3 | CHECKING (확인 중 · 재확인 중) | 노랑 "확인 중입니다" |
 | 4 | OCCUPIED (B가 1명) | 노랑 + 요청 "차량 내부 확인" |
 | 5 · 6 · 7 | UNKNOWN (A 무응답 · B 카메라 가림 · RGB 무응답) | 빨강 "확인할 수 없습니다" |
@@ -296,7 +300,7 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 
 | 파일 | 언제 (C의 출력 FSM이 정함) | 문구 (초안, DEC-006) |
 |---|---|---|
-| `idle.wav` | 판정 EMPTY (초록) | 차량 내부 확인이 끝났습니다. |
+| `confirmed.wav` | 출력 상태 CONFIRMED (사람이 나간 뒤 초록) | 차량 내부 확인이 끝났습니다. |
 | `checking.wav` | 판정 CHECKING (노랑) | 확인 중입니다. 잠시만 기다려 주세요. |
 | `occupied.wav` | 판정 OCCUPIED (노랑) | 차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요. |
 | `blocked.wav` | OCCUPIED가 `occupied_block_s` 이상 계속 (빨강). 설정 전에는 나오지 않음 | 운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요. |
