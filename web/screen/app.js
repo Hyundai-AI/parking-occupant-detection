@@ -88,7 +88,37 @@
     return r;
   }
 
-  const api = { validate, createReceiver, STALE_MS, VERSION };
+  // ---- SOS 요청 (UI_SCREEN §5). 3초 안에 성공 응답이 없으면 실패로 본다 ---------------------
+  // AbortSignal.timeout은 Chrome 103+라서 Pi의 QtWebEngine 5.15(Chromium 87)에는 없다.
+  // AbortController(Chrome 66+)로 직접 끊고, fetch가 signal을 무시하더라도 Promise.race로
+  // 3초 뒤에는 반드시 결과가 나오게 한다 (응답 본문 읽기가 멈춰도 마찬가지).
+  const SOS_TIMEOUT_MS = 3000;
+  function requestSos(fetchFn, timeoutMs) {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = null;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        if (ctrl) ctrl.abort();
+        resolve({ ok: false, reason: "timeout" });
+      }, timeoutMs);
+    });
+    const attempt = (async () => {
+      try {
+        const res = await fetchFn("/api/sos", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        const body = await res.json().catch(() => ({}));
+        const ok = res.ok && body.accepted === true;
+        return { ok, reason: ok ? "" : body.reason || `HTTP ${res.status}` };
+      } catch (e) {
+        return { ok: false, reason: "network" };
+      }
+    })();
+    return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
+  }
+
+  const api = { validate, createReceiver, requestSos, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -102,6 +132,24 @@
   const DEBUG = params.has("debug");
   const now = () => performance.now();
   const rx = createReceiver(now);
+
+  // ---- 화면 멈춤 감시 (규칙 2를 화면 JS 자신에게도 적용) -------------------------
+  // render()가 끝까지 돌 때마다 beat()를 부른다. render가 예외로 매번 멈추거나 JS가 얼면 beat가 끊긴다.
+  //   * #frozen 덮개: beat마다 CSS 애니메이션을 다시 시작한다. 1.5초 넘게 끊기면 빨간 덮개가 드러난다
+  //     (style.css). Chromium --kiosk로 띄워 실행기 감시가 없을 때도 동작한다.
+  //   * renderAgeMs(): 실행기(deploy/pi_d/app_kiosk.py)가 1초마다 물어본다. 응답이 없거나 오래됐으면
+  //     실행기가 빨간 대체 화면으로 바꾸고 다시 불러온다.
+  let lastRenderOk = null;
+  let beatPhase = false;
+  function beat() {
+    lastRenderOk = now();
+    const f = $("frozen");
+    if (f) {
+      beatPhase = !beatPhase;
+      f.className = beatPhase ? "frozen wd-a" : "frozen wd-b";   // 애니메이션 이름이 바뀌면 처음부터 다시 시작
+    }
+  }
+  api.renderAgeMs = () => (lastRenderOk === null ? -1 : now() - lastRenderOk);
 
   // ---- 1024x600 기준 화면을 실제 디스플레이에 맞춤 ----------------------------
   const BASE_W = 1024, BASE_H = 600;
@@ -170,17 +218,27 @@
     $("live-text").textContent = live;
 
     if (DEBUG) renderNodes(cur.kind === "message" ? cur.msg : null);
+    beat();                                          // 끝까지 그렸을 때만 (중간에 예외가 나면 beat 없음)
+  }
+
+  // 서버 문자열은 HTML로 해석하지 않는다 (textContent만 쓴다)
+  function nodeChip(text, dead) {
+    const span = document.createElement("span");
+    span.className = dead ? "node dead" : "node";
+    span.textContent = text;
+    return span;
   }
 
   function renderNodes(m) {
     const box = $("nodes");
     box.hidden = false;
     if (!m) { box.textContent = "nodes: -"; return; }
-    const parts = (m.nodes || []).map((n) =>
-      `<span class="node${n.alive ? "" : " dead"}">${n.name}(${n.role === "exterior" ? "외부" : "내부"}) ` +
-      `${n.alive ? n.state : "무응답"} · ${n.count}명</span>`);
-    parts.push(`<span class="node">${m.state} · ${m.verdict.kind}(${m.verdict.reason}) · seq ${m.seq}</span>`);
-    box.innerHTML = parts.join("");
+    box.textContent = "";
+    for (const n of m.nodes || []) {
+      const where = n.role === "exterior" ? "외부" : "내부";
+      box.appendChild(nodeChip(`${n.name}(${where}) ${n.alive ? n.state : "무응답"} · ${n.count}명`, !n.alive));
+    }
+    box.appendChild(nodeChip(`${m.state} · ${m.verdict.kind}(${m.verdict.reason}) · seq ${m.seq}`, false));
   }
 
   function onState(text) {
@@ -250,15 +308,8 @@
     if (DEMO) {
       reason = "demo";
     } else {
-      try {
-        const res = await fetch("/api/sos", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-          signal: AbortSignal.timeout ? AbortSignal.timeout(3000) : undefined,
-        });
-        const body = await res.json().catch(() => ({}));
-        ok = res.ok && body.accepted === true;
-        reason = ok ? "" : body.reason || `HTTP ${res.status}`;
-      } catch (e) { reason = "network"; }
+      const r = await requestSos(fetch.bind(window), SOS_TIMEOUT_MS);
+      ok = r.ok; reason = r.reason;
     }
     showSosResult(ok, reason);
   });
