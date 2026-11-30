@@ -70,6 +70,17 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 
 종료 ESC, 새로고침 Ctrl+R. 실행기를 끄면 음성·LED 프로그램도 같이 꺼지고 LED는 빨강으로 정리됩니다.
 
+## Pi C 없이 Pi D에서 시험
+
+판정 규칙(ARCHITECTURE의 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
+
+```bash
+PYTHONPATH=src python3 -m psafe.tools.fake_nodes                      # 창 A: 노드 A·B 흉내 + 실제 Aggregator
+DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # 창 B: 화면 + 음성 + LED
+```
+
+창 A의 키: `1` 정상(④→⑤) · `2` VERIFYING(③) · `3` 사람(①) · `4` 무응답(②) · `5` FAULT(②) · `6` INIT(②) · `7` 근거 오래됨(②) · `8` 재확인 fault(⑥) · `9` 재확인 무응답(④ 3초→⑥) · `p` 사람+무응답(① 우선) · `0` 송신 멈춤. 판정을 직접 고르는 `psafe.tools.fake_hub`도 같은 방식으로 씁니다.
+
 ## 음성이 화면보다 늦게 나오는 경우
 
 판정 Pi(C)의 출력 FSM은 **더 위험한 쪽**(초록 → 노랑 → 빨강)으로 바뀔 때는 바로 말하고, **풀어지는 쪽**으로 바뀔 때는 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(음성이 겹치지 않게, UI_SCREEN §3.2). 화면과 LED는 항상 바로 바뀝니다. 모든 전환에서 음성까지 맞추려면 C의 `config/hub_c.yaml`에서 `voice_gap_s: 0`(대신 빠르게 바뀔 때 앞 음성이 끊길 수 있음).

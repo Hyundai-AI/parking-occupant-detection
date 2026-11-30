@@ -271,7 +271,7 @@ Pi D 설치와 부팅 시 자동 실행은 [`deploy/pi_d/README.md`](../deploy/p
 python -m psafe.tools.fake_hub --open
 ```
 
-카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
+카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 판정까지 실제 코드(`Aggregator.step()`)로 돌리려면 `python -m psafe.tools.fake_nodes`(키로 노드 A·B의 상태만 바꿈, 판정 표 ①~⑥ 확인용)를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
 
 | 키 | 판정 | 화면 |
 |---|---|---|
