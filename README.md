@@ -44,10 +44,10 @@ flowchart TD
     L[NIR 조명] -. 차량 내부 조사 .-> A
     L -. 차량 내부 조사 .-> B
     E[RGB 카메라] --> F[Raspberry Pi 4 RGB<br/>외부 인원 및 앞좌석 감지 보완]
-    C -- 유선 --> N((네트워크))
-    D -- 유선 --> N
-    F -- Wi-Fi --> N
-    N -- Wi-Fi --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
+    C -- UDP --> N((네트워크))
+    D -- UDP --> N
+    F -- UDP --> N
+    N -- UDP --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
     G -- HTTP --> O[Raspberry Pi 4 D<br/>출력: 판정 결과 표시만 담당]
     O --> H[외부 터치스크린]
     O --> I[3색 LED 및 스피커]
