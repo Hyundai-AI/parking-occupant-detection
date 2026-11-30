@@ -197,11 +197,12 @@ src/psafe/
 ├─ hub/       Pi C: 보고 받기 → 신선도 검사 → 종합 → 최종 판정
 ├─ ui/        출력. Pi C: 출력 상태 서버 · 관리자 알림(HTTP) / Pi D: 음성 · 신호등(ESP32)
 ├─ sim/       개발용: 여러 보드를 PC 한 대에서 시뮬레이션 (Pi에 배포하지 않음)
-└─ tools/     개발·측정 도구: 벤치마크, 카메라·통신·Coral 점검
+└─ tools/     개발·측정 도구: 벤치마크, 카메라·통신·Coral 점검, 화면 시험용 가짜 허브(fake_hub)
 firmware/esp32/   신호등 ESP32 펌웨어
 config/           보드별 설정 파일 (node_a.yaml, node_b.yaml, node_rgb.yaml, hub_c.yaml, output_d.yaml)
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
+deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
 scenarios/        자동 시험 시나리오
 tests/            자동 테스트 (common · node · hub · ui · 통합)
 ```
@@ -274,7 +275,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 3 | `hub`: 수신 관리·신선도 검사·종합 규칙·판정 주기 실행 | 완료 (hub 테스트 29개, 누적 199개). 출력 틀 `VerdictOutput`을 `common/output_api.py`에 두어 hub가 ui를 import하지 않음 |
 | 4 | `ui`: 출력 규격(`contract`), 출력 FSM, 출력 상태 서버, 판정 콘솔 (C) / 출력 프로그램, 신호등 ESP32 프로토콜·시리얼, 음성 (D) + 테스트 | 완료 (`feature/ui`, ui 테스트 42개, 누적 241개 + 실시간 9개). ESP32 펌웨어 `firmware/esp32/` 포함 |
 | 5 | `sim` · `tools` + 통합 테스트 | 예정 |
-| 6~ | 새 기능: RGB 노드, picamera2 입력, 화면, 음성, 관리자 알림 | 예정 |
+| 6~ | 새 기능: RGB 노드, picamera2 입력, 화면, 음성, 관리자 알림 | 화면: 이용자 안내 화면(`web/screen/`, 규격 v1), Pi D 실행기(`deploy/pi_d/`), PC 시험 도구(`psafe.tools.fake_hub`) 완료. 나머지 예정 |
 
 ---
 

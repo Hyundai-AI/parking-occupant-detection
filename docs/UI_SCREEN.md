@@ -52,9 +52,12 @@ web/screen/
 ├─ index.html
 ├─ app.js
 ├─ style.css
-├─ assets/          아이콘, 글꼴
 └─ samples/         아래 §3.3 예시 JSON (PC에서 화면만 개발할 때 사용)
 ```
+
+화면은 **외부 인터넷(CDN)을 쓰지 않습니다.** 아이콘은 `index.html` 안의 SVG, 글꼴은 Pi에 설치된 Noto Sans CJK(`sudo apt install fonts-noto-cjk`)입니다. Pi D가 인터넷 없이 켜져도 화면이 깨지지 않게 하기 위해서이며, `tests/ui/test_screen.py`가 검사합니다.
+
+화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 키 1~6, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
 
 ---
 
@@ -255,11 +258,33 @@ python -m psafe --config config/hub_c.yaml
 # Pi D: 출력 프로그램 (음성 · 신호등)
 python -m psafe --config config/output_d.yaml
 
-# Pi D: Chromium 키오스크 (배포판에 따라 chromium 또는 chromium-browser)
-chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/
+# Pi D: 화면 (둘 중 하나)
+python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                  # 권장: C에 연결 못 하면 빨간 화면 + 재시도
+chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/        # 배포판에 따라 chromium-browser
 ```
 
-PC에서 화면만 개발할 때는 `web/screen/index.html`을 열고 `samples/`의 JSON을 읽어 그립니다. 상태를 바꿔 가며 보내 주는 시험용 서버는 화면 서버를 구현할 때 함께 만듭니다.
+Pi D 설치와 부팅 시 자동 실행은 [`deploy/pi_d/README.md`](../deploy/pi_d/README.md)를 봅니다.
+
+### PC에서 화면 시험 (라즈베리파이 없이)
+
+```
+python -m psafe.tools.fake_hub --open
+```
+
+카메라 노드와 판정만 숫자 키로 대신하고, 출력 FSM·상태 서버·화면은 실제 코드를 씁니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다.
+
+| 키 | 판정 | 화면 |
+|---|---|---|
+| (누르기 전) | 첫 판정 전 | 빨강 (시작 중) |
+| 1 | EMPTY | 초록 "대기 중입니다" |
+| 2 · 3 | CHECKING (확인 중 · 재확인 중) | 노랑 "확인 중입니다" |
+| 4 | OCCUPIED (B가 1명) | 노랑 + 요청 "차량 내부 확인" |
+| 5 · 6 · 7 | UNKNOWN (A 무응답 · B 카메라 가림 · RGB 무응답) | 빨강 "확인할 수 없습니다" |
+| 8 | 판정 Pi 종료 | 빨강 "시스템이 멈췄습니다" |
+| 0 | 송신 멈춤·재개 (C가 죽은 상황) | 1초 뒤 빨강 "화면 연결 끊김" |
+| a · s · q | 자동 시나리오 · SOS 응답 전환(501 ↔ 성공) · 종료 | |
+
+옵션: `--port`, `--bind 0.0.0.0`(다른 기기에서 보기), `--occupied-block-s 10`(사람 있음이 계속되면 빨강). 판정 Pi 없이 화면만 보려면 `?demo=1`도 됩니다.
 
 ---
 

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1024, height=600, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ExitGuard 이용자 안내 화면</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<!--
+  이용자 안내 화면 (Pi D의 터치스크린). 규격: docs/UI_SCREEN.md (상태 JSON v1)
+
+  이 화면은 판정하지 않는다. 판정 Pi(C)의 /api/events가 보내는 display 블록을 그대로 그린다.
+  스스로 정하는 것은 안전 쪽 하나뿐이다: 연결 중 · 1초 넘게 소식 없음 · 규격 불일치 -> 빨간 "확인할 수 없습니다".
+
+  외부 인터넷(CDN)을 쓰지 않는다. 글꼴은 Pi에 설치된 Noto Sans CJK, 아이콘은 이 파일의 SVG.
+  주소 옵션: ?demo=1 (samples/ JSON으로 시연, 판정 Pi 불필요) · ?debug=1 (카메라별 상태 표시)
+-->
+<body>
+<div id="root" class="lv-red">
+
+  <!-- 상단: 도움말 / 제목 / SOS -->
+  <header class="top">
+    <button id="btn-help" class="btn btn-ghost" type="button">
+      <svg class="ic"><use href="#i-help"/></svg><span>도움말</span>
+    </button>
+    <div class="top-title">
+      <div class="top-main">스마트 주차 타워 출차 안전 확인</div>
+      <div class="top-sub">차량 내부 잔류 인원 감지 시스템</div>
+    </div>
+    <button id="btn-sos" class="btn btn-sos" type="button">
+      <svg class="ic"><use href="#i-phone"/></svg><span>SOS 관리자 호출</span>
+    </button>
+  </header>
+
+  <!-- 가운데: 상태 (판정 Pi가 정한 display 그대로) -->
+  <main class="body">
+    <section id="card-status" class="card card-status">
+      <svg id="status-icon" class="ic-big"><use href="#i-blocked"/></svg>
+      <div class="status-text">
+        <div id="status-tag" class="status-tag">연결 중</div>
+        <h1 id="status-title" class="status-title">확인할 수 없습니다</h1>
+        <p id="status-message" class="status-message">판정 장치에 연결하는 중입니다.</p>
+      </div>
+    </section>
+
+    <section id="card-action" class="card card-action" hidden>
+      <svg id="action-icon" class="ic-big"><use href="#i-car"/></svg>
+      <div class="action-text">
+        <div class="action-label">요청 사항</div>
+        <div id="action-title" class="action-title"></div>
+        <p id="action-message" class="action-message"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- 카메라별 상태 (?debug=1 일 때만) -->
+  <div id="nodes" class="nodes" hidden></div>
+
+  <!-- 하단: 살아 있음 표시 · 마지막 갱신 · 시계 -->
+  <footer class="bottom">
+    <div class="live">
+      <span id="live-dot" class="live-dot"></span>
+      <span id="live-text">연결 중</span>
+    </div>
+    <div class="site">AI INSIGHT CAMPUS · BAY 01 · TOWER A</div>
+    <div id="clock" class="clock">--:--:--</div>
+  </footer>
+
+  <div id="demo-bar" class="demo-bar" hidden>
+    시연 모드 (판정 Pi 연결 없음) · 1 시작 2 대기 3 확인 중 4 사람 있음 5 판단 불가 6 RGB 끊김 · 0 수신 중단
+  </div>
+
+  <!-- 도움말 -->
+  <div id="modal-help" class="modal" hidden>
+    <div class="modal-box">
+      <div class="modal-head"><svg class="ic"><use href="#i-help"/></svg>이용 안내</div>
+      <div class="help-grid">
+        <div class="help-item hi-yellow">
+          <div class="help-h">노란 화면 · 확인 중 / 사람 있음</div>
+          <p>차량 안에 사람이 남아 있는지 확인하고 있습니다. 동승자나 잠든 사람이 없는지 차량 내부를 확인해 주세요.</p>
+        </div>
+        <div class="help-item hi-blue">
+          <div class="help-h">유리창 개방 요청</div>
+          <p>짙은 선팅 등으로 내부가 보이지 않으면 유리창을 내려 달라는 안내가 나옵니다. 창을 내리면 다시 확인합니다.</p>
+        </div>
+        <div class="help-item hi-red">
+          <div class="help-h">빨간 화면 · 확인할 수 없음</div>
+          <p>카메라나 통신에 문제가 있어 확인할 수 없는 상태입니다. 잠시 기다려도 바뀌지 않으면 SOS 버튼으로 관리자를 호출해 주세요.</p>
+        </div>
+        <div class="help-item hi-green">
+          <div class="help-h">초록 화면 · 확인 완료</div>
+          <p>차량 내부 확인이 끝났다는 뜻입니다. 주차 설비의 운행은 관리 시스템이 따로 제어합니다.</p>
+        </div>
+      </div>
+      <button id="btn-help-close" class="btn btn-wide btn-blue" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- SOS 확인 -->
+  <div id="modal-sos" class="modal" hidden>
+    <div class="modal-box modal-small">
+      <svg class="ic-big ic-red"><use href="#i-phone"/></svg>
+      <h2 class="modal-title">관리자를 호출할까요?</h2>
+      <p class="modal-text">관리자에게 도움 요청을 보냅니다.</p>
+      <div class="btn-row">
+        <button id="btn-sos-no" class="btn btn-wide btn-gray" type="button">취소</button>
+        <button id="btn-sos-yes" class="btn btn-wide btn-red" type="button">호출하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SOS 결과 -->
+  <div id="modal-sos-result" class="modal" hidden>
+    <div class="modal-box modal-small">
+      <svg id="sos-result-icon" class="ic-big"><use href="#i-phone"/></svg>
+      <h2 id="sos-result-title" class="modal-title"></h2>
+      <p id="sos-result-text" class="modal-text"></p>
+      <button id="btn-sos-result-close" class="btn btn-wide btn-gray" type="button">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 아이콘 (외부 파일 없이) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-idle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 2.8L22 20.5H2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.4" fill="currentColor"/></symbol>
+  <symbol id="i-blocked" viewBox="0 0 24 24"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7 12h10" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 16v-3.5l2-5h12l2 5V16M3 16h18v3h-3v-1.5H6V19H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.5" cy="13.5" r="1.2" fill="currentColor"/><circle cx="16.5" cy="13.5" r="1.2" fill="currentColor"/><path d="M7.5 7.5L9 11h6l1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v10M8.5 13.5L12 17l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.2 9.2a2.9 2.9 0 1 1 3.9 2.7c-.7.3-1.1.9-1.1 1.6v.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.2" fill="currentColor"/></symbol>
+</svg>
+
+<script src="app.js"></script>
+</body>
+</html>
