@@ -110,3 +110,14 @@ p.poll(); open(r'{pidfile}', 'w').write(str(p.proc.pid)); time.sleep(30)
         time.sleep(0.1)
     alive = Path(f"/proc/{child}").exists() and "Z" not in Path(f"/proc/{child}/stat").read_text().split()[2]
     assert not alive
+
+
+def test_kiosk_fallback_page_renders():
+    """C에 연결 못 할 때의 빨간 화면: CSS의 %를 % 포맷으로 다루면 예외로 실행기가 죽는다 (실기에서 발견)."""
+    import html
+    import re
+    src = (REPO / "deploy" / "pi_d" / "app_kiosk.py").read_text(encoding="utf-8")
+    assert "FALLBACK_HTML %" not in src
+    page = re.search(r'FALLBACK_HTML = """(.*?)"""', src, re.S).group(1)
+    out = page.replace("__DETAIL__", html.escape("http://127.0.0.1:8080/"))
+    assert "확인할 수 없습니다" in out and "127.0.0.1" in out and "__DETAIL__" not in out

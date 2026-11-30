@@ -23,6 +23,7 @@ Pi D 설치: sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-n
 
 import argparse
 import functools
+import html
 import os
 import sys
 import threading
@@ -54,13 +55,14 @@ SCREEN_DIR = REPO / "web" / "screen"
 RETRY_MS = 2000
 
 # 페이지를 불러오지 못했을 때 보여 주는 화면. 초록이 남지 않게 항상 빨강 (UI_SCREEN §4 화면 규칙 2·3).
+# CSS에 %가 있으므로 % 포맷을 쓰지 않고 __DETAIL__을 바꿔 넣는다.
 FALLBACK_HTML = """<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><style>
 html,body{margin:0;height:100%;background:#160a0c;color:#fff;overflow:hidden;
 font-family:"Noto Sans CJK KR","Noto Sans KR",sans-serif;display:flex;align-items:center;justify-content:center}
 .b{text-align:center}.t{font-size:56px;font-weight:900;color:#ef4444}.m{font-size:24px;margin-top:16px;color:#e5e7eb}
 .s{font-size:15px;margin-top:28px;color:#9ca3af;font-family:monospace}</style></head><body><div class="b">
 <div class="t">확인할 수 없습니다</div><div class="m">판정 장치에 연결하는 중입니다. 잠시 기다려 주세요.</div>
-<div class="s">%s</div></div></body></html>"""
+<div class="s">__DETAIL__</div></div></body></html>"""
 
 
 def serve_demo(port: int) -> str:
@@ -104,14 +106,17 @@ class KioskView(QWebEngineView):
         if not ok:
             print(f"[kiosk] 화면을 불러오지 못함: {self.url.toString()} -> 빨간 화면, {RETRY_MS} ms 뒤 재시도")
             self._showing_fallback = True
-            self.setHtml(FALLBACK_HTML % self.url.toString())
+            self._show_fallback(self.url.toString())
             self._retry.start()
 
     def _on_crash(self, status, code) -> None:
         print(f"[kiosk] 화면 프로세스 종료 (status={status}, code={code}) -> 다시 불러옴")
         self._showing_fallback = True
-        self.setHtml(FALLBACK_HTML % "화면 다시 시작 중")
+        self._show_fallback("화면 다시 시작 중")
         self._retry.start()
+
+    def _show_fallback(self, detail: str) -> None:
+        self.setHtml(FALLBACK_HTML.replace("__DETAIL__", html.escape(detail)))
 
     def _quit(self) -> None:
         print("[kiosk] 종료")
@@ -168,6 +173,13 @@ def main() -> int:
         except (ImportError, OSError, KeyError, ValueError) as e:
             print(f"[kiosk] 음성·신호등 출력을 시작할 수 없음 ({e}). 화면만 띄웁니다.")
             print("        Pi: sudo apt install -y python3-numpy python3-yaml python3-gpiozero python3-lgpio")
+
+    # PyQt5는 Qt 이벤트 처리 중 잡히지 않은 예외가 나면 프로그램을 통째로 끝낸다(Aborted).
+    # 키오스크는 화면이 꺼지는 것보다 로그를 남기고 계속 도는 편이 낫다 (빨간 화면·재시도 경로 유지).
+    def _log_exception(kind, value, tb):
+        import traceback
+        print("[kiosk] 처리되지 않은 예외 (계속 실행):", "".join(traceback.format_exception(kind, value, tb)))
+    sys.excepthook = _log_exception
 
     app = QApplication([sys.argv[0], *qt_args, *_FLAGS])
     # pkill 등 SIGTERM에도 정상 종료 경로(aboutToQuit -> 출력 프로그램 정리)를 타게 한다.
