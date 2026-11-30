@@ -76,3 +76,19 @@ def test_committed_voice_files_are_playable():
     for f in files:
         ok, info = make_voice.check_wav(f)
         assert ok, f"{f.name}: {info}"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg 없음")
+def test_make_loud_raises_level_and_keeps_headroom(tmp_path):
+    f = tmp_path / "quiet.wav"
+    with wave.open(str(f), "wb") as w:                    # 조용한 말소리 흉내: 300 Hz + 1 kHz, 작은 진폭
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+        w.writeframes(b"".join(struct.pack("<h", int(1500 * (math.sin(i * 0.0855) + math.sin(i * 0.285))))
+                               for i in range(22050 * 2)))
+    before, after = make_voice.make_loud(f, -11.0)
+    assert after - before > 6                              # 확실히 커짐
+    import array
+    with wave.open(str(f)) as w:
+        peak = max(abs(x) for x in array.array("h", w.readframes(w.getnframes())))
+    assert peak <= 32767 * 0.85                            # 피크 제한 (찢어지지 않게)
+    assert make_voice.make_loud(f, -11.0)[0] == make_voice.make_loud(f, -11.0)[1]   # 두 번 다듬지 않음

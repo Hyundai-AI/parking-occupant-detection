@@ -44,6 +44,26 @@ aplay assets/voice/idle.wav       # USB 스피커 확인 (안 들리면 아래 '
 
 **스피커 선택:** USB 스피커가 기본 출력이 아니면 `aplay -l`로 카드 번호를 확인하고, 작업 표시줄 소리 아이콘(오른쪽 클릭)에서 USB 장치를 고르거나 `~/.asoundrc`에 기본 카드를 지정합니다.
 
+## 스피커 소리가 작을 때
+
+스피커 자체 볼륨을 최대로 해도 작으면, 소리가 스피커에 닿기 전 단계에서 줄어든 것입니다. 위에서부터 확인합니다.
+
+```bash
+# 1) Pi의 USB 오디오 볼륨 (기본값이 50~70%인 경우가 많음). 컨트롤 이름은 장치마다 다름(PCM·Speaker·Headphone)
+amixer -c Device scontrols
+amixer -c Device sset PCM 100% unmute        # 위 목록의 이름으로. 없으면 Speaker 등
+alsamixer -c Device                          # 화면으로 확인 (MM = 음소거, M 키로 해제)
+sudo alsactl store                           # 재부팅 후에도 유지
+
+# 2) ~/.asoundrc 없이 데스크톱 오디오(PipeWire)를 거치는 경우
+wpctl get-volume @DEFAULT_AUDIO_SINK@
+wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
+```
+
+3) **음성 파일 음량:** TTS 원본은 약 -22 LUFS로 작습니다. `assets/voice/`는 작은 스피커용으로 다듬은 파일(약 -12 LUFS, +10 dB, 피크 -1 dBFS 안쪽)입니다. 다시 만들 때는 ffmpeg가 있는 PC에서 `python -m psafe.tools.make_voice`(자동으로 다듬음).
+
+4) **하드웨어:** USB 전원만 쓰는 소형 스피커는 앰프 출력이 1~3 W 정도로 한계가 있습니다. 위 3단계 뒤에도 작으면 별도 전원을 쓰는 스피커(또는 USB 사운드카드 + 앰프 내장 스피커)로 바꿉니다. Pi의 3.5 mm 단자(card 0)는 라인 레벨이라 앰프 없는 스피커에는 더 작습니다.
+
 ## 실행
 
 ```bash

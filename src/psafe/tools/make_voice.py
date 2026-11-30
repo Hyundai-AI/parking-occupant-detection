@@ -11,6 +11,12 @@
     link_lost                                        <- ui/contract.py FAILSAFE_VOICE (D가 C와 끊겼을 때)
 
 출력 형식: WAV, PCM 16-bit, mono, 22050 Hz (Pi D의 aplay가 그대로 재생). 문구는 DEC-006 확정 전 초안이다.
+
+음량: TTS 원본은 약 -22 LUFS로 작은 USB 스피커·주차장 소음에서 잘 안 들린다. ffmpeg가 있으면 만든 뒤
+작은 스피커용으로 다듬는다 (기본 --level -11 LUFS, 피크 -2 dBFS 제한, 약 +10 dB):
+    180 Hz 아래 제거(작은 스피커가 못 내는 저음에 힘을 쓰지 않게) -> 2.8 kHz +4 dB(말소리 또렷하게)
+    -> 압축(작은 소리를 키움) -> 목표 음량으로 맞춤 -> 피크 제한(찢어지는 소리 방지)
+이미 있는 파일만 다듬기: python -m psafe.tools.make_voice --engine none
 문구를 바꾸면 이 파일의 VOICE_TEXTS만 고치고 다시 만든다. 화면 문구와 맞출 것 (docs/UI_SCREEN.md §3.2).
 """
 
@@ -113,6 +119,42 @@ def make_edge(items: dict[str, str], out: Path, rate: int) -> str:
     return f"edge-tts {EDGE_VOICE}"
 
 
+LOUD_CHAIN = ("highpass=f=180,equalizer=f=2800:t=q:w=1.0:g=4,"
+              "acompressor=threshold=-24dB:ratio=4:attack=5:release=120:makeup=6dB")
+PEAK_LIMIT = 0.79                 # -2 dBFS. 샘플 사이 피크까지 약 -1 dBFS 안쪽
+
+
+def loudness(path: Path) -> float | None:
+    """통합 음량 (LUFS). ffmpeg가 없으면 None."""
+    if not shutil.which("ffmpeg"):
+        return None
+    import re
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=framelog=quiet",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(found[-1]) if found else None
+
+
+def make_loud(path: Path, target_lufs: float) -> tuple[float, float] | None:
+    """작은 스피커용으로 다듬어 같은 파일에 덮어쓴다. (전, 후) LUFS. ffmpeg가 없으면 None."""
+    before = loudness(path)
+    if before is None:
+        return None
+    if abs(before - target_lufs) <= 1.5:
+        return before, before                  # 이미 다듬은 파일: 두 번 압축하지 않는다
+    tmp = path.with_suffix(".tmp.wav")
+    stage = path.with_suffix(".stage.wav")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(path), "-af", LOUD_CHAIN,
+                    "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_f32le", str(stage)], check=True)
+    gain = target_lufs - (loudness(stage) or before)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(stage), "-af",
+                    f"volume={gain:.2f}dB,alimiter=limit={PEAK_LIMIT}:attack=1:release=60:level=false",
+                    "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(tmp)], check=True)
+    stage.unlink(missing_ok=True)
+    tmp.replace(path)
+    return before, loudness(path) or target_lufs
+
+
 def _to_pcm(src: Path, dst: Path) -> None:
     """아무 오디오 -> WAV PCM 16-bit mono 22050 Hz. ffmpeg가 없으면 이미 그 형식이라고 보고 이름만 바꾼다."""
     if shutil.which("ffmpeg"):
@@ -122,7 +164,8 @@ def _to_pcm(src: Path, dst: Path) -> None:
         src.replace(dst)
 
 
-ENGINES = {"sapi": make_sapi, "espeak": make_espeak, "edge": make_edge}
+ENGINES = {"sapi": make_sapi, "espeak": make_espeak, "edge": make_edge,
+           "none": lambda items, out, rate: "기존 파일 (다시 만들지 않음)"}
 
 
 def check_wav(path: Path) -> tuple[bool, str]:
@@ -144,6 +187,9 @@ def main() -> int:
     p.add_argument("--rate", type=int, default=0, help="말 빠르기 -5(느림) ~ 5(빠름). 고령자 안내는 0 또는 -1 권장")
     p.add_argument("--only", nargs="*", choices=sorted(VOICE_TEXTS), help="일부만 다시 만들기")
     p.add_argument("--list", action="store_true", help="문구만 출력")
+    p.add_argument("--level", type=float, default=-11.0,
+                   help="목표 음량 LUFS (기본 -11: 작은 스피커·주차장용). 원본 그대로 두려면 --no-loud")
+    p.add_argument("--no-loud", action="store_true", help="음량 다듬기를 하지 않음")
     args = p.parse_args()
 
     items = {k: v for k, v in VOICE_TEXTS.items() if not args.only or k in args.only}
@@ -161,6 +207,16 @@ def main() -> int:
         return 1
 
     print(f"음성: {voice}  ->  {out}/")
+    if not args.no_loud:
+        if not shutil.which("ffmpeg"):
+            print("  (ffmpeg가 없어 음량을 다듬지 않았습니다. 작게 들리면 ffmpeg 설치 후 --engine none으로 다시 실행:"
+                  " Windows winget install Gyan.FFmpeg / Pi sudo apt install ffmpeg)")
+        else:
+            for name in items:
+                f = out / f"{name}.wav"
+                if f.is_file():
+                    before, after = make_loud(f, args.level)
+                    print(f"  음량 {name + '.wav':14s} {before:6.1f} -> {after:6.1f} LUFS")
     bad = 0
     for name, text in items.items():
         ok, info = check_wav(out / f"{name}.wav")
