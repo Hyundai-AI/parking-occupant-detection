@@ -75,7 +75,7 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | I4 | **모든 카메라가 empty여야 통과.** 한 대라도 응답이 없거나 fault면 WARN_UNKNOWN (절대 초록 아님) | `test_wizard.py::test_i4_missing_node_is_unknown_after_timeout` |
 | I5 | 사람 감지가 확인 불가보다 우선한다 (한 대는 occupied, 한 대는 무응답 → WARN_OCCUPIED) | `test_wizard.py::test_i5_occupied_over_fault` |
 | I6 | **결과 고정:** DETECTING이 끝나면 그 결과로 상태를 고정한다. 이후 통신이 흔들려도 화면은 이용자 입력이나 시간 제한으로만 바뀐다 (P4 대응) | `test_wizard.py::test_i6_result_latched` |
-| I7 | D가 C와 연결을 잃으면 D는 스스로 빨강 + 버튼 비활성 | 기존 D fail-safe 테스트 + (예정) JS |
+| I7 | D가 C와 연결을 잃으면 D는 스스로 빨강 + 버튼을 그리지 않음 | 기존 D fail-safe 테스트 + `test_wizard_screen.py::test_js_buttons_follow_actions_and_hide_on_fault` |
 | I8 | SOS는 허가를 풀지 않는다 (DEC-008) | `test_wizard.py::test_i8_sos_never_permits` |
 | I9 | 지금 단계와 맞지 않는 버튼 입력은 무시한다 (예: DETECTING 중 `q2_yes`) | `test_wizard.py::test_i9_wrong_step_or_stale_token_ignored` |
 
@@ -91,8 +91,8 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | E4 | 검사 중 노드 재부팅 | C가 같은 confirm_id를 계속 보내므로, 재부팅한 노드는 그 요청을 **새로 받은 시각 이후** 프레임으로 다시 10장 확인한다 (여전히 Q1 이후 프레임). `confirm_timeout_s` 안에 못 끝내면 WARN_UNKNOWN | 대응함 |
 | E5 | 이전 검사의 늦은 응답이 도착 | confirm_id가 달라 무시 | 대응함 (기존 confirm_id 규칙) |
 | E6 | C 재시작 | 위저드 상태를 잃고 Q1부터. PERMIT 중이었다면 허가가 사라진다 (안전한 쪽) | 대응함 |
-| E7 | D → C 버튼 전송 실패 | 상태는 바뀌지 않는다. C가 처리하지 못하면 503 (`test_http_busy_when_hub_not_ticking`). 화면에 "전송 실패, 다시 눌러 주세요" | C 쪽 대응함. 화면 문구는 (예정) Unit 3 |
-| E8 | 버튼 연타 / 늦게 도착한 중복 입력 | 버튼 요청에 누를 때 화면에 있던 `token`(상태가 바뀔 때마다 1씩 오름)을 함께 보내고, 지금 token과 다르면 무시한다 (I9). 정수가 아닌 token(JSON `false` 등)도 무시. HTTP 버튼 경로에서 token이 없거나 `null`이면 400 (`sos`·`admin_reset`만 예외) | C 쪽 대응함 (`test_i9_wrong_step_or_stale_token_ignored`, HTTP `test_http_wizard_bool_token_ignored`, `test_http_missing_token_rejected`). D 쪽은 (예정) Unit 3 |
+| E7 | D → C 버튼 전송 실패 | 상태는 바뀌지 않는다. C가 처리하지 못하면 503 (`test_http_busy_when_hub_not_ticking`). 화면에 "전송하지 못했습니다. 다시 눌러 주세요." (응답 대기 3초, 그동안 버튼 막음) | 대응함 (`test_js_request_wizard_sends_token_and_reports_result`) |
+| E8 | 버튼 연타 / 늦게 도착한 중복 입력 | 버튼 요청에 누를 때 화면에 있던 `token`(상태가 바뀔 때마다 1씩 오름)을 함께 보내고, 지금 token과 다르면 무시한다 (I9). 정수가 아닌 token(JSON `false` 등)도 무시. HTTP 버튼 경로에서 token이 없거나 `null`이면 400 (`sos`·`admin_reset`만 예외) | C 쪽 대응함 (`test_i9_wrong_step_or_stale_token_ignored`, HTTP `test_http_wizard_bool_token_ignored`, `test_http_missing_token_rejected`). D는 응답을 기다리는 동안 버튼을 막는다 |
 | E9 | 오탐이 잦아 이용자가 습관적으로 "확인했습니다"를 누름 | 재검사는 반드시 다시 돌고, 3회 실패면 관리자 호출 | 부분 대응. **현장 지표 F3로 오탐률을 측정해야 한다** |
 | E10 | 짙은 선팅·어두운 실내 | 화면 **전체** 평균 밝기가 낮으면 health `too_dark` → fault → WARN_UNKNOWN ("유리창을 내린 뒤 다시 시도"). 배경은 밝고 창문만 짙게 선팅된 경우는 `too_dark`에 걸리지 않아 empty로 통과할 수 있다 (`node/health.py` 전체 평균만 봄) | **부분 대응** (전체 암전만 감지. 창문 국소 선팅은 보류) |
 | E11 | 정적 장면에서 `frozen_frame` 반복 (현장 B_fault 167틱, RGB_fault 89틱) | `health.freeze_frames` 기본값 1 → 현장 설정에서 15로 | (예정) Unit 4 |

@@ -59,6 +59,7 @@ class WizardInfo:
     reason: str                        # 예: q1, inspecting, confirmed, person_A, confirm_timeout, retries_exhausted, sos
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
+    actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
 
 
 @dataclass(frozen=True, slots=True)

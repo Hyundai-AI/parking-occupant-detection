@@ -36,7 +36,7 @@ from psafe.common.config import parse_address
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.common.packets import State
 from psafe.common.verdict import Verdict
-from psafe.ui.contract import Estimate, NodeInfo, Signal, StateMessage, Voice, to_json
+from psafe.ui.contract import Estimate, NodeInfo, Signal, StateMessage, Voice, WizardMsg, to_json
 from psafe.ui.output_fsm import Frame, OutputFsm, OutputFsmConfig
 
 log = logging.getLogger("psafe.ui.state_server")
@@ -74,7 +74,16 @@ def compose(frame: Frame, verdict: Verdict | None, seq: int, sent_at: str,
         signal=Signal(frame.display.color, frame.permit),
         verdict_kind=kind, verdict_reason=reason, nodes=nodes,
         estimate=_estimate(verdict, exterior),
+        wizard=_wizard(verdict),
     )
+
+
+def _wizard(v: Verdict | None) -> WizardMsg | None:
+    w = None if v is None else v.wizard
+    if w is None:
+        return None
+    return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
+                     w.actions, w.occupied_nodes, w.unknown_nodes)
 
 
 def _estimate(v: Verdict | None, exterior: frozenset[str]) -> Estimate:

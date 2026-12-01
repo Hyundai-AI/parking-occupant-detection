@@ -162,6 +162,24 @@ data: {"v":1,"seq":1234,...}
 
 `estimate`는 **표시 전용**입니다. 판정(`verdict`)은 이 숫자로 정하지 않고, 화면도 이 숫자로 색·문구를 바꾸지 않습니다(§4-1). 숫자를 보여 줄 때 `null`은 "—"(알 수 없음)으로 표시하고 `0`으로 바꾸지 않습니다.
 
+`wizard` 블록 (터치 위저드, [SCENARIOS.md](SCENARIOS.md)). C에서 위저드가 꺼져 있으면 `null`입니다. 선택 필드라 버전은 1 그대로이고, 예전 화면은 이 필드를 무시합니다.
+
+```json
+"wizard": {
+  "step": "WARN_OCCUPIED",            // Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
+  "token": 7,                         // 상태가 바뀔 때마다 1씩 오름. 버튼을 누를 때 그대로 돌려보낸다
+  "failures": 1, "max_retries": 3,    // 최초 포함 연속 실패 횟수 / 한도 (한도에 닿으면 CALL_ADMIN)
+  "reason": "person_B",
+  "actions": ["recheck", "cancel"],   // 그릴 버튼 (순서대로). 화면은 이 목록만 그린다 (sos는 늘 있는 SOS 버튼)
+  "occupied_nodes": ["B"], "unknown_nodes": []
+}
+```
+
+- 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
+- 응답 `{"accepted": false}`(이미 화면이 바뀐 뒤의 입력)는 조용히 무시하고, 보내지 못했을 때(시간 초과 3초 · 503 · 네트워크)만 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 버튼은 모두 막습니다.
+- 화면이 스스로 빨간 표시(연결 끊김 · 규격 위반)일 때는 버튼을 그리지 않습니다.
+- 추가 안전 규칙 (`wizard`가 있을 때): 초록은 `PASS_Q2`·`PERMIT`에서만, `signal.permit: true`는 `PERMIT`에서만.
+
 `display.action` 값
 
 | 값 | 뜻 |
@@ -185,6 +203,18 @@ data: {"v":1,"seq":1234,...}
 | `OCCUPIED_BLOCKED` | `OCCUPIED`가 `occupied_block_s` 이상 계속 | `BLOCKED` / `red` | 운행할 수 없습니다 | `call_admin` | `blocked` | `false` |
 | `UNKNOWN` | 판정 `UNKNOWN` | `BLOCKED` / `red` | 확인할 수 없습니다 | `null` (미정) | `unknown` | `false` |
 | `SHUTDOWN` | 판정 Pi 종료 | `BLOCKED` / `red` | 확인할 수 없습니다 | `null` | — | `false` |
+
+터치 위저드가 켜져 있으면 판정 종류 대신 **위저드 단계**로 고릅니다 (`state` 이름 = 단계 이름). 경고 단계는 판정 종류와 관계없이 모두 빨강입니다.
+
+| `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
+|---|---|---|---|---|---|
+| `Q1` | `WARNING` / `yellow` | 사람이 모두 내렸습니까? | `null` | — (새 녹음 필요) | `false` |
+| `DETECTING` | `WARNING` / `yellow` | 차량 내부를 확인하고 있습니다 | `null` | `checking` | `false` |
+| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 (주차하시겠습니까?) | `null` | `confirmed` | `false` |
+| `PERMIT` | `IDLE` / `green` | 입고를 시작합니다 | `null` | — | **`true`** |
+| `WARN_OCCUPIED` | `BLOCKED` / `red` | 차량 안에서 무언가 감지되었습니다 | `check_inside` | `occupied` | `false` |
+| `WARN_UNKNOWN` | `BLOCKED` / `red` | 차량 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
+| `CALL_ADMIN` | `BLOCKED` / `red` | 관리자의 확인이 필요합니다 | `call_admin` | — | `false` |
 
 규칙
 
@@ -216,6 +246,7 @@ data: {"v":1,"seq":1234,...}
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
 | `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
+| `wizard_*.json` (7개) | 터치 위저드 단계별 화면: `q1` · `detecting` · `pass_q2` · `permit` · `warn_occupied` · `warn_unknown` · `call_admin`. 시연 모드(`?demo=1`)에서 키 `q w e r t y u` |
 
 ---
 
@@ -248,7 +279,8 @@ data: {"v":1,"seq":1234,...}
 ## 5. SOS 버튼 (예정, DEC-008)
 
 - `POST /api/sos` 본문 `{}` → 응답 `{"accepted": true}`
-- 판정 Pi는 관리자 알림을 보내고, 이후 상태 JSON에 `display.action: "call_admin"`으로 반영합니다.
+- 지금 구현 (터치 위저드가 켜져 있을 때): 판정 Pi가 위저드를 `CALL_ADMIN`으로 바꾸고, 상태 JSON에 `display.action: "call_admin"`으로 반영합니다. 이미 `CALL_ADMIN`이면 받기만 하고 그대로 둡니다. 위저드가 꺼져 있으면 501.
+- **관리자에게 실제로 알리는 기능은 아직 없습니다.** 그래서 화면은 "호출했습니다"가 아니라 "관리자 확인 상태로 바꿨습니다 / 비상 인터폰 또는 관리실로 연락해 주세요"라고 안내합니다. 알림 수단이 정해지면(DEC-008) 문구를 바꿉니다.
 - **SOS는 막는 쪽으로만 동작합니다.** 화면에서 운행을 허가하거나 "비었음"으로 바꾸는 버튼은 두지 않습니다.
 - 자세한 동작(취소, 중복 누름, 관리자 응답 표시)은 DEC-008과 함께 정합니다.
 

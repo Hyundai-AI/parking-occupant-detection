@@ -6,7 +6,10 @@
 // 스스로 정하는 것은 안전 쪽 하나뿐이다 (규칙 2·3·6·7):
 //   - 첫 메시지 전 / 1초 넘게 새 메시지 없음 / 버전 불일치 / 규격 위반 -> 빨간 "확인할 수 없습니다"
 //   - 같은 연결 안에서 seq가 줄면 버린다. 다시 연결되면 seq를 잊는다 (C가 재시작하면 0부터).
-// SOS는 막는 쪽으로만 동작한다 (§5). 화면에서 운행을 허가하거나 판정을 바꾸는 요청은 없다.
+// SOS는 막는 쪽으로만 동작한다 (§5).
+// 터치 위저드(msg.wizard, docs/SCENARIOS.md): 화면은 C가 보낸 wizard.actions의 버튼만 그리고, 누르면
+// 그때 화면에 있던 wizard.token과 함께 POST /api/wizard/<action>로 보낸다. 단계를 바꾸는 것은 C뿐이다:
+// 화면은 응답을 보고 스스로 단계를 바꾸지 않고, 바뀐 상태가 /api/events로 돌아와야 다시 그린다.
 
 (function () {
   "use strict";
@@ -19,6 +22,22 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { green: 0, yellow: 1, red: 2 };
+  const WIZARD_STEPS = ["Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"];
+  const WIZARD_ACTIONS = ["q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset"];
+  const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
+
+  // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
+  const WIZARD_LABELS = {
+    q1_yes: { text: "예, 모두 내렸습니다", cls: "btn-go" },
+    q1_no: { text: "아니오", cls: "btn-gray" },
+    q2_yes: { text: "예, 주차합니다", cls: "btn-go" },
+    q2_no: { text: "아니오", cls: "btn-gray" },
+    recheck: { text: "확인했습니다 · 다시 검사", cls: "btn-go" },
+    cancel: { text: "취소", cls: "btn-gray" },
+    admin_reset: { text: "관리자 초기화", cls: "btn-ghost btn-small" },
+  };
+  // WARN_UNKNOWN에서는 사람을 확인한 것이 아니라 창을 내린 뒤 다시 검사하는 것이므로 문구만 바꾼다
+  const WIZARD_LABEL_BY_STEP = { WARN_UNKNOWN: { recheck: "다시 검사" } };
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
   const ACTION_LOOKS = {
@@ -57,6 +76,15 @@
       if (!Array.isArray(m.nodes)) return "nodes";
       for (const n of m.nodes) if (!n || !ROLES.includes(n.role)) return "nodes.role";
     }
+    const w = m.wizard;
+    if (w !== undefined && w !== null) {
+      if (typeof w !== "object" || Array.isArray(w)) return "wizard";
+      if (!WIZARD_STEPS.includes(w.step)) return "wizard.step";
+      if (!Number.isInteger(w.token) || w.token < 0) return "wizard.token";
+      if (!Array.isArray(w.actions) || !w.actions.every((a) => WIZARD_ACTIONS.includes(a))) return "wizard.actions";
+      if (s.light === "green" && !WIZARD_GREEN.includes(w.step)) return "green only in wizard PASS_Q2/PERMIT";
+      if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
+    }
     return null;
   }
 
@@ -94,31 +122,55 @@
   // 3초 뒤에는 반드시 결과가 나오게 한다 (응답 본문 읽기가 멈춰도 마찬가지).
   const SOS_TIMEOUT_MS = 3000;
   function requestSos(fetchFn, timeoutMs) {
+    return postJson(fetchFn, "/api/sos", {}, timeoutMs).then((r) => ({ ok: r.ok, reason: r.reason }));
+  }
+
+  // ---- 위저드 버튼 (POST /api/wizard/<action>). 결과: { ok, accepted, reason } ----------------
+  //   ok=false        보내지 못함 (네트워크 · 시간 초과 · HTTP 오류) -> 화면에 "다시 눌러 주세요" (SCENARIOS E7)
+  //   accepted=false  C가 무시함 (이미 화면이 바뀐 뒤의 입력 등) -> 아무것도 하지 않는다 (새 상태가 곧 온다)
+  const WIZARD_TIMEOUT_MS = 3000;
+  function requestWizard(fetchFn, action, token, timeoutMs) {
+    return postJson(fetchFn, "/api/wizard/" + encodeURIComponent(action), { token: token }, timeoutMs)
+      .then((r) => ({ ok: r.sent, accepted: r.ok, reason: r.reason }));
+  }
+
+  // 그릴 버튼 목록 [{ action, text, cls }]. 안전 쪽 빨간 표시(fault: 연결 끊김 등)일 때는 버튼을 그리지 않는다 (I7)
+  function wizardButtons(cur) {
+    if (!cur || cur.kind !== "message" || !cur.msg.wizard) return [];
+    const w = cur.msg.wizard, over = WIZARD_LABEL_BY_STEP[w.step] || {};
+    return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
+      action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
+    }));
+  }
+
+  // timeoutMs 안에 반드시 결과가 나오는 JSON POST.
+  // { ok: 2xx이고 accepted === true, sent: 2xx 응답을 받음, reason }
+  function postJson(fetchFn, path, bodyObj, timeoutMs) {
     const ctrl = typeof AbortController === "function" ? new AbortController() : null;
     let timer = null;
     const timeout = new Promise((resolve) => {
       timer = setTimeout(() => {
         if (ctrl) ctrl.abort();
-        resolve({ ok: false, reason: "timeout" });
+        resolve({ ok: false, sent: false, reason: "timeout" });
       }, timeoutMs);
     });
     const attempt = (async () => {
       try {
-        const res = await fetchFn("/api/sos", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        const res = await fetchFn(path, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bodyObj),
           signal: ctrl ? ctrl.signal : undefined,
         });
         const body = await res.json().catch(() => ({}));
         const ok = res.ok && body.accepted === true;
-        return { ok, reason: ok ? "" : body.reason || `HTTP ${res.status}` };
+        return { ok, sent: res.ok, reason: ok ? "" : body.reason || `HTTP ${res.status}` };
       } catch (e) {
-        return { ok: false, reason: "network" };
+        return { ok: false, sent: false, reason: "network" };
       }
     })();
     return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
   }
 
-  const api = { validate, createReceiver, requestSos, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -219,8 +271,77 @@
     }
     $("live-text").textContent = live;
 
+    renderWizard(cur);
     if (DEBUG) renderNodes(cur.kind === "message" ? cur.msg : null);
     beat();                                          // 끝까지 그렸을 때만 (중간에 예외가 나면 beat 없음)
+  }
+
+  // ---- 위저드 패널 -------------------------------------------------------------
+  // 버튼은 (단계, token, 버튼 목록, 안내 문구)가 바뀔 때만 다시 만든다. 누른 뒤 응답을 기다리는 동안에는 모두 막는다.
+  let wizKey = "", wizPending = false, wizNoticeTimer = null;
+  const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
+
+  function wizardInfoText(w) {
+    if (w.step === "DETECTING") return "확인 중";
+    const parts = [];
+    if (w.occupied_nodes && w.occupied_nodes.length) parts.push("감지: " + w.occupied_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
+    if (w.unknown_nodes && w.unknown_nodes.length) parts.push("확인 불가: " + w.unknown_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
+    if (w.failures > 0) parts.push(`검사 ${w.failures}/${w.max_retries}회 실패`);
+    return parts.join(" · ");
+  }
+
+  function renderWizard(cur) {
+    const w = cur.kind === "message" ? cur.msg.wizard : null;
+    const buttons = wizardButtons(cur);
+    const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w)].join("|") : "none";
+    if (key === wizKey) return;
+    wizKey = key;
+    hideWizardNotice();                              // 화면이 바뀌면 이전 단계의 "전송하지 못했습니다"는 지운다
+    $("wizard").hidden = !w;
+    if (!w) return;
+    $("wizard-info").textContent = wizardInfoText(w);
+    $("wizard-info").classList.toggle("busy", w.step === "DETECTING");
+    const row = $("wizard-buttons");
+    row.textContent = "";
+    for (const b of buttons) {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "btn btn-wiz " + b.cls;
+      el.textContent = b.text;
+      el.disabled = wizPending;
+      el.addEventListener("click", () => pressWizard(b.action, w.token));
+      row.appendChild(el);
+    }
+  }
+
+  function setWizardPending(on) {
+    wizPending = on;
+    for (const el of $("wizard-buttons").children) el.disabled = on;
+  }
+
+  function showWizardNotice(text) {
+    $("wizard-notice").textContent = text;
+    $("wizard-notice").hidden = false;
+    clearTimeout(wizNoticeTimer);
+    wizNoticeTimer = setTimeout(hideWizardNotice, 5000);
+  }
+
+  function hideWizardNotice() {
+    $("wizard-notice").hidden = true;
+    clearTimeout(wizNoticeTimer);
+  }
+
+  async function pressWizard(action, token) {
+    if (wizPending) return;
+    if (DEMO) { showWizardNotice("시연 모드입니다. 실제로 보내지 않았습니다."); return; }
+    hideWizardNotice();
+    setWizardPending(true);
+    const r = await requestWizard(fetch.bind(window), action, token, WIZARD_TIMEOUT_MS);
+    setWizardPending(false);
+    if (!r.ok) showWizardNotice("전송하지 못했습니다. 다시 눌러 주세요.");
+    if (typeof console !== "undefined") {
+      console.info(`[screen] wizard ${action} token=${token} -> ${r.ok ? (r.accepted ? "accepted" : "ignored") : r.reason}`);
+    }
   }
 
   // 서버 문자열은 HTML로 해석하지 않는다 (textContent만 쓴다)
@@ -265,15 +386,17 @@
 
   // ---- 시연 모드: samples/ JSON을 200 ms마다 보내는 것처럼 흉내 ------------------
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
+  const WIZARD_SAMPLES = { q: "wizard_q1", w: "wizard_detecting", e: "wizard_pass_q2", r: "wizard_permit",
+                           t: "wizard_warn_occupied", y: "wizard_warn_unknown", u: "wizard_call_admin" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
     const loaded = {};
-    for (const name of SAMPLES) {
+    for (const name of [...SAMPLES, ...Object.values(WIZARD_SAMPLES)]) {
       try { loaded[name] = await (await fetch(`samples/${name}.json`)).json(); } catch (e) { /* 없으면 건너뜀 */ }
     }
     const pick = (i) => {
-      const s = loaded[SAMPLES[i]];
+      const s = loaded[typeof i === "number" ? SAMPLES[i] : i];
       if (!s) return;
       demoMsg = s;
       if (!demoTimer) {
@@ -283,6 +406,7 @@
     };
     document.addEventListener("keydown", (e) => {
       if (e.key >= "1" && e.key <= String(SAMPLES.length)) pick(Number(e.key) - 1);
+      if (WIZARD_SAMPLES[e.key]) pick(WIZARD_SAMPLES[e.key]);
       if (e.key === "0" && demoTimer) { clearInterval(demoTimer); demoTimer = null; }   // 수신 중단 -> 1초 뒤 빨강
     });
     pick(0);
@@ -319,8 +443,9 @@
   function showSosResult(ok, reason) {
     $("sos-result-icon").classList.toggle("ic-red", !ok);
     if (ok) {
-      $("sos-result-title").textContent = "호출 요청을 보냈습니다";
-      $("sos-result-text").textContent = "관리자가 확인할 때까지 차량 근처에서 기다려 주세요.";
+      // 관리자에게 실제로 알리는 기능은 아직 없다 (DEC-008 미정). "호출했다"고 쓰지 않는다
+      $("sos-result-title").textContent = "관리자 확인 상태로 바꿨습니다";
+      $("sos-result-text").textContent = "비상 인터폰 또는 관리실로 연락해 주시고, 차량 근처에서 기다려 주세요.";
     } else {
       $("sos-result-title").textContent = reason === "demo" ? "시연 모드입니다" : "지금은 화면으로 호출할 수 없습니다";
       $("sos-result-text").textContent = reason === "demo"

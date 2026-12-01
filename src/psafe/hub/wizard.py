@@ -113,8 +113,21 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
     _S.PERMIT: frozenset({_A.SOS}),
     _S.WARN_OCCUPIED: frozenset({_A.RECHECK, _A.CANCEL, _A.SOS}),
     _S.WARN_UNKNOWN: frozenset({_A.RECHECK, _A.CANCEL, _A.SOS}),
-    _S.CALL_ADMIN: frozenset({_A.ADMIN_RESET}),
+    _S.CALL_ADMIN: frozenset({_A.ADMIN_RESET, _A.SOS}),     # SOS는 이미 관리자 확인 상태라 받기만 한다
 }
+
+
+# 단계별 화면 버튼 (그리는 순서). 화면은 이 목록만 그린다 (판정 규칙을 화면에 두지 않는다)
+_BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
+    _S.Q1: (_A.Q1_YES, _A.Q1_NO),
+    _S.DETECTING: (),
+    _S.PASS_Q2: (_A.Q2_YES, _A.Q2_NO),
+    _S.PERMIT: (),
+    _S.WARN_OCCUPIED: (_A.RECHECK, _A.CANCEL),
+    _S.WARN_UNKNOWN: (_A.RECHECK, _A.CANCEL),
+    _S.CALL_ADMIN: (_A.ADMIN_RESET,),            # 인증 없음 (SCENARIOS E13 보류)
+}
+assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
 
 class WizardFSM:
@@ -161,7 +174,8 @@ class WizardFSM:
             return False
 
         if action == _A.SOS:
-            self._go(_S.CALL_ADMIN, now, "sos")                     # SOS는 허가를 풀지 않는다 (I8, DEC-008)
+            if self.current != _S.CALL_ADMIN:                     # 이미 CALL_ADMIN이면 그대로 (화면에 "받음")
+                self._go(_S.CALL_ADMIN, now, "sos")                 # SOS는 허가를 풀지 않는다 (I8, DEC-008)
         elif action == _A.Q1_NO:
             pass                                                  # Q1에 머무름 (M6)
         elif action in (_A.Q1_YES, _A.RECHECK):
@@ -247,5 +261,6 @@ class WizardFSM:
             reason=self._reason,
             occupied_nodes=out.occupied_nodes if show_nodes else (),
             unknown_nodes=out.unknown_nodes if show_nodes else (),
+            actions=tuple(a.value for a in _BUTTONS[step]),
         )
         return Verdict(kind, reason, live.nodes, self.confirm_id, now, wizard=info)

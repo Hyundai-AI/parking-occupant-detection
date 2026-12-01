@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "seq": 205,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "WARN_OCCUPIED",
+  "display": {
+    "level": "BLOCKED",
+    "color": "red",
+    "title": "차량 안에서 무언가 감지되었습니다",
+    "message": "차량 안을 직접 확인한 뒤 '확인했습니다'를 눌러 주세요. 다시 검사합니다.",
+    "action": "check_inside"
+  },
+  "voice": {
+    "name": "occupied",
+    "seq": 1
+  },
+  "signal": {
+    "light": "red",
+    "permit": false
+  },
+  "verdict": {
+    "kind": "OCCUPIED",
+    "reason": "person_B"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "OCCUPIED",
+      "count": 1,
+      "reason": "person_in_roi",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 340.0
+    }
+  ],
+  "estimate": {
+    "interior": 1,
+    "exterior": 0
+  },
+  "wizard": {
+    "step": "WARN_OCCUPIED",
+    "token": 7,
+    "failures": 1,
+    "max_retries": 3,
+    "reason": "person_B",
+    "actions": [
+      "recheck",
+      "cancel"
+    ],
+    "occupied_nodes": [
+      "B"
+    ],
+    "unknown_nodes": []
+  }
+}

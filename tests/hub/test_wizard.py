@@ -166,7 +166,10 @@ def test_m4_retries_exhausted():
     w.press("recheck")
     w.answer(A="occupied")
     assert w.step == S.CALL_ADMIN and w.v.kind == K.OCCUPIED and w.v.wizard.reason == "retries_exhausted"
-    assert not w.press("recheck") and not w.press("cancel")          # 관리자 리셋만 받는다
+    assert not w.press("recheck") and not w.press("cancel")          # 관리자 리셋만 받는다 (SOS는 받기만)
+    token = w.fsm.token
+    assert w.press("sos") and w.step == S.CALL_ADMIN and w.fsm.token == token
+    assert w.v.wizard.reason == "retries_exhausted"                  # SOS가 원래 사유를 덮지 않는다
     w.tick(dt=600.0)
     assert w.step == S.CALL_ADMIN                                    # 시간이 지나도 빨강 유지
     assert w.press("admin_reset")

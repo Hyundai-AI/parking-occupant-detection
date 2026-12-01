@@ -33,7 +33,9 @@ EXPECTED = {   # 키 -> (출력 상태, 색, 허가, 음성)
 
 
 def test_all_eight_states_have_a_key():
-    assert set(KEYS.values()) == set(OutState)
+    # 위저드 단계(Q1~CALL_ADMIN)는 버튼 입력이 있어야 의미가 있어 이 키 도구가 아니라 위저드 시연 도구가 맡는다
+    from psafe.ui.output_fsm import WIZARD_OUT_STATES
+    assert set(KEYS.values()) == {s for s in OutState if s.value not in WIZARD_OUT_STATES}
 
 
 @pytest.mark.parametrize("key", sorted(EXPECTED))
