@@ -40,6 +40,17 @@ class CycleConfig:
 
 
 @dataclass
+class WizardConfig:
+    """터치 위저드 설정 (docs/SCENARIOS.md). enabled=True면 C가 확인 요청을 스스로 보내지 않고,
+    D의 Q1 '예'를 받을 때만 검사한다. CycleFSM과 함께 켤 수 없다.
+    수치는 잠정값이다: 추후 실제 출처를 찾아 반드시 반영할 것 (SCENARIOS §5)."""
+    enabled: bool = False
+    max_retries: int = 3               # 최초 검사 포함 연속 실패 횟수가 이 값이 되면 CALL_ADMIN (= 재검사 2회)
+    input_timeout_s: float = 30.0      # PASS_Q2에서 입력이 없으면 Q1으로 (버튼 입력 시각 기준)
+    permit_hold_s: float = 10.0        # PERMIT 유지 시간. 지나면 Q1으로
+
+
+@dataclass
 class HubConfig:
     """C (허브) 설정. 카메라·모델이 없다."""
     nodes: list[HubNodeConfig]
@@ -51,6 +62,7 @@ class HubConfig:
     confirm_timeout_s: float = 3.0
     metrics_interval_s: float = 5.0
     cycle: CycleConfig | None = None
+    wizard: WizardConfig | None = None
 
 
 @dataclass
@@ -77,7 +89,19 @@ def parse_hub_config(data: dict[str, Any]) -> HubAppConfig:
             raise ConfigError(f"config.hub.{k}: must be > 0")
     if h.cycle is not None:
         _check_cycle(h.cycle, set(names))
+    if h.wizard is not None:
+        _check_wizard(h.wizard)
+        if h.wizard.enabled and h.cycle is not None and h.cycle.enabled:
+            raise ConfigError("config.hub: wizard and cycle cannot both be enabled")
     return cfg
+
+
+def _check_wizard(w: WizardConfig) -> None:
+    if not isinstance(w.max_retries, int) or isinstance(w.max_retries, bool) or w.max_retries < 1:
+        raise ConfigError("config.hub.wizard.max_retries: must be an int >= 1")
+    for k in ("input_timeout_s", "permit_hold_s"):
+        if getattr(w, k) <= 0:
+            raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
 
 
 def _check_cycle(cy: CycleConfig, known_nodes: set[str]) -> None:

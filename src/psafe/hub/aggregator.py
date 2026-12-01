@@ -19,6 +19,9 @@ A가 본 사람을 '판단 불가'로 덮으면, 관리자가 가장 확실하�
     * 'fault' 답이나 시간 초과 -> UNKNOWN, confirm_id를 버린다 (다음 step에서 재발급)
     * confirm_id는 부팅마다 임의 값에서 시작한다. 재시작 전 번호에 대한 늦은 'empty'를
       새 확인의 답으로 오인하지 않기 위해서다.
+    * auto_confirm=False (터치 위저드): confirm_id를 스스로 발급하지 않는다. 모두 CLEAR여도
+      CHECKING(no_request)에 머문다. 검사 요청과 결과 판정은 hub/wizard.py(Inspection)가 맡고,
+      이 Aggregator는 노드별 실시간 상태(Verdict.nodes)만 만든다.
 """
 
 import secrets
@@ -33,6 +36,14 @@ MAX_EVIDENCE_AGE_MS = 1000.0   # A의 max_decision_age(600) + 보고 간격(200)
 CONFIRM_TIMEOUT_S = 3.0
 
 
+def evidence_age_ms(rec: Received[Report], now: float) -> float | None:
+    """C 시계 기준 근거 나이 = 노드가 잰 나이 + 전달 시간 상한(왕복 시간) + C가 받은 뒤 지난 시간 (E-21).
+    전달 시간이나 노드의 나이를 모르면 None (= 근거 나이를 모름). Aggregator와 위저드 Inspection이 함께 쓴다."""
+    if rec.msg.evidence_age_ms is None or rec.transit_s is None:
+        return None
+    return rec.msg.evidence_age_ms + rec.transit_s * 1000.0 + (now - rec.received_at) * 1000.0
+
+
 class Aggregator:
     def __init__(
         self,
@@ -40,12 +51,14 @@ class Aggregator:
         max_evidence_age_ms: float = MAX_EVIDENCE_AGE_MS,
         confirm_timeout_s: float = CONFIRM_TIMEOUT_S,
         first_confirm_id: int | None = None,
+        auto_confirm: bool = True,
     ):
         if not nodes or len(set(nodes)) != len(nodes):
             raise ValueError(f"nodes must be non-empty and unique, got {nodes!r}")
         self.nodes = tuple(nodes)
         self.max_evidence_age_ms = max_evidence_age_ms
         self.confirm_timeout_s = confirm_timeout_s
+        self.auto_confirm = auto_confirm
         self._next_id = secrets.randbelow(2**31) if first_confirm_id is None else first_confirm_id
         self._confirm_id: int | None = None
         self._confirm_started = 0.0
@@ -81,6 +94,8 @@ class Aggregator:
                 return self._verdict(VerdictKind.CHECKING, f"{v.node}_{v.state.value.lower()}", views, now)
 
         # 4. 모두 CLEAR + 신선: 확인
+        if not self.auto_confirm:
+            return self._verdict(VerdictKind.CHECKING, "no_request", views, now)
         if self._confirm_id is None:
             self._confirm_id = self._next_id
             self._next_id = (self._next_id + 1) % (MAX_SEQ + 1)
@@ -105,12 +120,8 @@ class Aggregator:
         if rec is None:
             return NodeView(node, False, None, 0, "timeout", None, None)
         r = rec.msg
-        # 근거 나이 = 노드가 잰 나이 + 전달 시간 상한(왕복 시간) + C가 받은 뒤 지난 시간 (E-21).
-        # 전달 시간을 모르면 근거 나이도 모른다.
         transit_ms = None if rec.transit_s is None else rec.transit_s * 1000.0
-        age = None
-        if r.evidence_age_ms is not None and transit_ms is not None:
-            age = r.evidence_age_ms + transit_ms + (now - rec.received_at) * 1000.0
+        age = evidence_age_ms(rec, now)
         confirm = r.confirm if self._confirm_id is not None and r.confirm_id == self._confirm_id else None
         return NodeView(node, True, r.state, r.count, r.reason, age, confirm, transit_ms)
 
