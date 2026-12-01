@@ -18,7 +18,7 @@ import numpy as np
 from psafe.common.packets import FrameDetections, FramePacket
 from psafe.node.detectors.detector_api import DETECTORS, Detector
 from psafe.node.detectors.yolo_common import (  # noqa: F401  (기존 import 경로 유지: tests, tools)
-    COCO80, decode, letterbox, names_from_metadata, nms, to_blob,
+    COCO80, decode, input_hw, letterbox, names_from_metadata, nms, to_blob,
 )
 
 log = logging.getLogger("psafe.detector.yolo")
@@ -30,7 +30,7 @@ class YoloOnnxDetector(Detector):
     def __init__(
         self,
         weights: str,
-        input_size: int | None = None,        # 기본값: 모델 입력 형태에서 읽음
+        input_size: int | list[int] | None = None,  # 기본값: 모델 입력 형태에서 읽음. 정사각 320 / 직사각 [256, 640](높이, 너비)
         conf_threshold: float = 0.20,         # 낮게 유지. FSM이 그 위에 person_conf_low를 적용한다
         iou_threshold: float = 0.45,
         class_map: dict[str, str] | None = None,   # 모델 클래스 이름 -> 내부 이름, 예: {minifig: person}
@@ -38,7 +38,9 @@ class YoloOnnxDetector(Detector):
         threads: int = 4,
     ):
         self.weights = weights
-        self.input_size = input_size
+        # 정사각형이면 int(예: 320), 직사각형이면 (높이, 너비) 튜플. 내부 계산은 self._hw만 쓴다
+        self.input_size: int | tuple[int, int] | None = None
+        self._hw: tuple[int, int] | None = input_hw(input_size) if input_size is not None else None
         self.conf_threshold, self.iou_threshold = conf_threshold, iou_threshold
         self.class_map = class_map or {}
         self.classes = set(classes) if classes else None
@@ -58,14 +60,17 @@ class YoloOnnxDetector(Detector):
         self._session = sess = ort.InferenceSession(self.weights, so, providers=["CPUExecutionProvider"])
         inp = sess.get_inputs()[0]
         self._input_name = inp.name
-        shape = inp.shape                                      # 예: [1, 3, 320, 320]
+        shape = inp.shape                                      # 예: [1, 3, 320, 320], [1, 3, 256, 640]
         static = isinstance(shape[2], int) and isinstance(shape[3], int)
-        if self.input_size is None:
+        if self._hw is None:
             if not static:
                 raise ValueError(f"{self.weights}: dynamic input shape, set input_size in config")
-            self.input_size = int(shape[2])
-        elif static and shape[2] != self.input_size:
-            raise ValueError(f"{self.weights}: model expects {shape[2]}, config says input_size={self.input_size}")
+            self._hw = (int(shape[2]), int(shape[3]))
+        elif static and (shape[2], shape[3]) != self._hw:
+            raise ValueError(f"{self.weights}: model expects [{shape[2]}, {shape[3]}] (height, width), "
+                             f"config says input_size={list(self._hw)}")
+        h, w = self._hw
+        self.input_size = h if h == w else (h, w)
 
         out_shape = sess.get_outputs()[0].shape
         meta = sess.get_modelmeta().custom_metadata_map
@@ -74,20 +79,21 @@ class YoloOnnxDetector(Detector):
             raise ValueError(f"{self.weights}: output {out_shape} doesn't match 4 + {len(names)} classes "
                              "(expected a YOLOv8/11 export)")
         self.names = [self.class_map.get(n, n) for n in names]
-        log.info("loaded %s: input %d, %d classes, output %s", self.weights, self.input_size, len(names), out_shape)
+        log.info("loaded %s: input %dx%d (HxW), %d classes, output %s",
+                 self.weights, h, w, len(names), out_shape)
 
     def warmup(self) -> None:
-        assert self._session is not None and self.input_size
-        dummy = np.zeros((1, 3, self.input_size, self.input_size), np.float32)
+        assert self._session is not None and self._hw
+        dummy = np.zeros((1, 3, *self._hw), np.float32)
         for _ in range(2):
             self._session.run(None, {self._input_name: dummy})
 
     def predict(self, pkt: FramePacket) -> FrameDetections:
-        assert self._session is not None and self.input_size, "load() first"
+        assert self._session is not None and self._hw, "load() first"
         t0 = time.perf_counter()   # 측정용일 뿐, 판단에는 쓰지 않는다
         img = pkt.image
         h, w = img.shape[:2]
-        boxed, scale, px, py = letterbox(img, self.input_size)
+        boxed, scale, px, py = letterbox(img, self._hw)
         out = self._session.run(None, {self._input_name: to_blob(boxed)})[0]
         objs = decode(out, self.names, self.conf_threshold, self.iou_threshold, scale, px, py, w, h)
         if self.classes is not None:

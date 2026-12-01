@@ -82,12 +82,16 @@ class StateServer(VerdictOutput):
     def __init__(self, clock: Clock, bind: str = "127.0.0.1:8080", static_dir: str = "web/screen",
                  exterior: list[str] | None = None, occupied_block_s: float | None = None,
                  voice_repeat_s: dict[str, float] | None = None, voice_gap_s: float = 3.0,
+                 confirmed_hold_s: float | None = None,
                  max_clients: int = 8):
         self.clock = clock
         self.address = parse_address(bind)
         self.static_dir = Path(static_dir).resolve()
         self.exterior = frozenset(["RGB"] if exterior is None else exterior)
-        self.fsm = OutputFsm(OutputFsmConfig(occupied_block_s, dict(voice_repeat_s or {}), voice_gap_s))
+        self.fsm = OutputFsm(
+            OutputFsmConfig(occupied_block_s, dict(voice_repeat_s or {}), voice_gap_s, confirmed_hold_s),
+            exterior=self.exterior,
+        )
         self.max_clients = max_clients
         self._lock = threading.Lock()
         self._seq = 0
@@ -182,7 +186,17 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
             else:
                 self._static(path)
 
+        def _drain_body(self) -> None:
+            """요청 본문을 비운다. 읽지 않고 소켓을 닫으면 Windows에서 TCP RST(ConnectionAbortedError)가 날 수 있다."""
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if n > 0:
+                self.rfile.read(min(n, 4096))
+
         def do_POST(self):
+            self._drain_body()
             if self.path.split("?", 1)[0] == "/api/sos":
                 body = json.dumps({"accepted": False, "reason": "not_implemented"}).encode()
                 self._send(HTTPStatus.NOT_IMPLEMENTED, body, "application/json; charset=utf-8")

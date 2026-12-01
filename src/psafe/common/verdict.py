@@ -17,6 +17,25 @@ class VerdictKind(str, Enum):
     UNKNOWN = "UNKNOWN"        # 판단 불가 (무응답, 카메라 이상, 근거가 오래됨, 확인 실패)
 
 
+class CycleState(str, Enum):
+    """상위 차량 검사 사이클 상태 (hub/cycle.py). 검사 전(STANDBY)과 검사 후(CONFIRMED)의 선을 긋는다."""
+    STANDBY = "STANDBY"        # 검사 전: 차 없음 (대기)
+    INSPECTING = "INSPECTING"  # 검사 중: 차 진입 또는 사람 감지 (안전 관문 + 퇴장 교차검증 대기)
+    CONFIRMED = "CONFIRMED"    # 검사 후: 이번 차가 모든 관문을 통과함 (입고 허가)
+
+
+@dataclass(frozen=True, slots=True)
+class CycleInfo:
+    """상위 사이클 FSM(CycleFSM)의 결과 스냅샷."""
+    state: CycleState
+    car_present: bool | None   # 관측된 차량 존재 여부 (차량 신호가 없으면 None)
+    peak_inside: int           # 이번 사이클에서 내부 카메라가 본 최대 인원 (max, 합산 금지)
+    exited: int | None         # 이번 사이클에서 RGB가 관측한 퇴장 인원 (미수신·재시작이면 None)
+    reason: str                # 예: standby, car_entered, person_detected, exit_count_wait, exit_count_mismatch, confirmed
+    stuck: bool = False        # 무한 미닫힘 감지 플래그 (TODO: 휴리스틱 복구 정책 슬롯)
+    permit_allowed: bool = True  # 이 사이클 상태에서 허가 허용 여부 (INSPECTING=False, CONFIRMED=True, STANDBY=설정)
+
+
 @dataclass(frozen=True, slots=True)
 class NodeView:
     """C가 본 노드 하나의 상태. 화면에 노드별로 보여 줄 내용."""
@@ -37,10 +56,11 @@ class Verdict:
     nodes: tuple[NodeView, ...]       # 설정에 적힌 노드 순서
     confirm_id: int | None            # 현재 확인 번호 (A·B에게 보내는 값)
     decided_at: float                 # C의 Clock 기준
+    cycle: CycleInfo | None = None    # 상위 차량 검사 사이클 정보 (CycleFSM 활성화 시)
 
     @property
     def safe(self) -> bool:
-        return self.kind == VerdictKind.EMPTY
+        return self.kind == VerdictKind.EMPTY and (self.cycle is None or self.cycle.permit_allowed)
 
 
 # ---- ESP32 연결 (DESIGN.md §7.4.6 매핑) -------------------------------------
@@ -55,5 +75,5 @@ VERDICT_STATES: dict[VerdictKind, State] = {
 
 
 def to_protocol(v: Verdict) -> tuple[State, bool]:
-    """Verdict -> ESP32 프로토콜 v1의 (STATE, SAFE). Y는 EMPTY일 때만."""
-    return VERDICT_STATES[v.kind], v.kind == VerdictKind.EMPTY
+    """Verdict -> ESP32 프로토콜 v1의 (STATE, SAFE). Y는 EMPTY + 사이클 허가일 때만."""
+    return VERDICT_STATES[v.kind], v.safe

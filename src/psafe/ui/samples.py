@@ -25,18 +25,22 @@ def _node(name: str, state: State | None, count: int = 0, reason: str = "clear",
     return NodeView(name, True, state, count, reason, age, None)
 
 
-def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int) -> StateMessage:
+def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, seen_person: bool = False) -> StateMessage:
     fsm = OutputFsm()
-    v = Verdict(kind, reason, nodes, None, 0.0)
-    return compose(fsm.step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
+    if seen_person:                       # 사람을 본 뒤의 상태 (예: 검사 완료 CONFIRMED)
+        fsm.step(Verdict(VerdictKind.OCCUPIED, "person_A", nodes, None, 0.0), 0.0)
+    now = 10.0 if seen_person else 0.0    # voice_gap_s(3초) 이후: CONFIRMED 음성이 "confirmed"로 나오게
+    v = Verdict(kind, reason, nodes, None, now)
+    return compose(fsm.step(v, now), v, seq, SENT_AT, EXTERIOR)
 
 
 def sample_messages() -> dict[str, StateMessage]:
-    clear = (_node("A", State.CLEAR), _node("B", State.CLEAR), _node("RGB", State.CLEAR, 1, age=340.0))
+    clear = (_node("A", State.CLEAR), _node("B", State.CLEAR), _node("RGB", State.CLEAR, age=340.0))   # CLEAR면 count는 0 (Report 규칙)
     starting = compose(OutputFsm().frame(), None, 0, SENT_AT, EXTERIOR)
     return {
         "starting": starting,
-        "idle": _msg(VerdictKind.EMPTY, "confirmed", clear, 101),
+        "idle": _msg(VerdictKind.EMPTY, "confirmed", clear, 101),                        # 차 진입 전 대기
+        "confirmed": _msg(VerdictKind.EMPTY, "confirmed", clear, 106, seen_person=True),  # 사람이 나간 뒤 검사 완료
         "checking": _msg(VerdictKind.CHECKING, "A_verifying",
                          (_node("A", State.VERIFYING), *clear[1:]), 102),
         "occupied": _msg(VerdictKind.OCCUPIED, "person_B",

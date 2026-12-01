@@ -59,7 +59,7 @@ def test_samples_still_valid():
 
 EXPECTED = {   # 키 -> (출력 상태, 화면 색, 운행 허가)
     "boot": ("UNKNOWN", "red", False),
-    "1": ("IDLE", "green", True),
+    "1": ("IDLE", "green", True),          # 아직 사람을 못 봄 -> 대기
     "2": ("CHECKING", "yellow", False),
     "3": ("CHECKING", "yellow", False),
     "4": ("OCCUPIED", "yellow", False),

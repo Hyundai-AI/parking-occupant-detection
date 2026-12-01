@@ -7,12 +7,12 @@
     "level": "IDLE",
     "color": "green",
     "title": "대기 중입니다",
-    "message": "차량 내부 확인이 끝났습니다.",
+    "message": "승하차장 안에 사람이 없습니다.",
     "action": null
   },
   "voice": {
-    "name": "idle",
-    "seq": 1
+    "name": null,
+    "seq": 0
   },
   "signal": {
     "light": "green",
@@ -46,13 +46,13 @@
       "role": "exterior",
       "alive": true,
       "state": "CLEAR",
-      "count": 1,
+      "count": 0,
       "reason": "clear",
       "evidence_age_ms": 340.0
     }
   ],
   "estimate": {
     "interior": 0,
-    "exterior": 1
+    "exterior": 0
   }
 }

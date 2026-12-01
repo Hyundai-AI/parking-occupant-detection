@@ -22,16 +22,17 @@ def pub():
 
 EXPECTED = {   # 키 -> (출력 상태, 색, 허가, 음성)
     "1": ("STARTING", "red", False, None),
-    "2": ("IDLE", "green", True, "idle"),
+    "2": ("CONFIRMED", "green", True, "confirmed"),
     "3": ("CHECKING", "yellow", False, "checking"),
     "4": ("OCCUPIED", "yellow", False, "occupied"),
     "5": ("OCCUPIED_BLOCKED", "red", False, "blocked"),
     "6": ("UNKNOWN", "red", False, "unknown"),
     "7": ("SHUTDOWN", "red", False, None),
+    "8": ("IDLE", "green", True, None),
 }
 
 
-def test_all_seven_states_have_a_key():
+def test_all_eight_states_have_a_key():
     assert set(KEYS.values()) == set(OutState)
 
 
@@ -61,9 +62,9 @@ def test_occupied_shows_action(pub):
 
 
 LOG = """\
-11:32:43.094 [screen] green 대기 중입니다
+11:32:43.094 [screen] green 확인이 끝났습니다
 11:32:43.115 INFO  MainThread psafe.ui.gpio_led | LED green +허가 (ok)
-11:32:43.115 INFO  MainThread psafe.ui.voice | voice: idle
+11:32:43.115 INFO  MainThread psafe.ui.voice | voice: confirmed
 11:32:46.105 [screen] yellow 확인 중입니다
 11:32:46.115 INFO  MainThread psafe.ui.gpio_led | LED yellow (ok)
 11:32:46.120 INFO  MainThread psafe.ui.voice | voice: checking

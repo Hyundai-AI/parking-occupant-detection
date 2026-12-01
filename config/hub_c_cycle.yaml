@@ -1,0 +1,39 @@
+# 다중 보드: 허브 C + 상위 차량 검사 사이클 FSM 활성화 (A·B + RGB, DEC-012).
+# PC 한 대 시험: 127.0.0.1. 실기: bind를 "0.0.0.0:5005", 노드 주소를 각 Pi IP로 바꾼다.
+
+hub:
+  node: C
+  bind: 127.0.0.1:5005
+  nodes:
+    - { name: A, address: 127.0.0.1:5006 }
+    - { name: B, address: 127.0.0.1:5007 }
+    - { name: RGB, address: 127.0.0.1:5008 }
+  heartbeat_ms: 200
+  node_timeout_ms: 500
+  max_evidence_age_ms: 1000
+  confirm_timeout_s: 3.0
+  metrics_interval_s: 5
+  cycle:
+    enabled: true
+    car_nodes: [RGB]             # 차량 존재(car_present)를 보고하는 노드
+    exit_nodes: [RGB]            # 퇴장 누적 인원(exit_total)을 보고하는 노드
+    interior_nodes: [A, B]       # 내부 최대 인원(peak_inside = max)을 집계하는 노드
+    car_enter_ticks: 2           # 연속 2 판정 주기(200 ms × 2) 차가 보이면 STANDBY -> INSPECTING
+    car_leave_s: 3.0             # CONFIRMED 후 3초 연속 차가 없으면 STANDBY 복귀
+    require_exit_match: true     # exited >= max(min_exits, peak_inside) 교차검증 사용
+    min_exits: 1                 # 차 진입 시 최소 퇴장 인원 (운전자 1명)
+    stuck_timeout_s: 15.0        # EMPTY인데 카운트 불일치가 이 시간 지속 -> UNKNOWN(exit_count_mismatch), 휴리스틱 TODO
+    standby_permit: false        # 안정 최우선: 검사 완료(CONFIRMED)에서만 허가. 대기 중 허가가 필요하면 true
+
+outputs:
+  - name: console
+    options: {}
+  - name: state_server
+    options:
+      bind: 127.0.0.1:8080
+      static_dir: web/screen
+      exterior: [RGB]
+      occupied_block_s: null
+      voice_repeat_s: {}
+      voice_gap_s: 3.0
+      confirmed_hold_s: null     # CycleFSM 활성 시에는 CycleFSM이 STANDBY/CONFIRMED를 결정한다

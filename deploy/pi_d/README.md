@@ -1,6 +1,6 @@
 # 출력 Pi(D) 실행: 화면 + 음성 + 신호등 LED
 
-출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. ESP32는 쓰지 않습니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
+출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. 신호등은 기본이 Pi D GPIO LED이고, ESP32 신호등은 `--light esp32 --light-port /dev/ttyUSB0`로 고를 수 있습니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
 
 | 파일 | 역할 |
 |---|---|
@@ -41,7 +41,7 @@
 ```bash
 sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk \
                     python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
-aplay assets/voice/idle.wav       # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
+aplay assets/voice/confirmed.wav  # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
 ```
 
 **스피커 선택:** USB 스피커가 기본 출력이 아니면 `aplay -l`로 카드 번호를 확인하고, 작업 표시줄 소리 아이콘(오른쪽 클릭)에서 USB 장치를 고르거나 `~/.asoundrc`에 기본 카드를 지정합니다.
@@ -75,7 +75,7 @@ python -m psafe --config config/hub_c.yaml
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (키 1~6, 0 = 수신 중단). 음성·LED는 나오지 않음
+# 판정 Pi 없이 화면만 시연 (키 1~7, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 
@@ -96,12 +96,12 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 
 ## 실기 종합 시험: Pi C(시험 서버) → Pi D(화면·음성·LED)
 
-Pi C에서 **출력 상태 7종을 숫자 키로 골라** 보내고, Pi D가 실제 경로(HTTP/SSE)로 받아 출력하는지 확인합니다. Pi C에는 판정 대신 시험 서버를 띄웁니다.
+Pi C에서 **출력 상태 8종을 숫자 키로 골라** 보내고, Pi D가 실제 경로(HTTP/SSE)로 받아 출력하는지 확인합니다. Pi C에는 판정 대신 시험 서버를 띄웁니다.
 
 ```bash
 # Pi C (저장소 폴더, sudo apt install -y python3-numpy python3-yaml)
 PYTHONPATH=src python3 -m psafe.tools.fake_states --bind 0.0.0.0:8080
-#   1 STARTING  2 IDLE  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN
+#   1 STARTING  2 CONFIRMED  3 CHECKING  4 OCCUPIED  5 OCCUPIED_BLOCKED  6 UNKNOWN  7 SHUTDOWN  8 IDLE
 #   0 송신 멈춤/재개   a 자동 순환(4초)   q 종료
 
 # Pi D: --timing으로 화면·LED·음성이 바뀐 시각을 남김
@@ -114,19 +114,20 @@ PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대�
 | 키 | 출력 상태 | 화면 · LED | 음성 |
 |---|---|---|---|
 | 1 | STARTING | 빨강 "확인할 수 없습니다 / 시스템을 시작하는 중입니다" | (없음) |
-| 2 | IDLE | 초록 "대기 중입니다" (운행 허가) | idle |
+| 2 | CONFIRMED | 초록 "확인이 끝났습니다" (검사 완료, 운행 허가) | confirmed |
 | 3 | CHECKING | 노랑 "확인 중입니다" | checking |
 | 4 | OCCUPIED | 노랑 "차량 안에 사람이 있습니다" + 요청 카드 | occupied |
 | 5 | OCCUPIED_BLOCKED | 빨강 "운행할 수 없습니다" | blocked |
 | 6 | UNKNOWN | 빨강 "확인할 수 없습니다" | unknown |
 | 7 | SHUTDOWN | 빨강 "확인할 수 없습니다 / 시스템이 멈췄습니다" | (없음) |
+| 8 | IDLE | 초록 "대기 중입니다" (차 진입 전, 운행 허가) | (없음) |
 | 0 | 송신 멈춤 | 1초 뒤 빨강 "화면 연결 끊김" | link_lost |
 
 시험 서버는 키를 누를 때마다 음성을 바로 냅니다(실제 출력 FSM의 `voice_gap_s` 간격 없음). PC 측정(가짜 LED·로그 음성): 화면 대비 LED·음성 차이 평균 10 ms 이내.
 
 ## Pi C 없이 Pi D에서 시험
 
-판정 규칙(ARCHITECTURE의 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
+판정 규칙([FSM_FLOW.md](../../docs/FSM_FLOW.md) §3 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
 
 ```bash
 PYTHONPATH=src python3 -m psafe.tools.fake_nodes                      # 창 A: 노드 A·B 흉내 + 실제 Aggregator

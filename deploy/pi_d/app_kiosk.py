@@ -133,7 +133,7 @@ class KioskView(QWebEngineView):
         self._watch.start()
 
         # 키는 페이지(웹 내용)로 가므로 keyPressEvent 대신 단축키로 등록한다.
-        # 시연 모드의 숫자 키(1~6, 0)는 페이지 JS가 받는다.
+        # 시연 모드의 숫자 키(1~7, 0)는 페이지 JS가 받는다.
         QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._quit, context=Qt.ApplicationShortcut)
         QShortcut(QKeySequence("Ctrl+R"), self, activated=self.reload_screen, context=Qt.ApplicationShortcut)
 
@@ -217,7 +217,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="출력 Pi(D) 이용자 안내 화면 실행기")
     p.add_argument("--server", default=os.environ.get("PSAFE_SCREEN_URL", "http://127.0.0.1:8080"),
                    help="판정 Pi(C) 상태 서버 주소 (기본: PSAFE_SCREEN_URL 또는 http://127.0.0.1:8080)")
-    p.add_argument("--demo", action="store_true", help="판정 Pi 없이 samples/로 시연 (키 1~6, 0)")
+    p.add_argument("--demo", action="store_true", help="판정 Pi 없이 samples/로 시연 (키 1~7, 0)")
     p.add_argument("--demo-port", type=int, default=8090)
     p.add_argument("--debug", action="store_true", help="카메라별 상태 줄 표시 (?debug=1)")
     p.add_argument("--windowed", action="store_true", help="전체화면 대신 일반 창 (테스트용)")

@@ -24,6 +24,7 @@ from psafe.common.peer import PeerTracker
 from psafe.common.transport import Address, Transport, UdpTransport
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.hub.aggregator import Aggregator
+from psafe.hub.cycle import CycleFSM
 
 log = logging.getLogger("psafe.hub")
 
@@ -56,6 +57,7 @@ class Hub:
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,
             confirm_timeout_s=h.confirm_timeout_s, first_confirm_id=first_confirm_id,
         )
+        self.cycle = CycleFSM(list(self.peers), h.cycle) if (h.cycle is not None and h.cycle.enabled) else None
         inject = {"clock": clock}
         self.outputs = outputs if outputs is not None else [
             VERDICT_OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs
@@ -95,8 +97,12 @@ class Hub:
         with self._lock:
             latest = {n: self.tracker.latest(n, now) for n in self.peers}
         verdict = self.aggregator.step(latest, now)
+        if self.cycle is not None:
+            verdict = self.cycle.step(verdict, latest, now)
+            if self.cycle.take_confirm_reset():
+                self.aggregator.invalidate_confirm()
         self.show_all(verdict)
-        self.send_control(verdict.confirm_id)
+        self.send_control(self.aggregator.confirm_id)
         return verdict
 
     def show_all(self, verdict: Verdict) -> None:

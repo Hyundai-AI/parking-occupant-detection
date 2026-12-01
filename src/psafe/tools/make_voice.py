@@ -7,7 +7,7 @@
 
 무엇을 "언제" 말할지는 판정 Pi(C)의 출력 FSM이 정한다 (voice.name, voice.seq). 이 도구는 그 이름에
 해당하는 녹음 파일만 만든다. 이름은 코드에 고정되어 있으므로 바꾸지 않는다:
-    idle · checking · occupied · blocked · unknown   <- ui/output_fsm.py DEFAULT_LOOKS의 voice
+    confirmed · checking · occupied · blocked · unknown   <- ui/output_fsm.py DEFAULT_LOOKS의 voice
     link_lost                                        <- ui/contract.py FAILSAFE_VOICE (D가 C와 끊겼을 때)
 
 출력 형식: WAV, PCM 16-bit, mono, 22050 Hz (Pi D의 aplay가 그대로 재생). 문구는 DEC-006 확정 전 초안이다.
@@ -32,7 +32,7 @@ from pathlib import Path
 
 # 이름 -> 문구. tests/ui/test_voice.py가 출력 FSM·D가 쓰는 이름과 빠짐없이 맞는지 검사한다.
 VOICE_TEXTS: dict[str, str] = {
-    "idle": "차량 내부 확인이 끝났습니다.",
+    "confirmed": "차량 내부 확인이 끝났습니다.",
     "checking": "확인 중입니다. 잠시만 기다려 주세요.",
     "occupied": "차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요.",
     "blocked": "운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요.",

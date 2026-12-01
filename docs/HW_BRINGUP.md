@@ -44,12 +44,12 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 ### 1-2. 출력 장치 (D)
 
-- [ ] **ESP32 펌웨어 핀 설정**: `PIN_GREEN`, `PIN_RED`, `PIN_RELAY`가 현재 모두 `-1` (`psafe_gate.ino:29-31`) → keyestudio 신호등 배선에 맞춰 GPIO 번호 입력 → 빌드·업로드
-  - 노랑은 현재 지원하지 않는다 (E-27). 1차 실기에서는 **빨강/초록만** 확인한다
-- [ ] **음성 파일** `assets/voice/` 폴더 만들기 (현재 없음). 이름은 코드에서 정한 그대로:
-  `idle.wav`, `checking.wav`, `occupied.wav`, `blocked.wav`, `unknown.wav`, `link_lost.wav`
-  (녹음이 없으면 TTS나 임시 비프라도 이름만 맞춰 넣는다. 파일이 없으면 경고 로그만 남고 소리가 안 난다)
-- [ ] **화면**: `web/screen/`에는 `samples/`만 있고 `index.html`이 없다 → 팀원 JS 진행 상황 확인. 없으면 화면은 `curl`로 SSE가 나오는지만 확인한다
+> 2026-11-30 갱신: 화면(`web/screen/index.html`, PR #16)과 음성 파일(`assets/voice/`)이 저장소에 들어왔고, 신호등 기본값이 Pi D GPIO LED가 됐다 (`config/output_d.yaml`, [deploy/pi_d/README.md](../deploy/pi_d/README.md)).
+
+- [ ] **신호등 (기본: GPIO LED)**: keyestudio 신호등을 Pi D GPIO에 배선 (빨강 GPIO17, 노랑 GPIO27, 초록 GPIO22 — [deploy/pi_d/README.md](../deploy/pi_d/README.md)). 빨강·노랑·초록 3색을 모두 확인한다
+  - ESP32를 쓸 때만: 펌웨어 핀 `PIN_GREEN`, `PIN_RED`, `PIN_RELAY`가 `-1` (`psafe_gate.ino:29-31`) → GPIO 번호 입력 → 빌드·업로드. 펌웨어는 노랑을 지원하지 않는다 (E-27, 노랑이 빨강처럼 보임)
+- [ ] **음성 파일** `assets/voice/`에 있음: `confirmed.wav`, `checking.wav`, `occupied.wav`, `blocked.wav`, `unknown.wav`, `link_lost.wav` (다시 만들기: `python -m psafe.tools.make_voice`)
+- [ ] **화면**: `web/screen/` (화면 실행기 `deploy/pi_d/app_kiosk.py`로 띄움)
 
 ### 1-3. 각 Pi 준비
 
@@ -62,7 +62,8 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 ### 1-4. 챙길 장비
 
-- [ ] 유선 스위치 + 랜선 (A·B 유선. **가능하면 C도 유선**: §6-2)
+- [ ] 공유기(Wi-Fi): A·B·RGB·C 모두 무선으로 연결
+- [ ] (예비) 유선 스위치 + 랜선: Wi-Fi 수신 공백이 500 ms를 넘을 때 유선으로 바꿔 보기 위함 (§6-2)
 - [ ] 전원 어댑터 5개 + 멀티탭, 방열판·팬 (EXP-005: 방열 없이 79 °C)
 - [ ] ESP32 + **데이터용** USB 케이블 (충전 전용 케이블이면 포트가 안 보인다), 신호등, 점퍼선
 - [ ] 스피커, 터치스크린 + 케이블, 키보드·마우스 1세트, HDMI 모니터 1대 (디버깅용)
@@ -74,8 +75,8 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 | Pi | 역할 | 연결 | IP | hostname | UDP 포트 | 확인 |
 |---|---|---|---|---|---|---|
-| A | NoIR 노드 | 유선 | | | 5006 | [ ] |
-| B | NoIR 노드 | 유선 | | | 5007 | [ ] |
+| A | NoIR 노드 | Wi-Fi | | | 5006 | [ ] |
+| B | NoIR 노드 | Wi-Fi | | | 5007 | [ ] |
 | RGB | RGB 노드 | Wi-Fi | | | 5008 | [ ] |
 | C | 허브 + 상태 서버 | Wi-Fi (가능하면 유선) | | | 5005 / TCP 8080 | [ ] |
 | D | 출력 | 미정 | | | — | [ ] |
@@ -108,7 +109,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
   노드: python -m psafe.tools.commbench client --proto udp --server <C IP>:6000 --rate 5 --seconds 60 --log cli_<노드>.csv
   분석: python -m psafe.tools.commbench analyze cli_<노드>.csv srv_<노드>.csv
   ```
-- [ ] A·B(유선), RGB(Wi-Fi), D 각각 → §4 M-1~M-3에 기록
+- [ ] A·B·RGB(모두 Wi-Fi), D 각각 → §4 M-1~M-3에 기록
 - [ ] Wi-Fi 절전 **켬/끔 두 번** 측정 (EXP-012 남은 항목 ⑤)
 
 > 여기서 M-2(수신 간격 최대)가 500 ms를 넘으면, 판정 프로그램을 켜도 `*_timeout` → UNKNOWN이 계속 깜빡인다. 프로그램 문제가 아니라 네트워크 문제이므로 **여기서 먼저 해결한다** (유선 전환, 절전 끔, 공유기 채널).
@@ -117,14 +118,13 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 카메라 대신 dummy 노드를 쓴다. dummy 노드는 노트북이나 C에서 돌려도 된다.
 
-- [ ] D: ESP32 단독 점검 `python -m psafe.tools.mcucheck --port /dev/ttyUSB0` → 7개 항목 통과
-- [ ] D: 신호등이 실제로 빨강/초록으로 켜진다 (핀 설정 확인)
-- [ ] D: 스피커 `aplay assets/voice/idle.wav` → 소리 남
+- [ ] D: 신호등 점검 `PYTHONPATH=src python3 -m psafe.tools.fake_states` + `app_kiosk.py` → 키 1~8로 빨강·노랑·초록이 실제로 켜진다 ([deploy/pi_d/README.md](../deploy/pi_d/README.md))
+  - ESP32를 쓸 때만: `python -m psafe.tools.mcucheck --port /dev/ttyUSB0` → 7개 항목 통과
+- [ ] D: 스피커 `aplay assets/voice/confirmed.wav` → 소리 남
 - [ ] C: 허브 실행 → 로그 `hub C ... listening on 0.0.0.0:5005`
 - [ ] C: 상태 서버 확인 — D(또는 노트북)에서 `curl -N http://<C IP>:8080/api/events` → 200 ms마다 JSON 한 줄씩
 - [ ] dummy 노드 A·B를 C에 연결 → C 로그 `status: EMPTY (confirmed)` 또는 시나리오대로 바뀜
-- [ ] D: 출력 프로그램 실행 → 로그 `state: ok`, ESP32 로그 `ESP32 > GATE Y/N (last sent: Y/N)`가 판정과 같다
-- [ ] D: Chromium 키오스크 `chromium --kiosk --noerrdialogs --disable-infobars http://<C IP>:8080/` (화면 파일이 있으면)
+- [ ] D: 화면·음성·신호등 동시 실행 `DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080` → 출력 프로그램 로그 `state: ok`, GPIO LED 색과 화면이 판정과 같다 (ESP32 구성은 `--light esp32 --light-port /dev/ttyUSB0` + 로그 `ESP32 > GATE Y/N`, Chromium 키오스크로 따로 띄울 때는 `python -m psafe --config config/output_d.yaml` + `chromium --kiosk ...`)
 - [ ] 음성이 상태가 바뀔 때만 1번 나온다 (반복·겹침 없음)
 
 ### 3-3. 카메라 1대 (A부터)
@@ -144,9 +144,9 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 ### 3-5. 전체 동작 (A·B·RGB + C + D)
 
-- [ ] 빈 차 → 화면 "대기 중", 초록불, 음성 `idle`
-- [ ] 사람이 앞좌석에 탐 → 빨강, `occupied` → M-10
-- [ ] 사람이 내림 → 확인 중 → 초록 → M-11
+- [ ] 켜진 뒤 빈 차 → 화면 "대기 중입니다", 초록불 (음성 없음)
+- [ ] 사람이 앞좌석에 탐 → 노랑 "차량 안에 사람이 있습니다", 음성 `occupied` → M-10 (ESP32 구성이면 신호등은 빨강처럼 보임)
+- [ ] 사람이 내림 → 노랑 "확인 중입니다" → 초록 "확인이 끝났습니다", 음성 `confirmed` → M-11
 - [ ] 뒷좌석, 누운 자세, 아이 크기(쪼그림) 각각 반복
 
 ### 3-6. 고장 시연 (안전 확인)

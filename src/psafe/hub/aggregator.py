@@ -55,6 +55,10 @@ class Aggregator:
         """A·B에게 보낼 현재 confirm_id. step() 이후의 값."""
         return self._confirm_id
 
+    def invalidate_confirm(self) -> None:
+        """현재 confirm_id를 폐기한다. 다음 step()에서 새 번호를 발급해 재확인한다."""
+        self._drop_confirm()
+
     def step(self, latest: Mapping[str, Received[Report] | None], now: float) -> Verdict:
         views = tuple(self._view(n, latest.get(n), now) for n in self.nodes)
 

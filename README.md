@@ -44,10 +44,10 @@ flowchart TD
     L[NIR 조명] -. 차량 내부 조사 .-> A
     L -. 차량 내부 조사 .-> B
     E[RGB 카메라] --> F[Raspberry Pi 4 RGB<br/>외부 인원 및 앞좌석 감지 보완]
-    C -- 유선 --> N((네트워크))
-    D -- 유선 --> N
-    F -- Wi-Fi --> N
-    N -- Wi-Fi --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
+    C -- UDP --> N((네트워크))
+    D -- UDP --> N
+    F -- UDP --> N
+    N -- UDP --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
     G -- HTTP --> O[Raspberry Pi 4 D<br/>출력: 판정 결과 표시만 담당]
     O --> H[외부 터치스크린]
     O --> I[3색 LED 및 스피커]
@@ -137,7 +137,7 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 
 | 상태 | LED | 의미 |
 | --- | --- | --- |
-| IDLE | 🟢 Green | 감지 구역이 비어 있는 대기 상태 |
+| IDLE | 🟢 Green | 감시 구역에 사람이 없음을 확인한 상태. 차 진입 전 "대기 중입니다" / 사람이 모두 내리고 나간 뒤 "확인이 끝났습니다" |
 | WARNING | 🟡 Yellow | 차량 내부 인원 감지, 확인 필요 |
 | BLOCKED | 🔴 Red | 운행 불가 및 조치 필요 |
 
@@ -171,8 +171,14 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계(FSM) 한눈에 보기: 코드에 있는 상태 기계 목록, 카메라 Pi → 판정 Pi(C) → 출력 Pi(D)로 이어지는 연결, 차 한 대의 사이클(진입 → 하차 → 퇴장), 점검에서 찾은 빈틈 |
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | 화면·출력 연결 규격: 판정 Pi(C) → 출력 Pi(D) 통신(SSE), 상태 JSON v1, 화면·음성·신호등이 지켜야 할 안전 규칙 |
+| [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 보드 간 통신 보완안 (프로토콜 v2 기준 초안): v2에 아직 없는 항목 |
 | [docs/EXPERIMENTS.md](./docs/EXPERIMENTS.md) | 엣지 케이스와 실험 기록: Pi 4 추론 성능, ESP32 워치독, 보드 간 통신(UDP 채택, Wi-Fi 지연) |
+| [docs/HW_BRINGUP.md](./docs/HW_BRINGUP.md) | 실기 연결 체크리스트: Pi 5대를 한 구간씩 붙여 가며 확인하는 순서, 측정 항목, 문제 해결 |
+| [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
+| [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
+| [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |
 | [docs/coral/edge_tpu_research.md](./docs/coral/edge_tpu_research.md) | 비교군 모델과 Edge TPU INT8 변환 조사, Pi 4 + Coral 실행 제약 |
 | [docs/coral/coral_sw_design.md](./docs/coral/coral_sw_design.md) | Coral 소프트웨어 설계: 변환·배포 파이프라인, 검출기 구조, 시험 계획과 현재 상태 |
 
