@@ -14,8 +14,8 @@ Environment=PYTHONPATH=@REPO@/src
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-@REPO@/deploy/pi_c/pi_c.env
 ExecStart=@EXEC@
-# SIGTERM -> 시험 서버가 SHUTDOWN을 한 번 보내고 닫는다
-KillSignal=SIGTERM
+# SIGINT(Ctrl+C와 같음) -> 허브·시험 서버 모두 SHUTDOWN 판정을 한 번 내보내고 닫는다
+KillSignal=SIGINT
 TimeoutStopSec=5
 Restart=always
 RestartSec=2

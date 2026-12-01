@@ -114,7 +114,7 @@ def _wait_state(port, want, timeout=5.0):
 
 
 def test_headless_server_boots_without_stdin_and_stops_on_sigterm():
-    """systemd처럼 키보드(stdin) 없이 떠서 IDLE로 넘어가고, HTTP 키를 받고, SIGTERM에 SHUTDOWN 후 정상 종료."""
+    """systemd처럼 키보드(stdin) 없이 떠서 IDLE로 넘어가고, HTTP 키를 받고, 종료 신호에 SHUTDOWN 후 정상 종료."""
     import os
     import signal
     import subprocess
@@ -125,7 +125,7 @@ def test_headless_server_boots_without_stdin_and_stops_on_sigterm():
     env = dict(os.environ, PYTHONPATH="src", PYTHONUNBUFFERED="1")
     proc = subprocess.Popen(
         [sys.executable, "-m", "psafe.tools.fake_states", "--bind", f"127.0.0.1:{port}",
-         "--headless", "--start", "2", "--start-delay", "0.5"],
+         "--headless", "--start", "8", "--start-delay", "0.5"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
     try:
         _wait_state(port, "STARTING")
@@ -134,7 +134,7 @@ def test_headless_server_boots_without_stdin_and_stops_on_sigterm():
             f"http://127.0.0.1:{port}/api/test/key", data=b"5"), timeout=1).read()
         _wait_state(port, "OCCUPIED_BLOCKED")                         # 키보드 대신 HTTP 키
         assert proc.poll() is None                                    # stdin EOF로 끝나지 않음
-        proc.send_signal(signal.SIGTERM)
+        proc.send_signal(signal.SIGINT)                               # systemd KillSignal=SIGINT
         out, _ = proc.communicate(timeout=5)
     finally:
         if proc.poll() is None:
@@ -153,3 +153,24 @@ def test_start_kiosk_reads_env_and_defaults_to_pi_c(tmp_path):
     assert 'deploy/pi_d/kiosk.env' in s
     assert re.search(r'\$\{PSAFE_KIOSK_ARGS---timing --testkeys\}', s)   # ":-"가 아니라 "-": 빈 값 허용
     assert "flock -n" in s
+
+
+def test_headless_server_also_stops_on_sigterm():
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    port = _free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "psafe.tools.fake_states", "--bind", f"127.0.0.1:{port}", "--headless"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env=dict(os.environ, PYTHONPATH="src", PYTHONUNBUFFERED="1"))
+    try:
+        _wait_state(port, "STARTING")
+        proc.send_signal(signal.SIGTERM)
+        out, _ = proc.communicate(timeout=5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0 and "SHUTDOWN" in out

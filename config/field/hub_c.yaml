@@ -1,0 +1,44 @@
+# 실기(현장) 허브 C: 192.168.20.42. 판정(A·B + RGB 차량 검사 사이클, DEC-012) + 상태 서버(:8080).
+# config/hub_c_cycle.yaml과 판정 값은 같고, 주소만 실기용이다.
+#
+# IP 계획 (docs/HW_BRINGUP.md §1-5): A 192.168.20.22 · B 192.168.20.10 · RGB 192.168.20.30 · C 192.168.20.42 · D 192.168.20.23
+# Pi C 설치 스크립트가 이 파일을 hub_c.local.yaml(git 제외)로 복사해 실행한다. 현장에서 IP가 바뀌면:
+#   bash deploy/pi_c/install_autostart.sh hub A=<IP> B=<IP> RGB=<IP>     (바뀐 노드만 줘도 됨)
+# 판정 값을 바꾸면 이 파일과 config/hub_c_cycle.yaml을 같이 고친다.
+
+hub:
+  node: C
+  bind: 0.0.0.0:5005             # 모든 망에서 노드 보고를 받음
+  nodes:
+    - { name: A, address: "192.168.20.22:5006" }       # C가 이 주소로 제어(Control)를 보낸다
+    - { name: B, address: "192.168.20.10:5007" }
+    - { name: RGB, address: "192.168.20.30:5008" }
+  heartbeat_ms: 200
+  node_timeout_ms: 500
+  max_evidence_age_ms: 1000
+  confirm_timeout_s: 3.0
+  metrics_interval_s: 5
+  cycle:
+    enabled: true
+    car_nodes: [RGB]             # 차량 존재(car_present)를 보고하는 노드
+    exit_nodes: [RGB]            # 퇴장 누적 인원(exit_total)을 보고하는 노드
+    interior_nodes: [A, B]       # 내부 최대 인원(peak_inside = max)을 집계하는 노드
+    car_enter_ticks: 2           # 연속 2 판정 주기(200 ms × 2) 차가 보이면 STANDBY -> INSPECTING
+    car_leave_s: 3.0             # CONFIRMED 후 3초 연속 차가 없으면 STANDBY 복귀
+    require_exit_match: true     # exited >= max(min_exits, peak_inside) 교차검증 사용
+    min_exits: 1                 # 차 진입 시 최소 퇴장 인원 (운전자 1명)
+    stuck_timeout_s: 15.0        # EMPTY인데 카운트 불일치가 이 시간 지속 -> UNKNOWN(exit_count_mismatch), 휴리스틱 TODO
+    standby_permit: false        # 안정 최우선: 검사 완료(CONFIRMED)에서만 허가. 대기 중 허가가 필요하면 true
+
+outputs:
+  - name: console
+    options: {}
+  - name: state_server
+    options:
+      bind: 0.0.0.0:8080          # Pi D가 http://192.168.20.42:8080 으로 접속
+      static_dir: web/screen
+      exterior: [RGB]
+      occupied_block_s: null
+      voice_repeat_s: {}
+      voice_gap_s: 3.0
+      confirmed_hold_s: null     # CycleFSM 활성 시에는 CycleFSM이 STANDBY/CONFIRMED를 결정한다

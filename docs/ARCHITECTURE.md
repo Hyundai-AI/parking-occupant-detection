@@ -202,6 +202,7 @@ src/psafe/
 └─ tools/     개발·측정 도구: 벤치마크, 카메라·통신·Coral 점검, 화면 시험용 가짜 허브(fake_hub)
 firmware/esp32/   신호등 ESP32 펌웨어
 config/           보드별 설정 파일 (node_a.yaml, node_b.yaml, node_rgb.yaml, hub_c.yaml, output_d.yaml)
+                  field/ = 실기 주소(C 192.168.20.42) 허브 틀 + 가짜 카메라 리허설 노드
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
 deploy/pi_c/      Pi C 부팅 자동 실행 (systemd 서비스 exitguard-c: 시험 서버 또는 실제 판정)

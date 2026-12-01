@@ -159,7 +159,7 @@ sudo reboot
 ```bash
 PSAFE_SCREEN_URL=http://192.168.20.42:8080   # C 주소 (다른 망이면 바꿈)
 PSAFE_LED_PINS=17,27,22
-PSAFE_KIOSK_ARGS="--timing --testkeys"       # 시험 기간 기본. 운용 때는  PSAFE_KIOSK_ARGS=
+PSAFE_KIOSK_ARGS="--timing --testkeys"       # 시험 서버 기간 기본. 실제 판정(Pi C hub 모드)에서는  PSAFE_KIOSK_ARGS="--timing"
 ```
 
 바꾼 뒤 `pkill -f app_kiosk.py`(3초 뒤 새 설정으로 다시 뜸) 또는 재부팅.

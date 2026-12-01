@@ -1,0 +1,41 @@
+# 실기 네트워크 리허설: 카메라 노드 B (가짜 카메라 + 가짜 검출기, 실제 UDP로 C 192.168.20.42에 보고).
+# 카메라 없이 "노드 -> C 판정 -> D 화면·LED·음성" 실제 경로를 확인할 때 쓴다. 카메라 Pi B에서, 또는
+# 노트북 한 대에서 셋 다 띄워도 된다(그때 C의 A·B·RGB 주소는 모두 그 노트북 IP).
+#   python3 -m psafe --config config/field/node_b_dummy.yaml --mode threaded
+# 실제 카메라로 바꿀 때: source·model만 picamera2·YOLO로 바꾸고 link 절(hub·bind)은 그대로 둔다.
+
+source:
+  name: dummy
+  options:
+    scenario: scenarios/multi/b_empty.yaml
+    width: 320
+    height: 240
+
+model:
+  name: dummy
+  options: {}
+
+outputs:
+  - name: console
+    options: {}
+
+fsm:
+  person_conf_low: 0.30
+  clear_time_s: 3.0
+  clear_min_frames: 10
+  max_frame_age_ms: 500
+  fault_recover_frames: 5
+  roi: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+
+runner:
+  mode: threaded
+  heartbeat_ms: 200
+  max_decision_age_ms: 600
+  metrics_interval_s: 10
+
+link:
+  node: B
+  hub: 192.168.20.42:5005        # Pi C
+  bind: 0.0.0.0:5007           # C의 제어를 모든 망에서 받음
+  node_timeout_ms: 500
+  confirm_frames: 10
