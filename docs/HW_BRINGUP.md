@@ -151,7 +151,8 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 |---|---|---|
 | 구현됨(PR #33) | `python -m psafe --config config/field/hub_c.yaml`으로 C를 시작한다. D에서 Q1 ‘예’ → 검사 → Q2 ‘예’로 진행한다. `PASS_Q2`는 초록·허가 없음, `PERMIT`만 모의 허가다 | `hub/runner.py`의 `Hub.tick()`, `hub/wizard.py`의 `WizardFSM.handle()`·`step()` |
 | 구현됨(PR #33) | 사람이 잡히면 감지 경고, 카메라 고장이나 무응답으로 검사가 끝나면 확인 불가 경고를 확인한다. 경고의 재검사, 취소, 연속 실패 후 관리자 확인도 시험한다 | `hub/wizard.py`의 `Inspection.step()`·`WizardFSM._finish_inspection()`, `web/screen/app.js`의 `renderWizard()` |
-| 구현 전 | 후속 항목은 근거 사진 전송, 실제 관리자 알림, Q2·허가 중 재탑승 감지다 | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E1·E12~E14 |
+| 구현 전 | 후속 항목은 근거 사진 전송, 실제 관리자 알림이다 | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12~E14 |
+| 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지 | DEC-013 |
 
 단계 시험은 [SCENARIOS.md §2](SCENARIOS.md#2-메인-시나리오-반드시-통과), 위저드 시험 지표는 [§6](SCENARIOS.md#6-현장-시험-지표)을 따른다. 뒷좌석·누운 자세·쪼그린 자세를 바꿔 반복한다.
 

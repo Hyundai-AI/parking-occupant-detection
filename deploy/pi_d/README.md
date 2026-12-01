@@ -7,6 +7,7 @@
 | 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 Q1·Q2 응답, 재검사·취소, 관리자 초기화 입력을 전달합니다. 결과는 C의 SSE로 갱신합니다. |
 | 구현됨(PR #33) | `requestSos()`는 `POST /api/sos`를 보냅니다. 위저드 활성 시 `ui/state_server.py`의 `do_POST()`에서 접수하고 `hub/wizard.py`의 `WizardFSM.handle()`이 관리자 확인 상태로 전환합니다. 위저드 비활성 시 HTTP 501입니다. |
 | 구현 전 | 실제 관리자 통지·수신 확인 및 관리자 초기화 인증은 후속 항목입니다. |
+| 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지는 판정 범위 밖입니다(DEC-013). |
 
 현장 위저드 흐름과 시험 기준은 [SCENARIOS.md](../../docs/SCENARIOS.md)를 봅니다.
 

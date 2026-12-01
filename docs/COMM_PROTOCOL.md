@@ -316,6 +316,7 @@ hub:
 | 항상 | 노드 추론은 계속 돌며, `Report`·`Control`은 200 ms 주기다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
 | 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다 |
 | 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. `PASS_Q2`에서 Q2 ‘예’ 입력은 `PERMIT`으로 전이한다. 재검사는 새 번호로 시작한다 |
+| 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지. 실시간 보고는 `PASS_Q2`·`PERMIT`의 검사 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 근거와 검증 항목은 [SCENARIOS.md §5](SCENARIOS.md#5-수치)를 본다.
 
