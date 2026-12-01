@@ -5,6 +5,14 @@ from psafe.common.packets import FramePacket
 from psafe.common.registry import Registry
 
 
+class SourceError(RuntimeError):
+    """라이브 입력(카메라)이 더는 프레임을 줄 수 없음. 스트림 종료(None)와 다르다.
+
+    ThreadedRunner는 이를 capture 스레드 오류로 보고 exit code 1로 끝낸다 -> systemd가 재시작한다.
+    None을 돌려주면 "영상 파일이 끝남"과 구분되지 않아 정상 종료(exit 0)가 되고,
+    Restart=on-failure로는 다시 켜지지 않는다."""
+
+
 class Source(ABC):
     """프레임을 만든다. read()는 카메라처럼 다음 프레임이 올 때까지 대기한다.
 
@@ -20,7 +28,8 @@ class Source(ABC):
 
     @abstractmethod
     def read(self) -> FramePacket | None:
-        """다음 프레임. 스트림이 끝났거나 실패하면 None."""
+        """다음 프레임. 유한한 스트림(영상 파일·시나리오)이 끝나면 None.
+        라이브 입력이 고장 나면 None이 아니라 SourceError를 던진다."""
 
     def close(self) -> None: ...
 
