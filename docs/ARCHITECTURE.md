@@ -277,7 +277,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 3 | `hub`: 수신 관리·신선도 검사·종합 규칙·판정 주기 실행 | 완료 (hub 테스트 29개, 누적 199개). 출력 틀 `VerdictOutput`을 `common/output_api.py`에 두어 hub가 ui를 import하지 않음 |
 | 4 | `ui`: 출력 규격(`contract`), 출력 FSM, 출력 상태 서버, 판정 콘솔 (C) / 출력 프로그램, 신호등 ESP32 프로토콜·시리얼, 음성 (D) + 테스트 | 완료 (`feature/ui`, ui 테스트 42개, 누적 241개 + 실시간 9개). ESP32 펌웨어 `firmware/esp32/` 포함 |
 | 5 | `sim` · `tools` + 통합 테스트 | 예정 |
-| 6~ | 새 기능: RGB 노드, picamera2 입력, 화면, 음성, 관리자 알림 | 화면: 이용자 안내 화면(`web/screen/`, 규격 v1), Pi D 실행기(`deploy/pi_d/`), PC 시험 도구(`psafe.tools.fake_hub`) 완료. 나머지 예정 |
+| 6~ | 새 기능: RGB 노드, picamera2 입력, 화면, 음성, 관리자 알림 | 화면: 이용자 안내 화면(`web/screen/`, 규격 v1), Pi D 실행기(`deploy/pi_d/`), PC 시험 도구(`psafe.tools.fake_hub`), picamera2 입력, 검사 사이클 FSM(`hub/cycle.py`) 완료. 나머지 예정 |
 
 ---
 
@@ -300,7 +300,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 4 | WARNING → BLOCKED 전환 조건 | DEC-007 미확정 |
 | 5 | 판정 → 표시 연결 표(§5) 확정 | 위 제안 |
 | 6 | 차량 1대 단위 검사 흐름 (대기 → 검사 → 결과) | 상위 사이클 FSM(`hub/cycle.py`, DEC-012) 구현됨 (`config/hub_c_cycle.yaml`). 무한 미닫힘 휴리스틱 복구 정책은 TODO, 실기 검증 필요 |
-| 7 | 카메라 입력 picamera2 Source | 실기 전에 필요 |
+| 7 | 카메라 입력 picamera2 Source | 구현됨 (`node/sources/picamera.py`, PR #25). 실기 설정 `config/field/`. 고장 시 exit 1 → systemd 재시작. crop·ROI는 설치 후 조정 |
 | 8 | 터치스크린 UI, 음성 출력 | `VerdictOutput`으로 추가. 화면 연결 규격 v1 초안: [UI_SCREEN.md](UI_SCREEN.md) |
 | 9 | Coral(1개)을 어느 카메라 Pi에 꽂을지 | 코드는 준비됨. 실제 장치 인식·모델 변환(Colab) 남음. 그 Pi만 Python 3.12 환경 필요 |
 | 10 | 관리자 알림: 웹으로 할지 앱으로 할지 | 같은 네트워크 안의 웹 화면이면 인터넷 불필요. 앱 푸시·메신저 알림은 외부 서버를 거치므로 DEC-002(외부 서버 필수 아님)와 함께 결정 |
