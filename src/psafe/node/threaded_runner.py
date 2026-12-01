@@ -193,7 +193,7 @@ class ThreadedRunner:
                 r.timeouts += 1
             else:
                 decision, dets = process_frame(c, pkt)
-                self.board.publish(decision, step_confirm(c, decision), step_exit_tracker(c, dets))
+                self.board.publish(decision, step_confirm(c, decision), step_exit_tracker(c, dets, pkt))
                 r.frames += 1
                 r.infer_ms_total += dets.infer_ms if dets else 0.0
                 notify_frame(c, pkt, dets, decision)

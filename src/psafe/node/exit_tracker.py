@@ -20,6 +20,8 @@
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from psafe.node.config import ExitTrackerConfig
 from psafe.common.packets import FrameDetections
 from psafe.node.roi import Roi
@@ -47,6 +49,15 @@ class ExitTracker:
     def __init__(self, cfg: ExitTrackerConfig):
         self.cfg = cfg
         self.car_roi = Roi(cfg.car_roi)
+        # presence: change -> 화면 변화로 "무언가 들어왔다" (모델이 차를 못 찾아도 된다)
+        self.presence = None
+        if cfg.presence == "change":
+            from psafe.node.presence import ChangePresence   # OpenCV를 쓰므로 change일 때만 import
+            self.presence = ChangePresence(
+                cfg.car_roi, diff=cfg.change_diff, area=cfg.change_area, hold_s=cfg.change_hold_s,
+                learn_s=cfg.change_learn_s, warmup_frames=cfg.change_warmup_frames,
+            )
+        self.last_changed_ratio: float | None = None   # change 방식의 마지막 변화 비율 (로그·튜닝용)
         self.origin_roi = Roi(cfg.exit_origin_roi if cfg.exit_origin_roi is not None else cfg.car_roi)
         self.car_classes = frozenset(cfg.car_classes)
         self._tracks: list[_Track] = []
@@ -62,15 +73,21 @@ class ExitTracker:
     def enter_total(self) -> int:
         return self._enter_total
 
-    def step(self, dets: FrameDetections | None) -> ExitStatus:
-        """프레임 1장의 검출 결과 반영. dets가 None(카메라·검출기 이상)이면 car_present=None."""
+    def step(self, dets: FrameDetections | None, image: np.ndarray | None = None) -> ExitStatus:
+        """프레임 1장의 검출 결과 반영. dets가 None(카메라·검출기 이상)이면 car_present=None.
+        image: 그 프레임 (presence: change일 때만 쓴다. 없으면 car_present=None)."""
         if dets is None:
             return ExitStatus(None, self._exit_total, self._enter_total)
 
-        car_present = any(
-            o.cls in self.car_classes and o.conf >= self.cfg.car_conf_low and self.car_roi.touches(o.bbox)
-            for o in dets.objects
-        )
+        car_present: bool | None
+        if self.presence is not None:
+            sample = self.presence.update(image, dets.timestamp)
+            car_present, self.last_changed_ratio = sample.present, sample.changed_ratio
+        else:
+            car_present = any(
+                o.cls in self.car_classes and o.conf >= self.cfg.car_conf_low and self.car_roi.touches(o.bbox)
+                for o in dets.objects
+            )
         # 발 위치(박스 하단 중앙점)를 기준점으로 사용한다.
         persons: list[tuple[float, float]] = [
             ((o.bbox[0] + o.bbox[2]) / 2.0, o.bbox[3])

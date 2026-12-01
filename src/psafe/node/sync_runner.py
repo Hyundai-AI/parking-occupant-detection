@@ -54,7 +54,7 @@ class SyncRunner:
                     result.timeouts += 1
 
                 decision, dets = process_frame(c, pkt)
-                exit_status = step_exit_tracker(c, dets)
+                exit_status = step_exit_tracker(c, dets, pkt)
                 last_t = decision.decided_at
                 self._emit(decision, result, exit_status=exit_status)
                 notify_frame(c, pkt, dets, decision)

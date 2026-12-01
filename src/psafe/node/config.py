@@ -82,6 +82,15 @@ class ExitTrackerConfig:
     require_car_origin: bool = True       # exit_origin_roi(차 문 영역)를 거친 추적만 퇴장·재진입으로 인정
     max_match_dist: float = 0.25          # 프레임 간 최근접 추적 최대 거리 (정규화 좌표)
     track_ttl_s: float = 1.0              # 사라진 트랙을 유지할 시간 (초)
+    # car_present를 만드는 방법:
+    #   detector  검출기가 car_classes를 car_roi 안에서 찾을 때 (COCO 모델 필요)
+    #   change    car_roi 안 화면이 빈 입구 배경과 달라졌을 때 = "무언가 들어왔다" (모델 무관, node/presence.py)
+    presence: str = "detector"
+    change_diff: float = 25.0             # change: 배경과 이만큼(밝기 0..255) 넘게 다르면 바뀐 화소
+    change_area: float = 0.02             # change: car_roi 화소 중 바뀐 비율이 이 이상이면 "무언가 있음"
+    change_hold_s: float = 10.0           # change: 마지막 변화 뒤에도 이 시간 동안 "있음" 유지 (넉넉히)
+    change_learn_s: float = 30.0          # change: 비어 있을 때 배경이 따라가는 시간상수 (조명 변화 흡수)
+    change_warmup_frames: int = 15        # change: 시작 후 배경을 만드는 프레임 수 (그동안 car_present=None)
 
 
 @dataclass
@@ -130,6 +139,15 @@ def _check_exit_tracker(et: ExitTrackerConfig) -> None:
         raise ConfigError(f"config.exit_tracker.exit_hysteresis: out of range, got {et.exit_hysteresis!r}")
     if et.max_match_dist <= 0 or et.track_ttl_s <= 0:
         raise ConfigError("config.exit_tracker: max_match_dist and track_ttl_s must be > 0")
+    if et.presence not in ("detector", "change"):
+        raise ConfigError(f"config.exit_tracker.presence: must be detector|change, got {et.presence!r}")
+    if not (0.0 < et.change_diff < 255.0):
+        raise ConfigError(f"config.exit_tracker.change_diff: must be in (0, 255), got {et.change_diff!r}")
+    if not (0.0 < et.change_area <= 1.0):
+        raise ConfigError(f"config.exit_tracker.change_area: must be in (0, 1], got {et.change_area!r}")
+    if et.change_hold_s < 0 or et.change_learn_s < 0 or et.change_warmup_frames < 1:
+        raise ConfigError("config.exit_tracker: change_hold_s, change_learn_s must be >= 0 "
+                          "and change_warmup_frames >= 1")
 
 
 def _check_link(link: LinkConfig) -> None:

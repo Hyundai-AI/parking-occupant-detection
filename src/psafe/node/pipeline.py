@@ -59,11 +59,13 @@ def step_confirm(c: Components, d: Decision) -> ConfirmStatus:
     return c.confirm.step(c.link.request(c.clock.now()), d)
 
 
-def step_exit_tracker(c: Components, dets: FrameDetections | None) -> ExitStatus | None:
-    """RGB 노드의 차량 존재·출구 양방향 누적기 갱신. 설정되지 않았으면 None."""
+def step_exit_tracker(c: Components, dets: FrameDetections | None,
+                      pkt: FramePacket | None = None) -> ExitStatus | None:
+    """RGB 노드의 차량 존재·출구 양방향 누적기 갱신. 설정되지 않았으면 None.
+    pkt: 그 프레임. exit_tracker.presence: change(화면 변화로 존재 판단)일 때 이미지를 쓴다."""
     if c.exit_tracker is None:
         return None
-    return c.exit_tracker.step(dets)
+    return c.exit_tracker.step(dets, pkt.image if pkt is not None else None)
 
 
 def send_report(
