@@ -3,6 +3,7 @@
     rx         Report 수신 -> decode -> PeerTracker            (tracker는 락으로 보호)
     heartbeat  heartbeat_ms마다: Aggregator.step -> Verdict -> 모든 VerdictOutput.show
                + 각 노드에 Control 송신 (판정에 쓴 confirm_id)
+               위저드가 켜져 있으면: 쌓인 버튼 입력 처리 -> WizardFSM.step -> 위저드의 confirm_id 송신
     main       감독: 스레드 생존, Ctrl+C, 출력의 poll(), 지표 로그
 
 종료할 때는 출력에 UNKNOWN(shutdown)을, 노드에는 confirm_id 없는 Control을 보낸다.
@@ -10,6 +11,7 @@
 """
 
 import logging
+import queue
 import secrets
 import threading
 from collections import OrderedDict
@@ -26,12 +28,26 @@ from psafe.common.transport import Address, Transport, UdpTransport
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
+from psafe.hub.wizard import WizardFSM
 
 log = logging.getLogger("psafe.hub")
 
 # 기억할 Control 송신 시각 수. 200 ms마다 1개 -> 64개 = 12.8초. 이보다 오래된 Control을 echo하면
 # 왕복 시간을 모르는 것으로 본다 (= 근거 나이를 모름 -> EMPTY 불가).
 SENT_HISTORY = 64
+
+
+# 처리를 기다리는 버튼 입력 수. 넘치면 새 입력을 받지 않는다 (HTTP 503 -> D가 다시 누르라고 안내)
+MAX_PENDING_ACTIONS = 16
+
+
+@dataclass
+class ActionTicket:
+    """버튼 입력 1개. HTTP 스레드가 넣고, heartbeat 스레드가 처리한 뒤 done을 켠다."""
+    action: str
+    token: int | None
+    done: threading.Event = field(default_factory=threading.Event)
+    accepted: bool = False
 
 
 @dataclass
@@ -57,12 +73,21 @@ class Hub:
                 require_ip(addr, f"hub.nodes[{name}].address")
         self.transport = transport or UdpTransport(require_ip(parse_address(h.bind), "hub.bind"))
         self.tracker: PeerTracker[Report] = PeerTracker(h.node_timeout_ms / 1000.0, expected=set(self.peers))
+        self.wizard = None
+        if h.wizard is not None and h.wizard.enabled:
+            self.wizard = WizardFSM(list(self.peers), h.wizard, h.confirm_timeout_s,
+                                    h.max_evidence_age_ms, first_confirm_id=first_confirm_id)
+        # 위저드가 켜져 있으면 확인 요청은 위저드만 보낸다. Aggregator는 노드별 실시간 상태만 만든다
         self.aggregator = Aggregator(
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,
             confirm_timeout_s=h.confirm_timeout_s, first_confirm_id=first_confirm_id,
+            auto_confirm=self.wizard is None,
         )
         self.cycle = CycleFSM(list(self.peers), h.cycle) if (h.cycle is not None and h.cycle.enabled) else None
-        inject = {"clock": clock}
+        self._actions: queue.Queue[ActionTicket] = queue.Queue(maxsize=MAX_PENDING_ACTIONS)
+        # submit_action: 버튼 입력을 받는 출력(state_server)에 주입한다. hub가 ui를 import하지 않게 함수로 넘긴다.
+        # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard)·501(sos)로 답하게 한다
+        inject = {"clock": clock, "submit_action": self.submit_action if self.wizard is not None else None}
         self.outputs = outputs if outputs is not None else [
             VERDICT_OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs
         ]
@@ -93,6 +118,42 @@ class Hub:
                 self._count(r)
         return True
 
+    # ---- 버튼 입력 (위저드) -------------------------------------------------
+
+    def queue_action(self, action: str, token: int | None) -> ActionTicket | None:
+        """버튼 입력을 쌓는다 (아무 스레드). 다음 tick()에서 처리된다. 위저드가 꺼져 있거나 큐가 차면 None."""
+        if self.wizard is None:
+            return None
+        ticket = ActionTicket(action, token)
+        try:
+            self._actions.put_nowait(ticket)
+        except queue.Full:
+            return None
+        return ticket
+
+    def submit_action(self, action: str, token: int | None, timeout_s: float = 1.0) -> bool | None:
+        """버튼 입력 1개를 넣고 처리될 때까지 기다린다 (HTTP 스레드용).
+        True = 받아들임, False = 무시함(위저드 꺼짐·단계나 token이 안 맞음), None = 처리되지 않음(큐가 참·C가 멈춤)."""
+        if self.wizard is None:
+            return False
+        ticket = self.queue_action(action, token)
+        if ticket is None or not ticket.done.wait(timeout_s):
+            return None
+        return ticket.accepted
+
+    def _apply_actions(self, now: float) -> None:
+        assert self.wizard is not None
+        while True:
+            try:
+                t = self._actions.get_nowait()
+            except queue.Empty:
+                return
+            before = self.wizard.current
+            t.accepted = self.wizard.handle(t.action, t.token, now)
+            log.info("wizard action %s token=%s at %s -> %s",
+                     t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
+            t.done.set()
+
     # ---- 판정 + 송신 --------------------------------------------------------
 
     def tick(self) -> Verdict:
@@ -101,12 +162,18 @@ class Hub:
         with self._lock:
             latest = {n: self.tracker.latest(n, now) for n in self.peers}
         verdict = self.aggregator.step(latest, now)
-        if self.cycle is not None:
-            verdict = self.cycle.step(verdict, latest, now)
-            if self.cycle.take_confirm_reset():
-                self.aggregator.invalidate_confirm()
+        if self.wizard is not None:
+            self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
+            verdict = self.wizard.step(verdict, latest, now)
+            confirm_id = self.wizard.confirm_id
+        else:
+            if self.cycle is not None:
+                verdict = self.cycle.step(verdict, latest, now)
+                if self.cycle.take_confirm_reset():
+                    self.aggregator.invalidate_confirm()
+            confirm_id = self.aggregator.confirm_id
         self.show_all(verdict)
-        self.send_control(self.aggregator.confirm_id)
+        self.send_control(confirm_id)
         return verdict
 
     def show_all(self, verdict: Verdict) -> None:

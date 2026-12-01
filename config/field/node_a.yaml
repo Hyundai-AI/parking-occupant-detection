@@ -47,5 +47,5 @@ link:
   node: A
   hub: C_IP:5005
   bind: 0.0.0.0:5006
-  node_timeout_ms: 500
+  node_timeout_ms: 2500            # 잠정 (기존 500). C가 이 시간 조용하면 확인 요청을 버린다. RTT 약 800 ms 흡수 (SCENARIOS §5)
   confirm_frames: 10

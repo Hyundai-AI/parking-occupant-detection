@@ -18,7 +18,8 @@
  │                   GET  /            → web/screen/ 파일 │
  │                   GET  /api/state   → 현재 상태 JSON    │
  │                   GET  /api/events  → 상태 스트림 (SSE) │
- │                   POST /api/sos     → 관리자 호출 (예정) │
+ │                   POST /api/wizard/* → 위저드 버튼      │
+ │                   POST /api/sos     → 관리자 호출       │
  └───────────────────────────┬──────────────────────────┘
                              │ HTTP (내부 네트워크)
  [Pi D] 출력 Pi               ▼
@@ -68,7 +69,8 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 처음 켤 때, 재연결 직후 현재 상태 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. JS는 `EventSource`로 연결 |
-| `POST /api/sos` | JSON | 관리자 호출 (예정, §5) |
+| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `cancel` `sos` `admin_reset`. 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
+| `POST /api/sos` | JSON | 관리자 호출 (§5). 위저드가 켜져 있으면 `wizard/sos`와 같음, 아니면 501 |
 
 ### SSE를 쓰는 이유
 - 서버 → 화면 **한 방향**만 필요합니다. 브라우저의 `EventSource`는 **끊기면 자동으로 다시 연결**합니다.

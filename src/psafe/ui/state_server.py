@@ -3,7 +3,11 @@
     GET  /             web/screen/ 파일 (화면 HTML·JS·CSS. 화면 담당이 작성)
     GET  /api/state    현재 상태 JSON 한 번
     GET  /api/events   상태 스트림 (SSE, event: state). 하트비트마다(200 ms) 보낸다. 바뀌지 않아도 보낸다
-    POST /api/sos      관리자 호출 (예정, DEC-008). 지금은 501
+    POST /api/wizard/<action>   터치 위저드 버튼 (docs/SCENARIOS.md). 본문 {"token": <화면에 있던 wizard.token>}
+                       -> 200 {"accepted": true|false}. false = 단계나 token이 안 맞아 무시함 (연타·늦은 입력)
+                       -> 404 위저드 꺼짐, 400 본문 오류·token 없음, 503 C가 처리하지 못함 (다시 누르게 안내)
+                       token은 sos·admin_reset 말고는 반드시 있어야 한다 (없으면 연타 방어 I9가 꺼지므로 400)
+    POST /api/sos      관리자 호출 (DEC-008). 위저드가 켜져 있으면 wizard/sos와 같다 (token 확인 없음). 아니면 501
 
 D의 화면(Chromium)과 D의 출력 프로그램(psafe.ui.client)이 같은 /api/events를 받는다.
 Python 표준 라이브러리만 쓴다 (Pi C에 추가 설치 없음).
@@ -21,6 +25,7 @@ import logging
 import mimetypes
 import queue
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +40,12 @@ from psafe.ui.contract import Estimate, NodeInfo, Signal, StateMessage, Voice, t
 from psafe.ui.output_fsm import Frame, OutputFsm, OutputFsmConfig
 
 log = logging.getLogger("psafe.ui.state_server")
+
+MAX_BODY_BYTES = 4096
+# token 없이 받는 동작: 어느 화면에서 눌러도 결과가 같고 허가를 내지 않는다 (I8)
+TOKEN_OPTIONAL = frozenset({"sos", "admin_reset"})
+# Hub.submit_action(action, token) -> True(받음) / False(무시) / None(처리 못함). hub를 import하지 않게 함수로 받는다
+SubmitAction = Callable[[str, int | None], bool | None]
 
 # 근거가 있는 상태. 이 상태의 노드만 인원 추정에 쓴다 (FAULT·INIT의 count는 의미 없음)
 _COUNTED = (State.OCCUPIED, State.VERIFYING, State.CLEAR)
@@ -83,8 +94,9 @@ class StateServer(VerdictOutput):
                  exterior: list[str] | None = None, occupied_block_s: float | None = None,
                  voice_repeat_s: dict[str, float] | None = None, voice_gap_s: float = 3.0,
                  confirmed_hold_s: float | None = None,
-                 max_clients: int = 8):
+                 max_clients: int = 8, submit_action: SubmitAction | None = None):
         self.clock = clock
+        self.submit_action = submit_action
         self.address = parse_address(bind)
         self.static_dir = Path(static_dir).resolve()
         self.exterior = frozenset(["RGB"] if exterior is None else exterior)
@@ -196,12 +208,54 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 self.rfile.read(min(n, 4096))
 
         def do_POST(self):
+            path = self.path.split("?", 1)[0]
+            if path.startswith("/api/wizard/"):
+                self._wizard(path[len("/api/wizard/"):])
+                return
             self._drain_body()
-            if self.path.split("?", 1)[0] == "/api/sos":
-                body = json.dumps({"accepted": False, "reason": "not_implemented"}).encode()
-                self._send(HTTPStatus.NOT_IMPLEMENTED, body, "application/json; charset=utf-8")
+            if path == "/api/sos" and server.submit_action is not None:
+                self._submit("sos", None)
+            elif path == "/api/sos":
+                self._json(HTTPStatus.NOT_IMPLEMENTED, {"accepted": False, "reason": "not_implemented"})
             else:
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+
+        def _wizard(self, action: str):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0 or n > MAX_BODY_BYTES:
+                self.close_connection = True          # 본문을 읽지 않으므로 연결을 재사용하지 않는다
+                self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "bad_length"})
+                return
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                body = None
+            if not isinstance(body, dict):
+                self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "bad_json"})
+                return
+            if server.submit_action is None:
+                self._json(HTTPStatus.NOT_FOUND, {"accepted": False, "reason": "wizard_disabled"})
+                return
+            token = body.get("token")
+            if token is None and action not in TOKEN_OPTIONAL:
+                # WizardFSM은 token=None을 '확인 생략'(관리 도구용)으로 받는다. 화면 버튼 경로로는 들어가지 않게 막는다
+                self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "missing_token"})
+                return
+            self._submit(action, token)
+
+        def _submit(self, action: str, token):
+            # 정수가 아닌 token은 그대로 넘긴다: WizardFSM이 무시한다 (JSON false == 0 방지)
+            result = server.submit_action(action, token)
+            if result is None:
+                self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"accepted": False, "reason": "busy"})
+            else:
+                self._json(HTTPStatus.OK, {"accepted": bool(result)})
+
+        def _json(self, status: HTTPStatus, obj: dict):
+            self._send(status, json.dumps(obj).encode(), "application/json; charset=utf-8")
 
         def _events(self):
             q = server.subscribe()
