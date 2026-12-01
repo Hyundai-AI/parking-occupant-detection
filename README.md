@@ -11,11 +11,21 @@
 
 기계식 주차장에 차량을 입고하기 전, 차량 외부에 설치된 카메라를 통해 차량 내부에 남아 있는 사람을 감지하는 온디바이스 AI 안전 시스템을 개발합니다.
 
-운전자가 차량에서 하차하더라도 뒷좌석에 동승자나 수면 상태의 탑승자가 남아 있을 수 있습니다. 기존의 차량 외부 인원 및 퇴장 여부 확인 방식에서 발생할 수 있는 사각지대를 보완하기 위해 근적외선 기반 차량 내부 감지와 외부 인원 감지를 결합합니다.
+운전자가 하차한 뒤에도 뒷좌석에 동승자나 잠든 탑승자가 남아 있을 수 있습니다. 차량 측면의 NoIR 카메라 A·B로 차량 내부의 잔류 인원을 확인합니다.
+
+### 검사 회차 (DEC-013)
+
+| 상태 | 기능 | 코드·동작 |
+| --- | --- | --- |
+| 구현됨(PR #33) | Q1에서 1회 검사·재검사 | `hub/wizard.py`의 `WizardFSM._start_inspection()`과 `Inspection.step()`이 Q1 ‘예’ 또는 재검사부터 A·B·RGB의 새 `confirm_id` 응답을 검사합니다. |
+| 구현됨(PR #33) | Q2 응답과 모의 허가 | `WizardFSM.handle()`·`step()`이 검사 통과 결과를 유지하고 Q2 ‘예’에서만 허가 단계에 들어갑니다. ‘아니오’ 또는 입력 시간 초과 시 Q1으로 돌아갑니다. |
+| 구현 전 | 가시성·Q2 이후 재검증 | 선팅·가림으로 내부가 실제로 보이는지 판별하는 기준, Q2 수락 시 근거 재검증과 Q2·허가 중 재탑승 대응은 남아 있습니다. |
+
+단계와 현장 시험 기준은 [SCENARIOS.md](./docs/SCENARIOS.md), 모드별 판정은 [FSM_FLOW.md](./docs/FSM_FLOW.md)에 있습니다.
 
 ### 개발 목표
 
-- 차량 내부 잔류 인원 감지 및 인원 수 추정
+- 차량 내부 잔류 인원 감지와 회차별 미탐·오탐 감소
 - 다중 카메라를 활용한 사각지대 및 미검출 감소
 - Raspberry Pi 4 기반 실시간 영상 처리 및 로컬 AI 추론
 - 위험 상황에서 주차설비 운행 제한 신호 및 이용자 안내 제공
@@ -23,18 +33,17 @@
 
 ## 2. 주요 기능
 
-| 기능 | 설명 |
-| --- | --- |
-| 차량 내부 인원 감지 | 측면 NoIR 카메라와 NIR 조명을 이용한 앞좌석·뒷좌석 탑승자 감지 |
-| 차량 외부 인원 감지 | RGB 카메라를 이용한 운전자 퇴장 및 주변 인원 확인 |
-| 다중 카메라 감지 | 서로 다른 시점에서의 감지 결과를 통합하여 사각지대 보완 |
-| 유리창 개방 안내 | 짙은 선팅 등으로 내부 확인이 어려울 경우 유리창 개방 안내 및 재검사 |
-| 상태 표시 및 경보 | 터치스크린, 스피커, 3색 LED를 이용한 상태 및 조치 방법 안내 |
-| 관리자 호출 | 외부 조작부의 SOS 버튼을 통한 관리자 호출 |
+| 기능 | 상태 | 설명 |
+| --- | --- | --- |
+| 차량 내부 인원 감지 | 구현 | NoIR A·B의 사람 검출 결과를 C에서 종합합니다. 좌석별 가시성과 감지 성능은 검증 항목입니다. |
+| 상태 표시 및 경보 | 구현 | D가 C의 SSE 상태를 받아 화면·음성·신호등으로 출력합니다. |
+| 위저드 버튼·상태 표시 | 구현됨(PR #33) | `web/screen/app.js`의 `renderWizard()`·`requestWizard()`가 C의 버튼 목록을 그리고 입력을 전달합니다. |
+| 확인 불가 안내·관리자 확인 상태 | 구현됨(PR #33) | `ui/output_fsm.py`의 `DEFAULT_LOOKS`가 확인 불가 시 유리창 개방을 안내합니다. `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `CALL_ADMIN`으로 전환합니다. |
+| 감지 근거 사진·외부 관리자 알림 | 구현 전 | 화면에는 감지한 카메라 이름을 표시합니다. 실제 관리실 알림 및 사진 전송은 후속 항목입니다. |
 
 ## 3. 시스템 아키텍처
 
-아래는 현재 설계 단계의 개념도이며, 카메라 수량 및 통신 방식은 실험 결과에 따라 변경될 수 있습니다.
+Raspberry Pi 4 5대의 역할과 실기 위저드 연결입니다.
 보드별 역할, 판단 원칙, 상태 전이와 판정 규칙은 [시스템 구조 문서](./docs/ARCHITECTURE.md)에 정리되어 있습니다.
 
 ```mermaid
@@ -43,28 +52,21 @@ flowchart TD
     B[측면 NoIR 카메라 B] --> D[Raspberry Pi 4 B<br/>내부 인원 감지]
     L[NIR 조명] -. 차량 내부 조사 .-> A
     L -. 차량 내부 조사 .-> B
-    E[RGB 카메라] --> F[Raspberry Pi 4 RGB<br/>외부 인원 및 앞좌석 감지 보완]
-    C -- UDP --> N((네트워크))
-    D -- UDP --> N
-    F -- UDP --> N
-    N -- UDP --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
-    G -- HTTP --> O[Raspberry Pi 4 D<br/>출력: 판정 결과 표시만 담당]
+    E[RGB 카메라] --> F["Raspberry Pi 4 RGB<br/>외부 인원 감지"]
+    C -- UDP --> G[Raspberry Pi 4 C<br/>감지 결과 통합 및 잔류 인원 판정]
+    D -- UDP --> G
+    F -- UDP --> G
+    G -- HTTP SSE --> O["Raspberry Pi 4 D<br/>상태 출력 + 이용자 입력"]
+    O -- HTTP POST --> G
     O --> H[외부 터치스크린]
     O --> I[3색 LED 및 스피커]
-    O --> J[모의 운행 제한 신호]
-    H --> K[SOS 관리자 호출]
 ```
 
 ### 카메라 배치
 
 - NoIR 카메라: 차량 측면에 배치하며 앞좌석과 뒷좌석을 가능한 한 함께 촬영합니다.
 - NIR 조명: NoIR 카메라 하단에 배치합니다.
-- RGB 카메라: NoIR 카메라의 앞좌석 감지 성능에 따라 역할과 설치 위치를 결정합니다.
-
-| NoIR 앞좌석 감지 성능 | NoIR 역할 | RGB 역할 |
-| --- | --- | --- |
-| 충분한 경우 | 앞좌석 + 뒷좌석 감지 | 차량 외부 인원 감지 |
-| 불충분한 경우 | 뒷좌석 중심 감지 | 앞좌석 + 차량 외부 인원 감지 (차량 전면의 높은 위치 검토) |
+- RGB 카메라의 현재 설정은 차량 외부·출입문 쪽 사람 감지이며, A·B와 함께 1회 검사에 참여합니다. 역할 최종 확정은 팀 결정입니다. [RGB 현장 설정](./config/field/node_rgb.yaml)
 
 소형 차량과 카니발급 대형 차량의 차체 크기 및 좌석 배치가 다르므로 카메라 높이, 거리, 화각을 차량별로 검증합니다.
 
@@ -79,14 +81,14 @@ flowchart TD
 
 | 구분 | 구성 | 비고 |
 | --- | --- | --- |
-| Edge Device | Raspberry Pi 4 | 5대: 카메라 노드 3대(NoIR A·B, RGB) + 판정 1대(C) + 출력 1대(D) |
+| Edge Device | Raspberry Pi 4 | 5대: 카메라 노드 3대(NoIR A·B, RGB) + 판정 1대(C) + 출력·입력 1대(D) |
 | Interior Camera | Raspberry Pi NoIR Camera | 2대 기본안, 차량 측면 |
-| Exterior Camera | RGB Camera | 수량 및 위치 검토 중 |
+| RGB Camera | RGB Camera | 1대, 외부 인원 감지용 현장 설정 |
 | Illumination | NIR LED | 카메라 하단 배치 |
 | User Interface | 터치스크린, 스피커, 3색 LED | 외부 이용자 안내 |
 | Object Detection | YOLO 계열 | 최종 모델 및 입력 해상도 선정 예정 |
 | Synthetic Dataset | Blender | 합성 영상 및 학습 라벨 생성 |
-| Communication | 보드 간 결과 전송 및 통합 | 통신 방식 선정 예정 |
+| Communication | 보드 간 결과 전송 및 통합 | 카메라 ↔ C UDP, C → D HTTP SSE, D → C 위저드 버튼 HTTP POST |
 
 ## 5. Dataset & Model Training
 
@@ -124,26 +126,20 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | 병목 분석 | 전처리·추론·후처리 시간 (ms) |
 | 자원 사용량 | CPU/GPU 사용률, 메모리 사용량 |
 | 객체 검출 성능 | Precision, Recall, F1-score |
-| 잔류 인원 감지 성능 | 잔류 여부 정확도, 미검출률 |
-| 인원 수 추정 성능 | MAE |
+| 잔류 인원 감지 성능 | 검사 회차별 미탐률·오탐률 (핵심) |
+| 인원 수 추정 성능 | MAE (보조 지표) |
 
 추가적으로 단일/다중 카메라, 차량 크기, 선팅, 유리창 개방 여부, NIR 조명, 탑승 자세 및 가림 조건에 따른 감지 성능을 비교합니다.
 
-> 정량적 실험 결과는 측정 완료 후 추가합니다. 사전 MVP 단계의 Pi 4 추론 성능과 통신 실험 결과는 [실험 기록](./docs/EXPERIMENTS.md)에 있습니다. 모델의 미검출만으로 안전을 보장할 수 없으므로 미검출률 및 판단 불가 상황을 중점적으로 검증합니다.
+> Pi 4 추론 성능, Wi-Fi 통신 및 12-01 실기 연동 결과는 [실험 기록](./docs/EXPERIMENTS.md)에 있습니다. 가림·선팅·누운 자세의 미탐과 판단 불가 처리를 우선 검증합니다.
 
 ## 7. User Interface & Safety
 
 차량 내부에 남은 인원의 자발적인 대응에 의존하지 않도록 이용자용 디스플레이는 차량 외부에 설치합니다. 고령자도 쉽게 사용할 수 있도록 큰 글씨, 높은 명암 대비, 상태 문구 및 도움말을 제공합니다.
 
-| 상태 | LED | 의미 |
-| --- | --- | --- |
-| IDLE | 🟢 Green | 감시 구역에 사람이 없음을 확인한 상태. 차 진입 전 "대기 중입니다" / 사람이 모두 내리고 나간 뒤 "확인이 끝났습니다" |
-| WARNING | 🟡 Yellow | 차량 내부 인원 감지, 확인 필요 |
-| BLOCKED | 🔴 Red | 운행 불가 및 조치 필요 |
+위저드에서 대기와 탐지 중에는 허가를 내지 않습니다. 초록인 `PASS_Q2`에서는 주차 여부를 묻고, Q2 ‘예’로 `PERMIT`에 들어갈 때만 모의 운행 허가를 냅니다. [화면과 버튼](./docs/UI_SCREEN.md#5-검사-회차-화면과-버튼)
 
-사람이 감지되거나 내부 확인이 불가능한 경우 운행 허가를 제한하는 방향으로 설계합니다. 짙은 선팅으로 내부 확인이 어려우면 유리창 개방을 안내하고 재검사를 진행하며, 계속 확인이 어려우면 관리자 확인을 요청합니다.
-
-> 본 프로젝트는 안전 시스템의 프로토타입입니다. 운행 제한은 모의 인터록을 기준으로 개발하며, 실제 설비 연동에는 제조사 협의 및 별도 안전성 검증이 필요합니다. IDLE 표시 자체는 운행 허가를 의미하지 않습니다.
+> 운행 제한은 모의 인터록을 기준으로 개발합니다. 실제 설비 연동에는 제조사 협의 및 별도 안전성 검증이 필요합니다.
 
 ## 8. Project Schedule
 
@@ -171,9 +167,10 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
-| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계(FSM) 한눈에 보기: 코드에 있는 상태 기계 목록, 카메라 Pi → 판정 Pi(C) → 출력 Pi(D)로 이어지는 연결, 차 한 대의 사이클(진입 → 하차 → 퇴장), 점검에서 찾은 빈틈 |
-| [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | 화면·출력 연결 규격: 판정 Pi(C) → 출력 Pi(D) 통신(SSE), 상태 JSON v1, 화면·음성·신호등이 지켜야 할 안전 규칙 |
-| [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 보드 간 통신 보완안 (프로토콜 v2 기준 초안): v2에 아직 없는 항목 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 사용자 확인 기반 위저드와 기존 DEC-012 사이클의 상태 전이 |
+| [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 위저드 흐름, 안전 불변식, 엣지 케이스 및 현장 시험 기준 |
+| [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
+| [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |
 | [docs/EXPERIMENTS.md](./docs/EXPERIMENTS.md) | 엣지 케이스와 실험 기록: Pi 4 추론 성능, ESP32 워치독, 보드 간 통신(UDP 채택, Wi-Fi 지연) |
 | [docs/HW_BRINGUP.md](./docs/HW_BRINGUP.md) | 실기 연결 체크리스트: Pi 5대를 한 구간씩 붙여 가며 확인하는 순서, 측정 항목, 문제 해결 |
 | [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
@@ -181,6 +178,7 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |
 | [docs/coral/edge_tpu_research.md](./docs/coral/edge_tpu_research.md) | 비교군 모델과 Edge TPU INT8 변환 조사, Pi 4 + Coral 실행 제약 |
 | [docs/coral/coral_sw_design.md](./docs/coral/coral_sw_design.md) | Coral 소프트웨어 설계: 변환·배포 파이프라인, 검출기 구조, 시험 계획과 현재 상태 |
+| [comm_data/README.md](./comm_data/README.md) | 보드 연결, 통신 비교 및 진단용 카메라 전송 자료 |
 
 ---
 
