@@ -281,6 +281,7 @@ data: {"v":1,"seq":1234,...}
 | 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 탐지 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
 | 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
 | 구현 전 | 감지 근거 이미지 표시, 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12~E14 |
+| 범위 밖(팀 결정) | Q2 수락 시 근거를 다시 확인하지 않습니다. Q2 대기·허가 중 재진입은 판정에 반영하지 않습니다. | DEC-013 |
 
 현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다.
 
@@ -376,7 +377,7 @@ PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python 
 |---|---|
 | 화면 문구 확정 (제목, 안내 문구) | DEC-006 |
 | 판단 불가 사유별 안내 문구·시야 확보 기준 | DEC-004·013, SCENARIOS E10 |
-| Q2 수락 시 근거 재검증과 Q2·허가 중 재탑승·이탈 처리 | 구현 전. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E1 |
+| 이용자 이탈 처리 | 구현 전. DEC-013 |
 | 관리자 알림·수신 확인·인증된 복구 | DEC-008·013, §5 |
 | 근거 이미지 표시 | [COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-제안-항목과-구현-상태) |
 | RGB 외부 ROI와 최종 역할 | 현장 설정에서 외부 사람 감지 및 필수 검사 참여. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E15 |

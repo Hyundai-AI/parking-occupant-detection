@@ -13,7 +13,8 @@
 | 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm`만 본다. 하나라도 `occupied`면 먼저 감지로 확정한다. 모든 노드가 답했는데 `fault`가 있거나 제한 내 응답이 부족하면 확인 불가다. 세 노드가 모두 유효한 `empty`면 통과한다 |
 | 구현됨(PR #33) | 실패·취소·SOS | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 세고, 최초 검사를 포함한 연속 실패가 한도에 닿으면 `CALL_ADMIN`으로 간다. `handle()`은 경고의 취소나 관리자 초기화에서 Q1으로 복귀시키고, SOS에서 관리자 확인 상태로 전환한다 |
 | 구현됨(PR #33) | 결과 고정·허가 | `WizardFSM.step()`·`handle()`은 검사 완료 때 `confirm_id`를 해제한 뒤 결과를 유지한다. `PASS_Q2`의 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’·입력 시간 초과·허가 유지 시간 종료는 Q1으로 복귀한다. `common/verdict.py`의 `Verdict.safe`와 `ui/output_fsm.py`의 `OutputFsm.step()`이 모의 허가를 제한한다 |
-| 구현 전 | Q2 근거 재검증·재탑승 대응 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 재검증과 이용자 이탈 감지는 후속 항목이다(SCENARIOS E1) |
+| 범위 밖(팀 결정) | Q2 근거 재검증·재진입 감지 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 근거를 다시 확인하지 않는다(DEC-013) |
+| 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
 | 구현 전 | 차량 내부 가시성·근거 이미지 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별과 감지 이미지 경로는 남아 있다(SCENARIOS E10·E12·E14) |
 
 `node/confirm.py`의 `ConfirmTracker.step()`은 요청을 받은 뒤 촬영한 프레임으로 검사한다. `Inspection.step()`은 `empty`를 받을 때만 근거 나이 상한을 적용하고, 받은 답을 노드별로 기억한다. 현장 C 설정의 잠정값은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(`PASS_Q2` 진입부터), `permit_hold_s: 10.0`(`PERMIT` 진입부터)이다. 검사 프레임과 통신 시간값은 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
@@ -240,4 +241,4 @@ EXP-016에서 `INSPECTING` 진입을 관찰했다. 오전 6회와 오후 시연�
 ### 6. 후속 검증
 
 - 위저드 성공률·소요 시간·오탐·미탐·확인 불가·화면 전환은 [SCENARIOS.md §6](SCENARIOS.md#6-현장-시험-지표)을 따른다. 잔류 인원 미탐과 선팅·가림·숙인·누운 자세를 우선 확인한다.
-- Q2 대기·허가 유지 중 재탑승은 대응 보류 사례로 남긴다. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E1
+- Q2 대기·허가 유지 중 재진입 감지는 범위 밖이다(DEC-013).
