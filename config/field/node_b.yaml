@@ -1,0 +1,51 @@
+# 실기: 카메라 노드 B (NoIR CSI 카메라 + 팀 모델, 차량 내부). PC 시험용은 config/node_b.yaml.
+#   ExitGuard 폴더에서 실행 (모델 경로가 상대 경로):  python -m psafe --config config/field/node_b.yaml
+#
+# 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
+#   link.hub   C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5).  안 채우면 시작할 때 "must be an IP address"로 멈춘다
+#   crop, roi  카메라를 설치한 뒤 화면을 보고 맞춘다
+#
+# 모델 yolo26n 256x640은 1280x528 흑백 창문 크롭으로 학습했다 (docs/dataset_v2_2026-11-30/README.md).
+# 카메라 프레임이 그와 비슷해야 한다 -> crop으로 창문 띠를 잘라 준다 (아래 예시는 1280x960의 가운데 띠).
+
+source:
+  name: picamera2
+  options:
+    width: 1280
+    height: 960
+    fps: 30
+    # crop: [0, 216, 1280, 528]      # [x, y, 너비, 높이] 창문 띠. 설치 후 조정
+    settle_s: 2.0
+
+model:
+  name: yolo_onnx
+  options:
+    weights: yoloModels/yolo26n_640_v1_person_256x640.onnx   # 입력 크기는 모델에서 읽음 ([256, 640])
+    conf_threshold: 0.20
+    threads: 3                       # Pi 4 기준 (EXP-005)
+
+outputs:
+  - name: console
+    options: {}
+
+fsm:
+  person_conf_low: 0.30
+  clear_time_s: 3.0
+  clear_min_frames: 10
+  max_frame_age_ms: 500
+  fault_recover_frames: 5
+  roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]   # 크롭한 화면 전체. 설치 후 좁힌다
+
+runner:
+  mode: threaded
+  heartbeat_ms: 200
+  max_decision_age_ms: 600
+  metrics_interval_s: 10
+  fatal_stale_s: 5.0               # 검출기가 멈추면 exit 1 -> systemd 재시작
+
+link:
+  node: B
+  hub: C_IP:5005
+  bind: 0.0.0.0:5007
+  node_timeout_ms: 500
+  confirm_frames: 10

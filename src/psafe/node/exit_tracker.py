@@ -20,7 +20,7 @@
 import math
 from dataclasses import dataclass
 
-from psafe.common.config import ExitTrackerConfig
+from psafe.node.config import ExitTrackerConfig
 from psafe.common.packets import FrameDetections
 from psafe.node.roi import Roi
 

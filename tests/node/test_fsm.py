@@ -1,6 +1,6 @@
 import pytest
 
-from psafe.common.config import FsmConfig
+from psafe.node.config import FsmConfig
 from psafe.common.packets import Detection, FrameDetections, State
 from psafe.node.fsm import SafetyFSM
 

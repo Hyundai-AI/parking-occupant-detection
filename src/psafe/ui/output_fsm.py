@@ -197,8 +197,9 @@ class OutputFsm:
             return Look(base.level, "하차 인원이 맞지 않습니다",
                         "차량 내부를 확인하고 관리자를 호출해 주세요.", action="call_admin", voice=base.voice)
         if self.state == OutState.OCCUPIED and v.reason.startswith("person_") and v.reason[7:] in self.exterior:
+            # 외부(RGB) 감지는 차량 주변 안내이므로 "차량 내부 확인(check_inside)" 액션을 붙이지 않는다.
             return Look(base.level, "차량 주변에 사람이 있습니다", "차량 주변을 확인해 주세요.",
-                        base.action, base.voice)
+                        None, base.voice)
         return base
 
     # ---- 음성 ---------------------------------------------------------------

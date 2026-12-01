@@ -18,6 +18,7 @@ from psafe.common.messages import Control, Report, decode, encode, new_boot_id
 from psafe.common.peer import NODE_TIMEOUT_MS, PeerTracker
 from psafe.common.transport import Address, Transport
 from psafe.node.confirm import NO_CONFIRM, ConfirmRequest, ConfirmStatus
+from psafe.node.exit_tracker import ExitStatus
 
 log = logging.getLogger("psafe.link")
 
@@ -100,7 +101,13 @@ class NodeLink:
         car_present: bool | None = None,
         exit_total: int | None = None,
         enter_total: int | None = None,
+        *,
+        exit_status: ExitStatus | None = None,
     ) -> None:
+        if exit_status is not None:
+            car_present = exit_status.car_present
+            exit_total = exit_status.exit_total
+            enter_total = exit_status.enter_total
         self._seq += 1
         evidence_age_ms = None if d.seq < 0 else max(0, round((now - d.timestamp) * 1000))
         if confirm.confirm_id is None:
@@ -120,7 +127,8 @@ class NodeLink:
             car_present=car_present, exit_total=exit_total, enter_total=enter_total,
         )
         self.transport.send(encode(rep), self.hub)
-        self.counts["sent"] += 1
+        self._count("sent")
 
     def _count(self, key: str) -> None:
-        self.counts[key] = self.counts.get(key, 0) + 1
+        with self._lock:
+            self.counts[key] = self.counts.get(key, 0) + 1

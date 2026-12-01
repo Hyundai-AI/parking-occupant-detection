@@ -62,18 +62,3 @@ class Verdict:
     def safe(self) -> bool:
         return self.kind == VerdictKind.EMPTY and (self.cycle is None or self.cycle.permit_allowed)
 
-
-# ---- ESP32 연결 (DESIGN.md §7.4.6 매핑) -------------------------------------
-# 순수한 데이터 변환이라 여기에 둔다. outputs(브리지)와 safety가 서로 import하지 않게 하기 위해서다.
-
-VERDICT_STATES: dict[VerdictKind, State] = {
-    VerdictKind.EMPTY: State.CLEAR,
-    VerdictKind.OCCUPIED: State.OCCUPIED,
-    VerdictKind.CHECKING: State.VERIFYING,
-    VerdictKind.UNKNOWN: State.FAULT,
-}
-
-
-def to_protocol(v: Verdict) -> tuple[State, bool]:
-    """Verdict -> ESP32 프로토콜 v1의 (STATE, SAFE). Y는 EMPTY + 사이클 허가일 때만."""
-    return VERDICT_STATES[v.kind], v.safe

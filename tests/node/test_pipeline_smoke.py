@@ -4,7 +4,7 @@ import pytest
 
 from psafe.node.app import build
 from psafe.common.clock import FakeClock
-from psafe.common.config import load_config
+from psafe.node.config import load_config
 from psafe.common.packets import Decision
 from psafe.node.detectors import DETECTORS
 from psafe.common.output_api import Output

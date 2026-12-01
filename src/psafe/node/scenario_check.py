@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 from psafe.node.app import build
-from psafe.common.config import AppConfig, parse_config
+from psafe.node.config import AppConfig, parse_config
 from psafe.common.packets import Decision
 from psafe.node.roi import Roi
 from psafe.node.runners import RunResult, SyncRunner, ThreadedRunner

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from psafe.node.app import build
-from psafe.common.config import parse_config
+from psafe.node.config import parse_config
 from psafe.common.packets import Decision
 from psafe.node.detectors.detector_api import Detector
 from psafe.node.detectors.dummy import DummyDetector
@@ -115,6 +115,25 @@ def test_worker_crash_stops_run_with_error():
     r = ThreadedRunner(c).run()
     assert "worker" in (r.error or "")
     assert time.monotonic() - t0 < 2.0                  # 일찍 멈춤, 5초를 다 돌지 않음
+    assert rec.sent[-1][1].reason == "shutdown"
+
+
+def test_live_source_failure_stops_run_with_error():
+    # 카메라 고장(SourceError)은 "영상 끝"(None, exit 0)과 달리 오류(exit 1)로 끝나야 systemd가 재시작한다
+    from psafe.node.sources import SourceError
+    c, rec = make(seconds=5.0)
+    real_read, n = c.source.read, {"frames": 0}
+
+    def failing_read():
+        n["frames"] += 1
+        if n["frames"] > 5:
+            raise SourceError("camera unplugged")
+        return real_read()
+    c.source.read = failing_read
+    t0 = time.monotonic()
+    r = ThreadedRunner(c).run()
+    assert "capture" in (r.error or "") and "camera unplugged" in r.error
+    assert time.monotonic() - t0 < 2.0
     assert rec.sent[-1][1].reason == "shutdown"
 
 

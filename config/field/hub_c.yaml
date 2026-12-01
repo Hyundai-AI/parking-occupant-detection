@@ -1,0 +1,42 @@
+# 실기: 판정 Pi C (A·B + RGB, 차량 검사 사이클 DEC-012). PC 시험용은 config/hub_c_cycle.yaml.
+#   python -m psafe --config config/field/hub_c.yaml
+#
+# 채울 것 (docs/HW_BRINGUP.md §1-5): A_IP, B_IP, RGB_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
+# 안 채우면 시작할 때 "must be an IP address"로 멈춘다. 판정 값은 hub_c_cycle.yaml과 같다.
+
+hub:
+  node: C
+  bind: 0.0.0.0:5005
+  nodes:
+    - { name: A, address: A_IP:5006 }
+    - { name: B, address: B_IP:5007 }
+    - { name: RGB, address: RGB_IP:5008 }
+  heartbeat_ms: 200
+  node_timeout_ms: 500
+  max_evidence_age_ms: 1000
+  confirm_timeout_s: 3.0
+  metrics_interval_s: 5
+  cycle:
+    enabled: true
+    car_nodes: [RGB]
+    exit_nodes: [RGB]
+    interior_nodes: [A, B]
+    car_enter_ticks: 2
+    car_leave_s: 3.0
+    require_exit_match: true
+    min_exits: 1
+    stuck_timeout_s: 15.0
+    standby_permit: false
+
+outputs:
+  - name: console
+    options: {}
+  - name: state_server
+    options:
+      bind: 0.0.0.0:8080           # D와 화면(Chromium)이 http://<C IP>:8080 으로 접속
+      static_dir: web/screen
+      exterior: [RGB]
+      occupied_block_s: null
+      voice_repeat_s: {}
+      voice_gap_s: 3.0
+      confirmed_hold_s: null

@@ -32,13 +32,13 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 - [ ] CSI라면 **picamera2 Source 구현** (ARCHITECTURE §300 "실기 전에 필요"). 현재 코드의 `webcam`은 cv2라 CSI 카메라를 못 연다 (`webcam.py` 주석)
   - picamera2는 pip가 아니라 apt(`python3-picamera2`)로만 설치된다 → 카메라 Pi의 venv는 `--system-site-packages`로 만들어야 한다
   - 구현이 늦어지면 대안: `rpicam-vid`로 녹화 → `video` Source로 재생 (모델·통신 확인만 가능, 실시간 아님)
-- [ ] **실기용 설정 파일 묶음** 만들기 (`127.0.0.1` → 실제 IP, `bind` → `0.0.0.0`)
-  - [ ] `node_a`, `node_b`, **`node_rgb`(현재 없음)**: `source`를 실제 카메라로, `model`을 `yolo_onnx`로, `link.hub` = C IP, `link.bind` = `0.0.0.0:<포트>`
-  - [ ] `hub_c`: `bind: 0.0.0.0:5005`, `nodes`에 **RGB 추가**, 각 노드 주소 = 그 Pi의 IP, `state_server.bind: 0.0.0.0:8080`
+- [x] **실기용 설정 파일 묶음** `config/field/` (`node_a`, `node_b`, `node_rgb`, `hub_c`): picamera2 + `yolo_onnx`, `bind: 0.0.0.0`
+  - [ ] IP 자리표시자(`C_IP`, `A_IP`, `B_IP`, `RGB_IP`)를 §1-5 IP 계획표 값으로 채워 **PC에서 커밋** → Pi는 `git pull`만. 안 채우면 시작할 때 `must be an IP address`로 멈춘다 (호스트 이름도 거부: 보낼 때마다 다시 조회됨)
+  - [ ] RGB용 COCO 모델(사람+차) 준비 — 팀 모델 yolo26n은 사람만 검출해서 RGB의 `car_present`가 항상 false가 된다 (`config/field/node_rgb.yaml` 머리말)
   - [ ] `output_d`: `server: http://<C IP>:8080`, light → `serial` + 포트, voice → `command`
   - 설정 파일을 Pi에서 직접 고치면 `git pull`할 때 충돌이 난다 → 실기용 파일을 따로 만들어 저장소에 넣고, Pi에서는 고치지 않는다
 - [ ] **RGB를 판정에 어떻게 넣을지 결정** (§6-1). 현재 Aggregator는 RGB도 A·B와 똑같이 다룬다
-- [ ] **모델 파일** `yolo11n_320.onnx`를 USB 메모리에 준비 (git에 없음, `*.onnx` 무시됨)
+- [x] **모델 파일** A·B용 팀 모델은 저장소 `yoloModels/`에 있다 (`git pull`로 받음). 실행은 ExitGuard 폴더에서 (상대 경로)
 - [ ] **측정 도구**: `bench`, `camcheck`, `mcucheck`, `commbench`는 팀 저장소에 없다 (step5 sim-tools 전). 개인 저장소 복사본으로 가져가거나 step5를 먼저 넣는다
   - `camcheck`도 cv2 기반이라 CSI 카메라에서는 `rpicam-hello` / `rpicam-vid`로 대신한다
 
@@ -132,7 +132,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 - [ ] 카메라 인식: CSI `rpicam-hello --list-cameras` / USB `v4l2-ctl --list-devices`
 - [ ] 미리보기·녹화: CSI `rpicam-vid -t 10000 -o test.h264` / USB `camcheck`
 - [ ] **녹화 파일을 모든 조건마다 남긴다** (빈 차, 앞좌석, 뒷좌석, 누운 자세, 조명 켬/끔). 실기 중에 못 끝낸 조정은 이 영상으로 노트북에서 계속한다
-- [ ] 추론 속도 `python -m psafe.tools.bench --weights models/yolo11n_320.onnx --threads 3` → M-4
+- [ ] 추론 속도 `python -m psafe.tools.bench_yolo --model-dir yoloModels --threads 3` → M-4
 - [ ] 노드 단독 실행 (hub 없이, console 출력) → 사람이 들어가면 OCCUPIED, 나가면 약 3초 뒤 CLEAR
 - [ ] 노드 → C 연결 → C 로그의 `rx`가 늘고, A의 `transit_ms`가 나온다 (`*_no_rtt`가 계속되면 §6 참고)
 
@@ -272,7 +272,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | `cannot open webcam 0` (CSI 카메라) | cv2로는 CSI를 못 연다 | — | picamera2 Source 필요 (§1-1), 임시로 녹화 + `video` |
 | `rpicam-hello`에서 카메라가 안 보임 | 리본 케이블 방향·체결, `/boot/firmware/config.txt`의 `camera_auto_detect=1` | `rpicam-hello --list-cameras`, `dmesg \| grep -i imx` | 케이블 재체결 (전원 끄고), 설정 확인 후 재부팅 |
 | `import picamera2` 실패 (venv 안) | venv가 시스템 패키지를 못 봄 | `python -c "import picamera2"` | venv를 `--system-site-packages`로 다시 만듦 |
-| `cannot open .../yolo11n_320.onnx` | 모델 파일 없음 | `ls models/` | USB에서 복사 |
+| `model weights not found: yoloModels/...` | ExitGuard 폴더 밖에서 실행했거나 `git pull` 전 | `pwd`, `ls yoloModels/` | ExitGuard 폴더에서 실행, `git pull` |
 | `stale_frame` / `decision_stale` FAULT 반복 | CPU 부족: fps 너무 높음, 스레드 4, 과열 | 노드 metrics (모델 fps), `vcgencmd measure_temp` | 카메라 15 fps, 스레드 3, 팬 (EXP-005 기본 구성) |
 | 가만히 있는 장면에서 `frozen_frame` | 임계값이 이 카메라에 안 맞음 (E-02) | 빈 장면 health 로그의 diff 값 | `freeze_diff_threshold`를 측정값 아래로, `freeze_frames: 15` |
 | `too_dark` | IR 조명 꺼짐·방향, `min_brightness` | health 로그 bright 값 | 조명 확인, 측정값으로 재설정 |

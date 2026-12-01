@@ -5,7 +5,6 @@ import pytest
 from psafe.common.clock import FakeClock
 from psafe.common.packets import State
 from psafe.common.verdict import VerdictKind as K
-from psafe.common.verdict import to_protocol
 from psafe.common.messages import Report
 from psafe.common.peer import Received
 from psafe.hub.aggregator import Aggregator
@@ -166,12 +165,12 @@ def test_bad_node_list():
             Aggregator(nodes)
 
 
-# ---- 판정 → 신호 매핑 (출력 구현체 시험은 tests/ui) --------------------------
+# ---- 허가(safe)는 EMPTY일 때만 (신호등 매핑 시험은 tests/ui) -------------------
 
-def test_protocol_mapping_y_only_when_empty():
+def test_safe_only_when_empty():
     g = agg()
     v_unknown = g.step({}, 0.0)
     g.step(both(0.0, rep("A"), rep("B")), 0.0)
     v_empty = g.step(both(0.2, rep("A", cid=FIRST, confirm="empty"), rep("B", cid=FIRST, confirm="empty")), 0.2)
-    assert to_protocol(v_unknown) == (State.FAULT, False)
-    assert to_protocol(v_empty) == (State.CLEAR, True)
+    assert (v_unknown.kind, v_unknown.safe) == (K.UNKNOWN, False)
+    assert (v_empty.kind, v_empty.safe) == (K.EMPTY, True)

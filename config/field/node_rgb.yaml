@@ -1,0 +1,65 @@
+# 실기: RGB 카메라 노드 (주차타워 출입문, 차량 존재 + 퇴장 인원, DEC-012). PC 시험용은 config/node_rgb.yaml.
+#   ExitGuard 폴더에서 실행:  python -m psafe --config config/field/node_rgb.yaml
+#
+# 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
+#   link.hub C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5),  exit_tracker 영역·출구선 (설치 후)
+#
+# ⚠️ 모델: RGB는 사람과 함께 차(car·truck·bus)도 검출해야 한다 (exit_tracker.car_classes).
+#    팀 모델 yolo26n_*_person은 사람만 검출하므로 쓰면 car_present가 항상 false -> 검사 사이클이 시작되지 않는다.
+#    COCO 모델(사람+차)을 yoloModels/에 넣어야 한다. 아래 파일은 아직 저장소에 없다.
+
+source:
+  name: picamera2
+  options:
+    width: 1280
+    height: 960
+    fps: 30
+    settle_s: 2.0
+
+model:
+  name: yolo_onnx
+  options:
+    weights: yoloModels/yolo11n_320.onnx    # COCO 80클래스 (아직 없음, 위 ⚠️ 참고)
+    conf_threshold: 0.20
+    threads: 3
+    classes: [person, car, truck, bus]      # 나머지 COCO 클래스는 버린다
+
+outputs:
+  - name: console
+    options: {}
+
+fsm:
+  person_conf_low: 0.25          # 외부/출입 감지는 미검출(FN)을 줄이도록 낮게 시작 (실기에서 조정)
+  clear_time_s: 3.0
+  clear_min_frames: 10
+  max_frame_age_ms: 500
+  fault_recover_frames: 5
+  roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+
+exit_tracker:                    # 값은 config/node_rgb.yaml과 같음. 설치 후 화면을 보고 조정
+  car_classes: [car, truck, bus]
+  car_conf_low: 0.35
+  car_roi: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+  exit_origin_roi: [[0.2, 0.3], [0.5, 0.3], [0.5, 0.7], [0.2, 0.7]]
+  person_conf_low: 0.25
+  exit_axis: x
+  exit_line: 0.5
+  exit_direction: 1
+  exit_hysteresis: 0.05
+  require_car_origin: true
+  max_match_dist: 0.25
+  track_ttl_s: 1.0
+
+runner:
+  mode: threaded
+  heartbeat_ms: 200
+  max_decision_age_ms: 600
+  metrics_interval_s: 10
+  fatal_stale_s: 5.0
+
+link:
+  node: RGB
+  hub: C_IP:5005
+  bind: 0.0.0.0:5008
+  node_timeout_ms: 500
+  confirm_frames: 10

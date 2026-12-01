@@ -39,7 +39,7 @@ CycleFSM은 그 바깥에서 **검사 전(STANDBY) / 검사 중(INSPECTING) / �
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
-from psafe.common.config import CycleConfig
+from psafe.hub.config import CycleConfig
 from psafe.common.messages import Report
 from psafe.common.packets import State
 from psafe.common.peer import Received

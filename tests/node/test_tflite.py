@@ -135,9 +135,60 @@ def test_dequantize_int_and_float():
 def test_to_chw_pixels_handles_layout_and_units():
     y = np.zeros((1, N, 6), np.float32)
     y[0, 3, :4] = [0.5, 0.25, 0.1, 0.2]
-    out = to_chw_pixels(y, "hwc", "normalized", S)
+    out = to_chw_pixels(y, "hwc", "normalized", (S, S))
     assert out.shape == (1, 6, N)
     np.testing.assert_allclose(out[0, :4, 3], [160, 80, 32, 64])
+
+
+def test_to_chw_pixels_rect_scales_each_axis():
+    # 직사각형 (높이 256, 너비 640): cx·w는 640, cy·h는 256을 곱한다
+    y = np.zeros((1, 6, 4), np.float32)
+    y[0, :4, 1] = [0.5, 0.5, 0.1, 0.2]
+    out = to_chw_pixels(y, "chw", "normalized", (256, 640))
+    np.testing.assert_allclose(out[0, :4, 1], [320, 128, 64, 51.2], rtol=1e-6)
+
+
+@pytest.mark.parametrize("v, want", [(320, 320), ([320, 320], 320), ([256, 640], (256, 640))])
+def test_manifest_imgsz_square_or_height_width(tmp_path, v, want):
+    base = {"schema": 1, "names": ["person"], "box_units": "normalized",
+            "output_layout": "chw", "files": {"m.tflite": {"sha256": "ab"}}}
+    m = ModelManifest.from_dict({**base, "imgsz": v}, tmp_path / "manifest.json")
+    assert m.imgsz == want
+    assert m.input_hw == ((want, want) if isinstance(want, int) else want)
+
+
+@pytest.mark.parametrize("bad", [[256], [256, 640, 3], [0, 640], [True, 640], "320", 0])
+def test_manifest_imgsz_rejects_bad_shapes(tmp_path, bad):
+    base = {"schema": 1, "names": ["person"], "box_units": "normalized",
+            "output_layout": "chw", "files": {"m.tflite": {"sha256": "ab"}}}
+    with pytest.raises(ManifestError, match="imgsz"):
+        ModelManifest.from_dict({**base, "imgsz": bad}, tmp_path / "manifest.json")
+
+
+def test_predict_rect_model_end_to_end(tmp_path):
+    # 팀 모델처럼 256x640(높이x너비) 입력, 카메라 1280x960. letterbox 배율 256/960, 좌우 여백 px.
+    H, W, n = 256, 640, 3360
+    s = H / 960
+    px = (W - round(1280 * s)) // 2
+    # 원본 사람 (400..800, 300..900) -> 입력 픽셀 -> normalized (축마다 W, H로 나눔)
+    x1, y1, x2, y2 = 400 * s + px, 300 * s, 800 * s + px, 900 * s
+    y = np.zeros((1, 4 + len(NAMES), n))
+    y[0, :4, 5] = [(x1 + x2) / 2 / W, (y1 + y2) / 2 / H, (x2 - x1) / W, (y2 - y1) / H]
+    y[0, 4, 5] = 0.9
+    eng = FakeTpuEngine(inp=TensorSpec((1, H, W, 3), np.dtype(np.int8), 1 / 255, -128),
+                        out=TensorSpec((1, 6, n), np.dtype(np.float32)), output=y.astype(np.float32))
+    det = make(tmp_path, imgsz=[H, W], engine=eng)
+    det.load()
+    assert det.input_size == (H, W)
+    dets = det.predict(frame(h=960, w=1280))
+    assert eng.inputs[-1].shape == (1, H, W, 3)
+    (d,) = dets.objects
+    np.testing.assert_allclose(d.bbox, (400 / 1280, 300 / 960, 800 / 1280, 900 / 960), atol=0.005)
+
+
+def test_rect_manifest_rejects_square_model(tmp_path):
+    with pytest.raises(ManifestError, match=r"expected \(1, 256, 640, 3\)"):
+        make(tmp_path, imgsz=[256, 640]).load()          # 엔진 입력은 (1, 320, 320, 3)
 
 
 # ---- 검출 결과 ----------------------------------------------------------------

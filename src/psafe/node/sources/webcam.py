@@ -11,7 +11,7 @@ import cv2
 
 from psafe.common.clock import Clock, FakeClock
 from psafe.common.packets import FramePacket
-from psafe.node.sources.source_api import SOURCES, Source
+from psafe.node.sources.source_api import SOURCES, Source, SourceError
 
 log = logging.getLogger("psafe.source.webcam")
 
@@ -62,7 +62,8 @@ class WebcamSource(Source):
             log.warning("webcam read failed (%d/%d)", attempt + 1, self.max_failures)
             self.clock.sleep(0.05)
         else:
-            return None  # 카메라 사라짐: Runner가 스트림 종료로 보고 멈춘다 (N)
+            # 카메라 사라짐: 오류로 끝내야 systemd가 재시작한다 (None은 정상 종료로 처리됨)
+            raise SourceError(f"webcam {self.index}: {self.max_failures} reads failed in a row")
         # read()는 새 프레임이 올 때까지 대기하므로 "now" ~= 촬영 시각
         # (+ USB 전송 시간). 수백 ms 단위의 오래됨 검사에는 충분하다.
         ts = self.clock.now()

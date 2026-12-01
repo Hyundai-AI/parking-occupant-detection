@@ -25,7 +25,7 @@ import glob
 import logging
 import sys
 
-from psafe.common.config import ConfigError, is_hub_config, parse_config, parse_hub_config, read_yaml
+from psafe.common.config import ConfigError, is_hub_config, is_output_config, read_yaml
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -51,9 +51,11 @@ def main(argv: list[str] | None = None) -> int:
             return _run_scenarios(args)
         data = read_yaml(args.config)
         if is_hub_config(data):
+            from psafe.hub.config import parse_hub_config
             return _run_hub(parse_hub_config(data), args)
-        if "output_client" in data:
+        if is_output_config(data):
             return _run_output(data, args)
+        from psafe.node.config import parse_config
         cfg = parse_config(data)
     except (ConfigError, FileNotFoundError, ValueError) as e:
         logging.error("config error: %s", e)
@@ -91,12 +93,13 @@ def _run_hub(cfg, args: argparse.Namespace) -> int:
     """판정 Pi (C): hub가 판정하고, 출력은 ui의 구현체를 이름으로 골라 만든다."""
     from psafe.hub import HubRunner, build_hub
     try:
-        import psafe.ui  # noqa: F401  (출력 구현체 등록용 import)
+        from psafe.ui import register_server_outputs
+        register_server_outputs()     # console, state_server (Pi D 전용 sink는 불러오지 않는다)
     except ModuleNotFoundError:
         logging.warning("ui 계층(psafe.ui)이 없어 등록된 출력이 없습니다")
     try:
         hub = build_hub(cfg)
-    except KeyError as e:         # 설정의 출력 이름이 등록되어 있지 않음
+    except (KeyError, ValueError) as e:   # 등록되지 않은 출력 이름, IP가 아닌 주소(ConfigError) 등
         logging.error("config error: %s", e)
         return 2
     try:
@@ -109,7 +112,8 @@ def _run_hub(cfg, args: argparse.Namespace) -> int:
 
 def _run_output(data, args: argparse.Namespace) -> int:
     """출력 Pi (D): C의 상태를 받아 신호등·음성으로 출력만 한다."""
-    from psafe.ui.client import OutputApp, parse_output_config
+    from psafe.ui.client import OutputApp
+    from psafe.ui.config import parse_output_config
     try:
         app = OutputApp(parse_output_config(data))
     except (KeyError, ValueError) as e:          # 등록되지 않은 sink 이름, 잘못된 설정

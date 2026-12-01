@@ -257,6 +257,25 @@ def test_voice_sink_plays_on_seq_change_and_once_on_loss():
     assert played == ["confirmed", "link_lost", "checking"]
 
 
+def test_voice_sink_replays_first_voice_after_reconnect():
+    """C 재시작 후 voice.seq가 1부터 다시 시작해도 on_reconnect() 뒤 첫 음성을 놓치지 않는다 (FSM_FLOW §5-6)."""
+    sink = VoiceSink(player="log")
+    sink.render(msg(voice=Voice("occupied", 1)), "ok")
+    sink.on_reconnect()
+    sink.render(msg(voice=Voice("occupied", 1)), "ok")
+    assert sink.player.played == ["occupied", "occupied"]
+
+
+def test_fsm_exterior_occupied_omits_check_inside_action():
+    fsm = OutputFsm(exterior={"RGB"})
+    nodes = (node("A"), node("B"), node("RGB", State.OCCUPIED, 1))
+    f = fsm.step(verdict(K.OCCUPIED, "person_RGB", nodes=nodes), 0.0)
+    assert f.display.title == "차량 주변에 사람이 있습니다"
+    assert f.display.action is None
+    f_in = fsm.step(verdict(K.OCCUPIED, "person_A", nodes=(node("A", State.OCCUPIED, 1), node("B"))), 1.0)
+    assert f_in.display.action == "check_inside"
+
+
 def test_output_config_parsing():
     cfg = parse_output_config({"output_client": {"server": "http://10.0.0.3:8080"},
                                "sinks": [{"name": "light"}, {"name": "voice", "options": {"player": "log"}}]})

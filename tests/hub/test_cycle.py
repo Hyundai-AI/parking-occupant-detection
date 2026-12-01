@@ -3,7 +3,8 @@
 import pytest
 
 from psafe.common.clock import FakeClock
-from psafe.common.config import ConfigError, CycleConfig, load_hub_config, parse_hub_config
+from psafe.common.config import ConfigError
+from psafe.hub.config import CycleConfig, load_hub_config, parse_hub_config
 from psafe.common.messages import Report, decode, encode
 from psafe.common.packets import State
 from psafe.common.peer import Received

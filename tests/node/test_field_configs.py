@@ -1,0 +1,54 @@
+"""실기 설정(config/field/*.yaml): 스키마가 맞고, IP 자리표시자를 안 채우면 시작 전에 멈추고,
+채우면 부품이 만들어지는지 (카메라·모델 파일은 열지 않는다 = load/open 전 단계)."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from psafe.common.config import ConfigError, read_yaml
+from psafe.node.app import build
+from psafe.node.config import parse_config
+
+NODES = ["config/field/node_a.yaml", "config/field/node_b.yaml", "config/field/node_rgb.yaml"]
+
+
+def fill_ips(data: dict) -> dict:
+    text = yaml.safe_dump(data)
+    for ph, ip in [("RGB_IP", "127.0.0.4"), ("C_IP", "127.0.0.1"), ("A_IP", "127.0.0.2"), ("B_IP", "127.0.0.3")]:   # RGB_IP 먼저 (B_IP를 포함)
+        text = text.replace(ph, ip)
+    return yaml.safe_load(text)
+
+
+@pytest.mark.parametrize("path", NODES)
+def test_field_node_config_needs_real_hub_ip(path):
+    cfg = parse_config(read_yaml(path))
+    assert cfg.source.name == "picamera2" and cfg.model.name == "yolo_onnx"
+    assert cfg.link.bind.startswith("0.0.0.0:")
+    with pytest.raises(ConfigError, match="link.hub: must be an IP"):
+        build(cfg)
+
+
+@pytest.mark.parametrize("path", NODES)
+def test_field_node_config_builds_once_ips_are_filled(path):
+    c = build(parse_config(fill_ips(read_yaml(path))))
+    assert c.link is not None and c.link.hub == ("127.0.0.1", 5005)
+    assert (c.exit_tracker is not None) == path.endswith("node_rgb.yaml")
+
+
+@pytest.mark.parametrize("path", NODES[:2])
+def test_interior_nodes_use_team_model_in_repo(path):
+    weights = read_yaml(path)["model"]["options"]["weights"]
+    assert Path(weights).is_file(), f"{weights} not in repo (run tests from repo root)"
+
+
+def test_field_hub_config_needs_real_node_ips():
+    from psafe.hub import build_hub
+    from psafe.hub.config import parse_hub_config
+    from psafe.ui import register_server_outputs
+    register_server_outputs()
+    data = read_yaml("config/field/hub_c.yaml")
+    with pytest.raises(ConfigError, match=r"hub.nodes\[A\].address: must be an IP"):
+        build_hub(parse_hub_config(data))
+    hub = build_hub(parse_hub_config(fill_ips(data)))
+    assert hub.peers == {"A": ("127.0.0.2", 5006), "B": ("127.0.0.3", 5007), "RGB": ("127.0.0.4", 5008)}

@@ -73,6 +73,21 @@ def test_bad_options(kw):
         SINKS.create("led", {"clock": RealClock()}, **kw)
 
 
+def test_watchdog_uses_injected_clock():
+    from psafe.common.clock import FakeClock
+    clock = FakeClock()
+    s = SINKS.create("led", {"clock": clock}, backend="mock", watchdog_ms=300)
+    s.open()
+    try:
+        s.render(sample("idle"), "ok")
+        assert lit(s) == ["green"]
+        clock.advance(0.4)
+        time.sleep(0.25)
+        assert lit(s) == ["red"]
+    finally:
+        s.close()
+
+
 def test_output_d_config_uses_led():
     from psafe.common.config import read_yaml
     cfg = parse_output_config(read_yaml(str(Path(__file__).resolve().parents[2] / "config" / "output_d.yaml")))

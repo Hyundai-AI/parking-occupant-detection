@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from psafe.common.clock import FakeClock, RealClock
-from psafe.node.sources import SOURCES
+from psafe.node.sources import SOURCES, SourceError
 from psafe.node.sources.picamera import Picamera2Source
 
 
@@ -139,6 +139,7 @@ def test_crop_returns_window_region(fake_cam):
     src.open()
     pkt = src.read()
     assert pkt.image.shape == (528, 1280, 3)
+    assert pkt.image.flags["C_CONTIGUOUS"]
     full = fake_cam.instances[0].requests[-1].img
     assert np.array_equal(pkt.image, full[216:216 + 528, 0:1280])
 
@@ -149,14 +150,43 @@ def test_invalid_crop_rejected_at_start(crop):
         make(crop=crop)
 
 
-def test_capture_failure_ends_stream(fake_cam):
-    src = make()
+@pytest.mark.parametrize("kw", [
+    {"width": 0}, {"height": -1}, {"fps": 0}, {"fps": -30},
+    {"settle_s": -0.5}, {"max_failures": 0}, {"sensor_size": [1296]}, {"sensor_size": [0, 972]},
+])
+def test_invalid_params_rejected_at_start(kw):
+    with pytest.raises(ValueError):
+        make(**kw)
+
+
+def test_transient_capture_failure_retries_before_giving_up(fake_cam):
+    src = make(max_failures=3)
+    src.open()
+    cam = fake_cam.instances[0]
+    real_capture = cam.capture_request
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("transient glitch")
+        return real_capture()
+
+    cam.capture_request = flaky
+    pkt = src.read()
+    assert pkt is not None and calls["n"] == 3
+
+
+def test_capture_failure_raises_not_end_of_stream(fake_cam):
+    # None(스트림 종료)이면 노드가 exit 0으로 끝나 systemd Restart=on-failure가 재시작하지 않는다
+    src = make(max_failures=2)
     src.open()
 
     def boom():
         raise RuntimeError("camera unplugged")
     fake_cam.instances[0].capture_request = boom
-    assert src.read() is None
+    with pytest.raises(SourceError, match="2 captures failed"):
+        src.read()
 
 
 def test_close_stops_and_closes_camera(fake_cam):

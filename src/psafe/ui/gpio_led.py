@@ -23,11 +23,10 @@ Pi 자체가 멈추면 막을 수 없다 (모의 인터록 프로토타입의 �
 
 import logging
 import threading
-import time
 from typing import Any
 
 from psafe.common.clock import Clock
-from psafe.ui.client import FAILSAFE_SIGNAL, SINKS, StateSink
+from psafe.ui.sink_api import FAILSAFE_SIGNAL, SINKS, StateSink
 from psafe.ui.contract import StateMessage
 
 log = logging.getLogger("psafe.ui.gpio_led")
@@ -80,7 +79,7 @@ class LedSink(StateSink):
         self.color: str | None = None
         self.permitted = False
         self._lock = threading.Lock()
-        self._last_render = time.monotonic()
+        self._last_render = self.clock.now()
         self._stop = threading.Event()
         self._watchdog: threading.Thread | None = None
 
@@ -94,7 +93,7 @@ class LedSink(StateSink):
         if self.permit_pin is not None:
             self.permit = make(self.permit_pin, "permit")
         self._show("red", False, "start")                 # 켜자마자 빨강 (초록으로 시작하지 않는다)
-        self._last_render = time.monotonic()
+        self._last_render = self.clock.now()
         self._watchdog = threading.Thread(target=self._watch, name="led-watchdog", daemon=True)
         self._watchdog.start()
         log.info("LED %s: %s%s", self.backend, self.pin_numbers,
@@ -104,7 +103,7 @@ class LedSink(StateSink):
         signal = FAILSAFE_SIGNAL if msg is None else msg.signal
         light = signal.light if signal.light in COLORS else "red"
         permit = bool(signal.permit) and light == "green"
-        self._last_render = time.monotonic()
+        self._last_render = self.clock.now()
         self._show(light, permit, reason)
 
     def close(self) -> None:
@@ -138,7 +137,7 @@ class LedSink(StateSink):
     def _watch(self) -> None:
         tripped = False
         while not self._stop.wait(0.1):
-            late = time.monotonic() - self._last_render > self.watchdog_s
+            late = self.clock.now() - self._last_render > self.watchdog_s
             if late and not tripped:
                 log.warning("LED watchdog: %.0f ms 넘게 갱신 없음 -> 빨강", self.watchdog_s * 1000)
                 self._show("red", False, "watchdog")
