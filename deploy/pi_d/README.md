@@ -2,6 +2,14 @@
 
 출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. 신호등은 기본이 Pi D GPIO LED이고, ESP32 신호등은 `--light esp32 --light-port /dev/ttyUSB0`로 고를 수 있습니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
 
+| 상태 | 현장 위저드 기능 |
+|---|---|
+| 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 Q1·Q2 응답, 재검사·취소, 관리자 초기화 입력을 전달합니다. 결과는 C의 SSE로 갱신합니다. |
+| 구현됨(PR #33) | `requestSos()`는 `POST /api/sos`를 보냅니다. 위저드 활성 시 `ui/state_server.py`의 `do_POST()`에서 접수하고 `hub/wizard.py`의 `WizardFSM.handle()`이 관리자 확인 상태로 전환합니다. 위저드 비활성 시 HTTP 501입니다. |
+| 구현 전 | 실제 관리자 통지·수신 확인 및 관리자 초기화 인증은 후속 항목입니다. |
+
+현장 위저드 흐름과 시험 기준은 [SCENARIOS.md](../../docs/SCENARIOS.md)를 봅니다.
+
 | 파일 | 역할 |
 |---|---|
 | `app_kiosk.py` | 실행기. 화면을 전체화면으로 띄우고(PyQt5), 음성·LED 출력 프로그램을 자식 프로세스로 함께 띄운다. C에 연결할 수 없으면 빨간 화면 + 2초마다 재시도 |
@@ -9,30 +17,30 @@
 | `start_kiosk.sh` | 부팅 시 자동 실행 스크립트 (비정상 종료 시 재시작) |
 
 ```
-            [Pi C] 판정 → 출력 FSM → /api/events (200 ms마다, 상태 JSON v1)
+            [Pi C] 위저드 판정 → 출력 FSM → /api/events (200 ms마다, 상태 JSON v1)
                                         │
         ┌───────────────────────────────┴───────────────────────────────┐
 [Pi D]  app_kiosk.py (화면)                     출력 프로그램 (자식 프로세스)
-        display 블록 → 디스플레이                  voice 블록  → USB 스피커 (voice.seq가 바뀔 때 1번)
+        display·wizard → 디스플레이             voice 블록  → USB 스피커 (voice.seq가 바뀔 때 1번)
                                                  signal 블록 → 신호등 LED (GPIO, src/psafe/ui/gpio_led.py)
 ```
 
-세 출력 모두 **같은 메시지**를 받아 각자 바로 출력하므로 같은 판정을 같은 때 냅니다(PC 측정 차이 0.1초 이내). C와 연결이 끊기면 셋 다 1초 뒤 스스로 빨강 + "연결이 끊겼습니다"로 바뀝니다.
+화면과 출력 프로그램은 같은 SSE 상태를 각각 받습니다. D 화면은 위저드 버튼과 별도 SOS 입력을 C로 POST합니다. 상태 무수신이 1초를 넘기면 화면·신호등을 빨강으로 바꾸고, 출력 프로그램은 연결 끊김 음성을 재생합니다. 위저드 패널은 연결 장애 중 표시하지 않습니다.
 
 ## 신호등 LED 배선
 
 | 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
 |---|---|---|---|
-| 빨강 | GPIO17 | 11 | 판단 불가 · 운행 불가 · 시작 중 · 연결 끊김 · 종료 |
-| 노랑 | GPIO27 | 13 | 확인 중 · 사람 있음 |
-| 초록 | GPIO22 | 15 | 비었음 확인 (판정 EMPTY일 때만) |
+| 빨강 | GPIO17 | 11 | 위저드 감지·확인 불가·관리자 확인, 시작 중·연결 끊김·종료 |
+| 노랑 | GPIO27 | 13 | 위저드 Q1·탐지 중 |
+| 초록 | GPIO22 | 15 | 위저드 `PASS_Q2`(허가 없음)·`PERMIT`(모의 허가) |
 | GND | — | 9 또는 14 | |
 
-`GPIO 핀 → 저항(220~330 Ω) → LED 긴 다리(+)`, `LED 짧은 다리(−) → GND`. 항상 **한 색만** 켜집니다. 핀을 바꾸려면 `--led-pins 빨강,노랑,초록`(BCM). 모의 운행 허가 출력(릴레이 등)이 있으면 `--permit-pin`으로 지정하면 초록(EMPTY)일 때만 켜집니다.
+`GPIO 핀 → 저항(220~330 Ω) → LED 긴 다리(+)`, `LED 짧은 다리(−) → GND`. 항상 **한 색만** 켜집니다. 핀을 바꾸려면 `--led-pins 빨강,노랑,초록`(BCM). 모의 운행 허가 출력은 `--permit-pin`으로 지정하며, 초록과 `signal.permit: true`를 모두 확인합니다.
 
 **LED 안전 동작:** 켜자마자 빨강 → C가 보낸 색을 따름 → 메시지가 1초 넘게 없거나 규격이 어긋나면 빨강 → 출력 프로그램이 0.5초 넘게 멈추면 빨강(내부 워치독) → 출력 프로그램이 죽으면 다시 뜰 때까지 실행기가 빨강 유지 → 종료할 때 빨강.
 
-**ESP32 대비 약점:** ESP32는 별도 칩의 워치독이 있어 Pi가 통째로 멈춰도 500 ms 뒤 빨강이 됐습니다. GPIO 직접 구동은 **Pi D 자체가 멈추거나 전원이 나가면** 마지막 LED 상태가 남을 수 있습니다. 모의 인터록 프로토타입이므로 받아들이되, 실제 설비 연동에는 별도 하드웨어 워치독이 필요합니다.
+**GPIO 직접 구동의 범위:** Pi D 전체가 멈추면 마지막 색이 남을 수 있고, 전원이 차단되면 LED가 꺼질 수 있습니다. 별도 전원의 ESP32 구성에는 500 ms 펌웨어 워치독이 있습니다.
 
 ## 설치 (Pi D, 한 번)
 
@@ -47,8 +55,8 @@ aplay assets/voice/confirmed.wav  # USB 스피커 확인 (안 들리면 아래 '
 ## 실행
 
 ```bash
-# Pi C: 판정 + 상태 서버 (config/hub_c.yaml의 state_server bind를 0.0.0.0:8080으로)
-python -m psafe --config config/hub_c.yaml
+# Pi C: 현장 위저드 + 상태 서버 (config/field/hub_c.yaml의 노드 IP 자리표시자 설정 후)
+python -m psafe --config config/field/hub_c.yaml
 
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
@@ -103,22 +111,24 @@ PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대�
 
 ## Pi C 없이 Pi D에서 시험
 
-판정 규칙([FSM_FLOW.md](../../docs/FSM_FLOW.md) §3 판정 표 ①~⑥)까지 확인하려면 **가짜 카메라 노드 + 실제 판정 코드**를 Pi D에서 띄웁니다. 창 두 개:
+위저드 입력과 판정을 Pi D에서 시험하려면 모의 카메라 노드 A·B·RGB와 실제 C 코드를 띄웁니다. 키와 Wi-Fi 지연 옵션은 [UI_SCREEN.md §6](../../docs/UI_SCREEN.md#6-실행)에 있습니다. 창 두 개에서 실행합니다.
 
 ```bash
-PYTHONPATH=src python3 -m psafe.tools.fake_nodes                      # 창 A: 노드 A·B 흉내 + 실제 Aggregator
+PYTHONPATH=src python3 -m psafe.tools.fake_wizard                           # 창 A: 모의 노드 + 실제 위저드
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # 창 B: 화면 + 음성 + LED
 ```
 
-창 A의 키: `1` 정상(④→⑤) · `2` VERIFYING(③) · `3` 사람(①) · `4` 무응답(②) · `5` FAULT(②) · `6` INIT(②) · `7` 근거 오래됨(②) · `8` 재확인 fault(⑥) · `9` 재확인 무응답(④ 3초→⑥) · `p` 사람+무응답(① 우선) · `0` 송신 멈춤. 판정을 직접 고르는 `psafe.tools.fake_hub`도 같은 방식으로 씁니다.
+자동 재확인 모드의 판정은 `psafe.tools.fake_nodes`, 판정을 직접 고르는 시험은 `psafe.tools.fake_hub`로 확인할 수 있습니다. 이 시험은 위저드와 별도로 실행합니다. [FSM_FLOW.md](../../docs/FSM_FLOW.md)
 
 ## 음성이 화면보다 늦게 나오는 경우
 
-판정 Pi(C)의 출력 FSM은 **더 위험한 쪽**(초록 → 노랑 → 빨강)으로 바뀔 때는 바로 말하고, **풀어지는 쪽**으로 바뀔 때는 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(음성이 겹치지 않게, UI_SCREEN §3.2). 화면과 LED는 항상 바로 바뀝니다. 모든 전환에서 음성까지 맞추려면 C의 `config/hub_c.yaml`에서 `voice_gap_s: 0`(대신 빠르게 바뀔 때 앞 음성이 끊길 수 있음).
+판정 Pi(C)의 출력 FSM은 **더 위험한 쪽**으로 바뀌면 새 상태의 음성을 즉시 요청합니다. 풀어지거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 음성 간격은 C가 실행 중인 설정의 `state_server` 옵션을 확인합니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
 
 ## 부팅 시 자동 실행
 
-`start_kiosk.sh`의 `C_URL`(판정 Pi 주소)과 `LED_PINS`를 확인한 뒤:
+`start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 12-01 실기 IP 계획의 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [실기 IP 계획표](../../docs/HW_BRINGUP.md#1-5-ip-계획표-12-01-실기-기준)
+
+Pi D의 저장소 루트에서 실행합니다.
 
 ```bash
 chmod +x deploy/pi_d/start_kiosk.sh
@@ -127,9 +137,11 @@ cat > ~/.config/autostart/exitguard-screen.desktop << EOF
 [Desktop Entry]
 Type=Application
 Name=ExitGuard Screen
-Exec=$(pwd)/deploy/pi_d/start_kiosk.sh
+Exec=/usr/bin/env PSAFE_SCREEN_URL=http://192.168.20.42:8080 "$(pwd)/deploy/pi_d/start_kiosk.sh"
 X-GNOME-Autostart-enabled=true
 EOF
 ```
+
+자동 실행 등록 전에 `PSAFE_SCREEN_URL=http://192.168.20.42:8080 bash deploy/pi_d/start_kiosk.sh`로 연결을 확인할 수 있습니다.
 
 로그: `recordings/kiosk.log`. 끄기: `pkill -f start_kiosk.sh; pkill -f app_kiosk.py` (음성·LED 프로그램도 같이 꺼짐).

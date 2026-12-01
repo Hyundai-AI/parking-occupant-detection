@@ -1,11 +1,11 @@
 # 이용자 안내 화면·출력 연결 규격 (UI_SCREEN)
 
-- 작성: 2026-11-26 · 규격 버전 **v1** (초안)
+- 갱신: 2026-12-01 · 현재 SSE 규격 버전 **v1**
 - 대상: 터치스크린 화면(JS) 담당자, 판정 Pi(C)·출력 Pi(D) 담당자
-- 관련: [시스템 구조](ARCHITECTURE.md) §5(출력)·§7(코드 구조), [DECISIONS.md](../DECISIONS.md) DEC-006(UI)·DEC-007(상태 표시)·DEC-008(SOS)·DEC-011(RGB Pi 생존 감시)
+- 관련: [시스템 구조](ARCHITECTURE.md) §5·§7, [DECISIONS.md](../DECISIONS.md) DEC-006·007·008·011·013
 
 > **한 줄 요약**
-> 판정 Pi(C)의 Python이 보여 줄 내용(화면·음성·신호등)을 정해서 JSON으로 보내고, 출력 Pi(D)의 화면(JS)과 출력 프로그램(Python)은 **받은 대로 출력하기만** 합니다. 연결이 끊기면 D가 스스로 빨간 "판단 불가"로 바꿉니다.
+> §1~4는 SSE JSON v1과 출력 규격, §5는 PR #33에서 추가된 위저드 입력과 화면 동작입니다.
 
 ---
 
@@ -19,7 +19,7 @@
  │                   GET  /api/state   → 현재 상태 JSON    │
  │                   GET  /api/events  → 상태 스트림 (SSE) │
  │                   POST /api/wizard/* → 위저드 버튼      │
- │                   POST /api/sos     → 관리자 호출       │
+ │                   POST /api/sos    → 관리자 확인 상태  │
  └───────────────────────────┬──────────────────────────┘
                              │ HTTP (내부 네트워크)
  [Pi D] 출력 Pi               ▼
@@ -31,9 +31,8 @@
 ```
 
 - 상태 서버는 **판정 Pi(C)**에서 돌고, 출력 Pi(D)의 화면 실행기(`deploy/pi_d/app_kiosk.py`, PyQt5 웹엔진. Chromium `--kiosk`로 띄워도 됨)가 `http://<C 주소>:8080/`에 접속합니다. 화면 파일(`web/screen/`)도 C가 제공하므로, 화면을 고치면 C만 업데이트하면 됩니다.
-- D의 **화면(JS)과 출력 프로그램(Python)은 같은 `/api/events`를 받습니다.** 그래서 화면·음성·신호등이 서로 다른 내용을 보여 줄 수 없습니다.
-- 서버는 프로젝트 **내부 네트워크 주소에서만** 엽니다(인터넷에 노출하지 않음). 지금은 인증이 없으므로 같은 네트워크의 기기는 상태를 읽을 수 있습니다. 상태 읽기와 SOS(막는 쪽)만 있고 운행을 허가하는 요청은 없으므로, 받아들일 수 있는 범위로 봅니다.
-- 관리자 알림(HTTP, ARCHITECTURE §5)은 이 경로와 **별도**입니다.
+- D의 **화면(JS)과 출력 프로그램(Python)은 같은 `/api/events`를 각각 받습니다.**
+- 서버는 프로젝트 내부망에서 사용합니다. 현재 인증 없이 상태를 읽고 위저드 입력을 보낼 수 있습니다. SOS 응답은 위저드 활성 여부에 따릅니다(§2·§5).
 - 상태 서버는 Python 표준 라이브러리로 만들 수 있어 추가 설치가 필요 없습니다.
 
 ### 역할 분담
@@ -41,8 +40,8 @@
 | 누가 | 하는 일 | 위치 |
 |---|---|---|
 | Python (판정 Pi C, 판정 담당) | 판정 → 출력 상태(`display`) 변환, 상태 서버, 이 규격 유지 | `src/psafe/ui/` |
-| Python (출력 Pi D, 판정 담당) | 상태를 받아 음성 재생, 신호등(기본 GPIO LED, 선택 ESP32) 출력, 연결 끊김 처리 | `src/psafe/ui/` |
-| JS (출력 Pi D, 화면 담당) | 화면 그리기, 연결 끊김 처리, 버튼(SOS 등) | `web/screen/` |
+| Python (출력 Pi D, 출력 담당) | 상태를 받아 음성 재생, 신호등(기본 GPIO LED, 선택 ESP32) 출력, 연결 끊김 처리 | `src/psafe/ui/` |
+| JS (출력 Pi D, 화면 담당) | 화면 그리기, 연결 끊김 처리, 위저드 버튼·SOS 입력 전달과 실패 표시 | `web/screen/` |
 
 **무엇을 보여 주고 들려줄지(색, 제목, 안내 문구, 음성)는 판정 Pi의 Python이 정합니다.** JS가 판정 종류(`kind`)를 보고 색이나 문구를 다시 계산하지 않습니다. 그래야 판정 규칙이 바뀌어도 화면 코드를 고치지 않고, 판정과 화면이 어긋나지 않습니다.
 
@@ -69,11 +68,11 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 처음 켤 때, 재연결 직후 현재 상태 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. JS는 `EventSource`로 연결 |
-| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `cancel` `sos` `admin_reset`. 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
-| `POST /api/sos` | JSON | 관리자 호출 (§5). 위저드가 켜져 있으면 `wizard/sos`와 같음, 아니면 501 |
+| `POST /api/wizard/<action>` | JSON | 위저드 버튼과 화면의 `wizard.token`을 전달. 요청·응답 및 중복 처리는 [COMM_PROTOCOL.md §9.1](COMM_PROTOCOL.md#91-d--c-이용자-요청-http-post) |
+| `POST /api/sos` | JSON | 별도 SOS 버튼. 위저드 활성 시 관리자 확인 상태로 전환, 비활성 시 501 (§5) |
 
 ### SSE를 쓰는 이유
-- 서버 → 화면 **한 방향**만 필요합니다. 브라우저의 `EventSource`는 **끊기면 자동으로 다시 연결**합니다.
+- 상태는 서버 → 화면 한 방향으로 보냅니다. 브라우저의 `EventSource`는 끊기면 자동으로 다시 연결합니다.
 - WebSocket보다 단순하고, Python 쪽에 별도 라이브러리가 필요 없습니다.
 
 ### 보내는 주기
@@ -88,7 +87,7 @@ data: {"v":1,"seq":1234,...}
 
 ---
 
-## 3. 상태 JSON (v1)
+## 3. 상태 JSON (v1, 현재 구현)
 
 ### 3.1 형식
 
@@ -135,7 +134,7 @@ data: {"v":1,"seq":1234,...}
 | `seq` | 정수, 계속 증가 | 메시지 번호. **같은 연결 안에서** 이전보다 작거나 같으면 무시 (오래된 메시지). C가 재시작하면 0부터 다시 시작하므로, 다시 연결한 뒤 첫 메시지는 받아들임 |
 | `sent_at` | 시각 문자열 (ISO 8601) | 판정 Pi가 보낸 시각. "마지막 갱신" 표시용 |
 | `state` | 출력 FSM 상태 이름 (§3.2) | 디버그·로그용. **출력을 정하는 데 쓰지 않음** |
-| `display.level` | `IDLE` / `WARNING` / `BLOCKED` | DEC-007 표시 상태 |
+| `display.level` | `IDLE` / `WARNING` / `BLOCKED` | 현행 v1 표시 단계 |
 | `display.color` | `green` / `yellow` / `red` | 화면 색. `level`과 짝이 정해져 있음 (IDLE=green, WARNING=yellow, BLOCKED=red) |
 | `display.title` | 문자열 | 큰 글씨 제목 |
 | `display.message` | 문자열 | 안내 문구 |
@@ -148,13 +147,13 @@ data: {"v":1,"seq":1234,...}
 | `verdict.reason` | 문자열 | 판정 사유 (디버그용) |
 | `nodes[]` | 카메라 Pi별 상태 (A·B·RGB) | 관리·디버그 화면용. 이용자 화면에서는 선택. **개수와 순서를 고정으로 가정하지 않습니다** (카메라가 늘거나 빠질 수 있음) |
 | `nodes[].name` | 문자열 | 카메라 Pi 이름 (`A`, `B`, `RGB`) |
-| `nodes[].role` | `interior` / `exterior` | `interior` = 차량 내부 인원(NoIR, A·B), `exterior` = 외부 인원(RGB) |
+| `nodes[].role` | `interior` / `exterior` | `ui/state_server.py`의 `compose()`가 `exterior` 설정으로 구분합니다. 현장 설정은 A·B를 `interior`, RGB를 `exterior`로 표시합니다. RGB는 외부 사람 감지 및 1회 검사에 참여하며 역할 최종 확정은 팀 결정입니다. |
 | `nodes[].alive` | `true` / `false` | 판정 Pi가 그 카메라의 보고를 제때 받고 있는지 |
 | `nodes[].count` | 정수 | 그 카메라가 본 사람 수. **카메라끼리 더하지 않습니다** (겹치는 구역에서 두 번 세어질 수 있음) |
 | `estimate.interior` | 정수 또는 `null` | 차량 내부 인원 추정 = `interior` 카메라 `count` 중 **가장 큰 값**. 살아 있는 `interior` 카메라가 하나도 없으면 `null` |
 | `estimate.exterior` | 정수 또는 `null` | 외부 인원 추정 = `exterior` 카메라의 `count`. 살아 있지 않으면 `null` |
 
-**출력마다 자기 블록만 봅니다.** 화면 JS는 `display`, 음성은 `voice`, 신호등은 `signal`만 씁니다.
+**화면 JS는 `display`와 `wizard`**, 음성은 `voice`, 신호등은 `signal`을 사용합니다.
 
 **받는 쪽도 안전 규칙을 검사합니다.** 아래가 어긋난 메시지는 받지 못한 것과 같이 처리(빨간 표시)합니다. Python은 `src/psafe/ui/contract.py`에서 검사합니다.
 - `display.level`과 `display.color`가 짝이 맞음, `signal.light` = `display.color`
@@ -176,8 +175,8 @@ data: {"v":1,"seq":1234,...}
 ```
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
-- 응답 `{"accepted": false}`(이미 화면이 바뀐 뒤의 입력)는 조용히 무시하고, 보내지 못했을 때(시간 초과 3초 · 503 · 네트워크)만 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 버튼은 모두 막습니다.
-- 화면이 스스로 빨간 표시(연결 끊김 · 규격 위반)일 때는 버튼을 그리지 않습니다.
+- 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.
+- 화면이 로컬 장애(연결 끊김·규격 위반)로 빨강을 표시할 때는 위저드 패널을 숨깁니다. 상단 SOS 버튼은 별도 UI입니다.
 - 추가 안전 규칙 (`wizard`가 있을 때): 초록은 `PASS_Q2`·`PERMIT`에서만, `signal.permit: true`는 `PERMIT`에서만.
 
 `display.action` 값
@@ -186,12 +185,12 @@ data: {"v":1,"seq":1234,...}
 |---|---|
 | `check_inside` | 차량 내부를 확인해 주세요 |
 | `open_window` | 유리창을 내려 주세요 |
-| `call_admin` | 관리자를 호출했습니다 / 관리자를 기다려 주세요 |
+| `call_admin` | 관리자 확인 대기 안내 |
 | `null` | 요청 없음 |
 
 ### 3.2 출력 FSM: 판정 → 화면·음성·신호등 (Python이 정함)
 
-판정 Pi(C)의 출력 FSM(`src/psafe/ui/output_fsm.py`)이 판정을 받아 아래 상태 중 하나로 정하고, 그 상태의 내용을 보냅니다. 문구는 DEC-006에서 확정되면 Python 쪽만 고칩니다.
+판정 Pi(C)의 출력 FSM(`src/psafe/ui/output_fsm.py`)이 아래 상태와 문구를 정합니다. 첫 표의 `IDLE`·`CONFIRMED`는 위저드와 사이클을 모두 끈 기본 설정입니다.
 
 | `state` | 들어가는 조건 | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|---|
@@ -210,7 +209,7 @@ data: {"v":1,"seq":1234,...}
 |---|---|---|---|---|---|
 | `Q1` | `WARNING` / `yellow` | 사람이 모두 내렸습니까? | `null` | — (새 녹음 필요) | `false` |
 | `DETECTING` | `WARNING` / `yellow` | 차량 내부를 확인하고 있습니다 | `null` | `checking` | `false` |
-| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 (주차하시겠습니까?) | `null` | `confirmed` | `false` |
+| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 | `null` | `confirmed` | `false` |
 | `PERMIT` | `IDLE` / `green` | 입고를 시작합니다 | `null` | — | **`true`** |
 | `WARN_OCCUPIED` | `BLOCKED` / `red` | 차량 안에서 무언가 감지되었습니다 | `check_inside` | `occupied` | `false` |
 | `WARN_UNKNOWN` | `BLOCKED` / `red` | 차량 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
@@ -218,17 +217,16 @@ data: {"v":1,"seq":1234,...}
 
 규칙
 
-- **운행 허가는 판정이 `EMPTY`일 때만** 나갑니다(`IDLE`·`CONFIRMED` 둘 다, 그 밖의 상태는 없음). 표시 설정을 바꿔도 이 조건은 코드로 고정되어 있습니다.
+- **모의 운행 허가는 `EMPTY`와 허가 가능한 출력 상태가 필요합니다.** 위저드에서는 `PERMIT`에서만 허가합니다. DEC-012 사이클 재현 설정(`config/hub_c_cycle.yaml`)에서는 `cycle.permit_allowed`를 따르며 `STANDBY`의 `IDLE`은 초록이어도 허가 없음입니다.
 - 더 엄격한 쪽(초록 → 노랑 → 빨강)으로는 즉시 바뀝니다. 풀어 주는 쪽은 판정을 그대로 따릅니다. 판정이 이미 "푸는 건 느리게"를 지킵니다.
-- `OCCUPIED_BLOCKED`로 바꾸는 시간은 아직 정하지 않았습니다(DEC-007). 정해지기 전까지는 사용하지 않으므로 `OCCUPIED`는 `WARNING`만 보냅니다.
-- `UNKNOWN`의 `action`(유리창 개방 / 관리자 호출)은 정해지기 전까지 비워 둡니다. 실제로 호출하지 않았는데 "관리자를 호출했습니다"를 띄우면 안 되기 때문입니다.
-- `IDLE`과 `CONFIRMED`는 판정이 같고(`EMPTY`, 감시 구역에 사람이 없음을 재확인) 이력만 다릅니다. 시스템은 차가 들어왔는지 모르므로 "사람을 본 적이 있는가"로 나눕니다: 켜진 뒤 처음은 대기(`IDLE`), 사람이 내리고 나간 뒤는 검사 완료(`CONFIRMED`). `confirmed_hold_s`를 주면 `CONFIRMED`가 그만큼 이어진 뒤 `IDLE`로 돌아갑니다(기본: 다음 사람까지 유지). 출력 상태 이름과 표시 단계 `level: IDLE`(DEC-007)은 다른 층입니다. 차 한 대 단위 사이클은 [FSM_FLOW.md](FSM_FLOW.md) §5-5.
-- 초록(`level: IDLE`)은 화면에서 **운행 허가를 뜻하지 않습니다**(DEC-007). 화면 문구에서도 "출발하세요" 같은 표현은 쓰지 않습니다.
+- 자동 재확인 모드에서는 `occupied_block_s`를 끄면 `OCCUPIED`가 노랑입니다. 위저드의 감지 경고는 빨강입니다.
+- 자동 재확인의 기본 `UNKNOWN`에는 `action`이 없습니다. DEC-012의 `exit_count_mismatch`는 `call_admin` 안내를 표시합니다.
+- 위저드와 사이클이 모두 꺼져 있을 때는 사람 감지 이력과 `confirmed_hold_s`로 `IDLE`과 `CONFIRMED`를 나눕니다. 현행 색은 `display.color`, 모의 허가는 `signal.permit`을 확인합니다. [FSM_FLOW.md](FSM_FLOW.md)
 
 음성 (`voice.seq`를 올리는 때)
 
 - 더 엄격한 상태로 바뀌면 **즉시** 말합니다.
-- 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다. 사람 있음 ↔ 확인 중이 빠르게 오갈 때 음성이 겹치지 않게 하기 위해서입니다. 그래서 화면은 초록이 되었는데 `idle` 음성은 조금 늦게 나올 수 있습니다.
+- 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다. 예를 들어 `PASS_Q2` 화면이 먼저 바뀌고 `confirmed` 음성이 뒤따를 수 있습니다.
 - 같은 상태가 계속되면 `voice_repeat_s`에 적은 상태만 그 간격으로 반복합니다(기본: 반복 없음).
 
 설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `confirmed_hold_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).
@@ -245,8 +243,8 @@ data: {"v":1,"seq":1234,...}
 | `checking.json` | 사람이 사라졌고 확인 중 |
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
-| `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
-| `wizard_*.json` (7개) | 터치 위저드 단계별 화면: `q1` · `detecting` · `pass_q2` · `permit` · `warn_occupied` · `warn_unknown` · `call_admin`. 시연 모드(`?demo=1`)에서 키 `q w e r t y u` |
+| `rgb_lost.json` | RGB 카메라 무응답 예시. `estimate.exterior: null` |
+| `wizard_*.json` (7개) | 위저드 단계별 예시 `q1` · `detecting` · `pass_q2` · `permit` · `warn_occupied` · `warn_unknown` · `call_admin`. 시연 모드(`?demo=1`) 키 `q w e r t y u` |
 
 ---
 
@@ -256,7 +254,7 @@ data: {"v":1,"seq":1234,...}
 
 안전과 직결되는 규칙입니다. 화면 디자인은 자유지만, 아래는 지켜 주세요.
 
-1. **판단하지 않습니다.** `display`에 있는 값만 그립니다. `verdict.kind`나 `nodes`를 보고 색·문구를 바꾸지 않습니다.
+1. **판단하지 않습니다.** `display`와 `wizard`의 출력 지시를 따릅니다. `verdict.kind`나 `nodes`를 보고 색·문구를 바꾸지 않습니다.
 2. **연결이 끊기면 스스로 빨간 화면으로 바꿉니다.** 마지막 메시지를 받은 뒤 **1초 넘게** 새 메시지가 없으면, 받은 값과 상관없이 `BLOCKED` / `red` / "확인할 수 없습니다 (화면 연결 끊김)"을 표시합니다. 판정 Pi가 멈추거나 C–D 연결이 끊겼을 때 **멈춘 초록 화면이 남지 않게** 하기 위해서입니다(신호등의 500 ms 감시·ESP32 워치독과 같은 원리).
 3. **처음 켜질 때는 빨간 화면으로 시작합니다.** 첫 메시지를 받기 전에는 "확인할 수 없습니다 (연결 중)"을 표시합니다. 초록으로 시작하지 않습니다.
 4. **살아 있음을 보여 줍니다.** 메시지마다 바뀌는 작은 표시(예: 점 깜빡임)와 "마지막 갱신 N초 전"을 화면 구석에 둡니다.
@@ -276,21 +274,23 @@ data: {"v":1,"seq":1234,...}
 
 ---
 
-## 5. SOS 버튼 (예정, DEC-008)
+## 5. 검사 회차 화면과 버튼
 
-- `POST /api/sos` 본문 `{}` → 응답 `{"accepted": true}`
-- 지금 구현 (터치 위저드가 켜져 있을 때): 판정 Pi가 위저드를 `CALL_ADMIN`으로 바꾸고, 상태 JSON에 `display.action: "call_admin"`으로 반영합니다. 이미 `CALL_ADMIN`이면 받기만 하고 그대로 둡니다. 위저드가 꺼져 있으면 501.
-- **관리자에게 실제로 알리는 기능은 아직 없습니다.** 그래서 화면은 "호출했습니다"가 아니라 "관리자 확인 상태로 바꿨습니다 / 비상 인터폰 또는 관리실로 연락해 주세요"라고 안내합니다. 알림 수단이 정해지면(DEC-008) 문구를 바꿉니다.
-- **SOS는 막는 쪽으로만 동작합니다.** 화면에서 운행을 허가하거나 "비었음"으로 바꾸는 버튼은 두지 않습니다.
-- 자세한 동작(취소, 중복 누름, 관리자 응답 표시)은 DEC-008과 함께 정합니다.
+| 상태 | 화면 동작 | 코드 |
+|---|---|---|
+| 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 탐지 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
+| 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
+| 구현 전 | 감지 근거 이미지 표시, 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12~E14 |
+
+현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다.
 
 ---
 
 ## 6. 실행
 
 ```
-# Pi C: 판정 + 출력 상태 서버
-python -m psafe --config config/hub_c.yaml
+# Pi C: 현장 위저드와 출력 상태 서버 (노드 IP 자리표시자 설정 후)
+python -m psafe --config config/field/hub_c.yaml
 
 # Pi D: 화면 + 음성 + 신호등 (명령 하나. 출력 프로그램을 자식 프로세스로 함께 띄움)
 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                                   # 신호등: GPIO LED (기본)
@@ -329,7 +329,7 @@ python -m psafe.tools.fake_wizard                  # 브라우저 http://127.0.0
 python -m psafe.tools.fake_wizard --wifi field     # 현장 Wi-Fi 지연 흉내 (왕복 약 0.8초)
 ```
 
-가짜 카메라 노드 A·B·RGB의 UDP 보고만 흉내 내고, 판정 Pi(C)는 **실기와 같은 코드**(Hub · WizardFSM · 상태 서버)가 돕니다. 화면 버튼으로 Q1·Q2를 진행하고, 터미널 키로 카메라가 보는 것을 바꿉니다. Pi D에서 보려면 `--bind 0.0.0.0`으로 띄우고 `app_kiosk.py --server http://<PC IP>:8080`.
+모의 카메라 노드 A·B·RGB가 UDP를 보내고, C는 실기와 같은 `Hub`·`WizardFSM`·상태 서버 코드를 실행합니다. 화면 버튼으로 Q1·Q2를 진행하고 터미널 키로 노드 상태를 바꿉니다. Pi D에서 보려면 `--bind 0.0.0.0`으로 띄우고 `app_kiosk.py --server http://<PC IP>:8080`으로 접속합니다.
 
 | 키 | 카메라가 보는 것 | Q1 '예'를 누르면 |
 |---|---|---|
@@ -375,14 +375,12 @@ PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python 
 | 항목 | 관련 |
 |---|---|
 | 화면 문구 확정 (제목, 안내 문구) | DEC-006 |
-| `OCCUPIED` → `BLOCKED` 전환 조건 | DEC-007 |
-| `UNKNOWN` 사유별 `action` (유리창 개방 vs 관리자 호출) | DEC-004, DEC-007 |
-| SOS 동작 | DEC-008 |
-| 이용자 화면에 카메라별 상태를 보여 줄지 | DEC-006 |
-| 이용자 화면에 `estimate`(내부·외부 인원 수)를 보여 줄지 | DEC-006 |
-| RGB(외부) 결과를 판정에 넣는 규칙 | ARCHITECTURE §9-1 |
-| RGB Pi 보고가 끊길 때 판정·화면 (전체 UNKNOWN vs "외부 확인 불가"만 표시). MCU 생존 감시가 들어오면 "장비 고장 / 통신 불안정"을 나눠 보여 줄지 | ARCHITECTURE §9-2, DEC-011 |
+| 판단 불가 사유별 안내 문구·시야 확보 기준 | DEC-004·013, SCENARIOS E10 |
+| Q2 수락 시 근거 재검증과 Q2·허가 중 재탑승·이탈 처리 | 구현 전. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E1 |
+| 관리자 알림·수신 확인·인증된 복구 | DEC-008·013, §5 |
+| 근거 이미지 표시 | [COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-제안-항목과-구현-상태) |
+| RGB 외부 ROI와 최종 역할 | 현장 설정에서 외부 사람 감지 및 필수 검사 참여. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E15 |
 | 음성 안내와 화면 문구를 맞출지, `voice.name` 이름 목록 | DEC-006 |
 | 출력 Pi(D) 네트워크 (유선 / Wi-Fi), D 고장을 C·관리자가 알 방법 | ARCHITECTURE §9-12·13 |
 
-이 구조의 알려진 약점(C–D 연결이 끊길 때 허가가 남는 시간, D 고장 감지, 인증, 음성 지연 등)은 [ARCHITECTURE.md §10](ARCHITECTURE.md#10-알려진-약점과-위험-출력-구조-2026-11-27)에 정리되어 있습니다.
+출력 경로의 실기 확인 범위와 약점은 [ARCHITECTURE.md §10](ARCHITECTURE.md#10-알려진-약점과-위험)에 정리되어 있습니다.
