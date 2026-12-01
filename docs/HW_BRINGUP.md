@@ -34,7 +34,8 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
   - 구현이 늦어지면 대안: `rpicam-vid`로 녹화 → `video` Source로 재생 (모델·통신 확인만 가능, 실시간 아님)
 - [x] **실기용 설정 파일 묶음** `config/field/` (`node_a`, `node_b`, `node_rgb`, `hub_c`): picamera2 + `yolo_onnx`, `bind: 0.0.0.0`
   - [ ] IP 자리표시자(`C_IP`, `A_IP`, `B_IP`, `RGB_IP`)를 §1-5 IP 계획표 값으로 채워 **PC에서 커밋** → Pi는 `git pull`만. 안 채우면 시작할 때 `must be an IP address`로 멈춘다 (호스트 이름도 거부: 보낼 때마다 다시 조회됨)
-  - [ ] RGB용 COCO 모델(사람+차) 준비 — 팀 모델 yolo26n은 사람만 검출해서 RGB의 `car_present`가 항상 false가 된다 (`config/field/node_rgb.yaml` 머리말)
+  - [x] ~~RGB용 COCO 모델(사람+차) 준비~~ — 터치 위저드로 바꾸면서 RGB도 사람만 본다. 팀 모델 사용 (`config/field/node_rgb.yaml`). 자동 사이클(DEC-012)로 돌아갈 때만 필요
+  - [ ] RGB `fsm.roi`에서 외부 화면(Pi D) 앞 자리 빼기 — 안 빼면 버튼을 누르는 이용자가 사람으로 잡혀 매번 빨강 (SCENARIOS E15)
   - [ ] `output_d`: `server: http://<C IP>:8080`, light → `serial` + 포트, voice → `command`
   - 설정 파일을 Pi에서 직접 고치면 `git pull`할 때 충돌이 난다 → 실기용 파일을 따로 만들어 저장소에 넣고, Pi에서는 고치지 않는다
 - [ ] **RGB를 판정에 어떻게 넣을지 결정** (§6-1). 현재 Aggregator는 RGB도 A·B와 똑같이 다룬다

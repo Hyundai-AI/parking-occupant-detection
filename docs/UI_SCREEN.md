@@ -322,6 +322,24 @@ python -m psafe.tools.fake_hub --open
 | 0 | 송신 멈춤·재개 (C가 죽은 상황) | 1초 뒤 빨강 "화면 연결 끊김" |
 | a · s · q | 자동 시나리오 · SOS 응답 전환(501 ↔ 성공) · 종료 | |
 
+### 터치 위저드 시연 (카메라 없이)
+
+```
+python -m psafe.tools.fake_wizard                  # 브라우저 http://127.0.0.1:8080/
+python -m psafe.tools.fake_wizard --wifi field     # 현장 Wi-Fi 지연 흉내 (왕복 약 0.8초)
+```
+
+가짜 카메라 노드 A·B·RGB의 UDP 보고만 흉내 내고, 판정 Pi(C)는 **실기와 같은 코드**(Hub · WizardFSM · 상태 서버)가 돕니다. 화면 버튼으로 Q1·Q2를 진행하고, 터미널 키로 카메라가 보는 것을 바꿉니다. Pi D에서 보려면 `--bind 0.0.0.0`으로 띄우고 `app_kiosk.py --server http://<PC IP>:8080`.
+
+| 키 | 카메라가 보는 것 | Q1 '예'를 누르면 |
+|---|---|---|
+| 1 | 모두 비어 있음 | 약 2초 뒤 초록 "주차하시겠습니까?" |
+| 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 빨강 "무언가 감지되었습니다" |
+| 4 | A 카메라 고장 | 약 2초 뒤 빨강 "확인할 수 없습니다" (다른 카메라 답을 기다린 뒤) |
+| 5 | RGB 무응답 | 8초 뒤 빨강 "확인할 수 없습니다" |
+| 6 | A 느림 (5초) | 5초 뒤 초록 |
+| w · 0 · q | 현장 Wi-Fi 지연 켜기/끄기 · C 멈춤(화면이 1초 뒤 빨강) · 종료 | |
+
 ### 안내 음성 파일 (TTS)
 
 음성은 D의 출력 프로그램이 `assets/voice/<voice.name>.wav`를 재생합니다(`aplay`). 파일은 TTS로 만듭니다. 문구는 `src/psafe/tools/make_voice.py`의 `VOICE_TEXTS` 한 곳에만 둡니다.

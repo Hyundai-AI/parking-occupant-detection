@@ -88,6 +88,7 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | E1 | **PASS_Q2 또는 PERMIT 중 누군가 다시 탐** (실내 카메라가 사람을 봄) | 감지하지 않는다. 검사 결과를 그대로 믿는다 | **보류** (우선순위 밀림). 후보: PASS_Q2에서만 WARN으로 되돌리기. 민감한 모델이라 PERMIT 중 오탐으로 입고가 끊길 수 있어 실기 오탐률을 본 뒤 결정 |
 | E2 | DETECTING 중 Wi-Fi 끊김 | 이미 받은 답은 노드별로 기억한다 (잠깐 끊겨도 잃지 않음). 끝까지 답이 없으면 `confirm_timeout_s` 뒤 WARN_UNKNOWN | 대응함 (`test_inspection_remembers_answers_across_link_blips`) |
 | E3 | Q1 예 직후 사람이 아직 차 옆·문 근처에 있음 | 카메라에 잡히면 WARN_OCCUPIED → 이용자가 확인 후 재검사 | 대응함 (재검사로 해소). "Q1 예 후 N초 기다렸다 검사" 지연은 **보류** |
+| E15 | **RGB(외부) 화면에 버튼을 누르는 이용자 자신이 잡힘** | RGB도 검사 대상이라 Q1 '예'마다 WARN_OCCUPIED (`fake_wizard` 키 3으로 재현) | **설치 시 대응 필요:** RGB `fsm.roi`에서 화면(Pi D) 앞 자리를 뺀다 (`config/field/node_rgb.yaml` 머리말). 안 되면 RGB를 검사에서 빼는 결정이 필요 |
 | E4 | 검사 중 노드 재부팅 | C가 같은 confirm_id를 계속 보내므로, 재부팅한 노드는 그 요청을 **새로 받은 시각 이후** 프레임으로 다시 10장 확인한다 (여전히 Q1 이후 프레임). `confirm_timeout_s` 안에 못 끝내면 WARN_UNKNOWN | 대응함 |
 | E5 | 이전 검사의 늦은 응답이 도착 | confirm_id가 달라 무시 | 대응함 (기존 confirm_id 규칙) |
 | E6 | C 재시작 | 위저드 상태를 잃고 Q1부터. PERMIT 중이었다면 허가가 사라진다 (안전한 쪽) | 대응함 |
@@ -95,7 +96,7 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | E8 | 버튼 연타 / 늦게 도착한 중복 입력 | 버튼 요청에 누를 때 화면에 있던 `token`(상태가 바뀔 때마다 1씩 오름)을 함께 보내고, 지금 token과 다르면 무시한다 (I9). 정수가 아닌 token(JSON `false` 등)도 무시. HTTP 버튼 경로에서 token이 없거나 `null`이면 400 (`sos`·`admin_reset`만 예외) | C 쪽 대응함 (`test_i9_wrong_step_or_stale_token_ignored`, HTTP `test_http_wizard_bool_token_ignored`, `test_http_missing_token_rejected`). D는 응답을 기다리는 동안 버튼을 막는다 |
 | E9 | 오탐이 잦아 이용자가 습관적으로 "확인했습니다"를 누름 | 재검사는 반드시 다시 돌고, 3회 실패면 관리자 호출 | 부분 대응. **현장 지표 F3로 오탐률을 측정해야 한다** |
 | E10 | 짙은 선팅·어두운 실내 | 화면 **전체** 평균 밝기가 낮으면 health `too_dark` → fault → WARN_UNKNOWN ("유리창을 내린 뒤 다시 시도"). 배경은 밝고 창문만 짙게 선팅된 경우는 `too_dark`에 걸리지 않아 empty로 통과할 수 있다 (`node/health.py` 전체 평균만 봄) | **부분 대응** (전체 암전만 감지. 창문 국소 선팅은 보류) |
-| E11 | 정적 장면에서 `frozen_frame` 반복 (현장 B_fault 167틱, RGB_fault 89틱) | `health.freeze_frames` 기본값 1 → 현장 설정에서 15로 | (예정) Unit 4 |
+| E11 | 정적 장면에서 `frozen_frame` 반복 (현장 B_fault 167틱, RGB_fault 89틱) | `health.freeze_frames` 기본값 1 → 현장 설정에서 15로 (`test_field_nodes_use_wizard_timing`). **가끔 차이가 기준(0.5) 아래로 떨어지는 경우만 막는다.** 빈 차처럼 장면이 계속 정지해 프레임 차이가 늘 0.5 미만이면 15장 뒤에도 FAULT가 난다 → 현장 노드의 10초 지표 줄 `diff 최소..최대`(빈 차에서)를 보고 `freeze_diff_threshold`를 다시 정해야 한다 | 부분 대응 |
 | E12 | 증거 사진 업로드 실패·지연 | 사진 없이 빨강. 판정(UDP)에는 영향 없음 | (예정) Unit 5 |
 | E13 | 관리자 리셋을 아무나 누를 수 있음 | 인증 없음 | **보류** (관리자 알림·인증 수단 미정, DEC-008 미확정 항목과 같음) |
 | E14 | 증거 사진의 개인정보 | 감지한 객체의 박스 영역만 잘라 보낸다. C 메모리에만 두고 다음 검사 시작·Q1 복귀 시 지운다. 파일로 저장하지 않는다 | (예정) Unit 5 |
