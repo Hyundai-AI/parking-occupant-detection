@@ -25,15 +25,27 @@ COCO80 = (
 
 # ---- 순수 함수 (모델 없이 단위 테스트) ----------------------------
 
-def letterbox(img: np.ndarray, size: int, pad_value: int = 114) -> tuple[np.ndarray, float, int, int]:
-    """비율을 유지하며 크기를 줄이고 size x size로 여백을 채운다.
+def input_hw(size: int | tuple[int, int] | list[int]) -> tuple[int, int]:
+    """모델 입력 크기를 (높이, 너비)로. 정수 하나면 정사각형 (예: 320 -> (320, 320)),
+    두 개면 [높이, 너비] 순서다 (ultralytics imgsz와 ONNX 입력 [1, 3, H, W]와 같은 순서, 예: [256, 640])."""
+    if isinstance(size, int):
+        return size, size
+    hw = tuple(int(v) for v in size)
+    if len(hw) != 2:
+        raise ValueError(f"input size must be an int or [height, width], got {size!r}")
+    return hw  # type: ignore[return-value]
+
+
+def letterbox(img: np.ndarray, size: int | tuple[int, int], pad_value: int = 114) -> tuple[np.ndarray, float, int, int]:
+    """비율을 유지하며 크기를 줄이고 입력 크기(정사각형 size x size 또는 (높이, 너비))로 여백을 채운다.
     (여백을 채운 BGR 이미지, 배율, pad_x, pad_y)를 반환한다."""
+    th, tw = input_hw(size)
     h, w = img.shape[:2]
-    scale = min(size / w, size / h)
+    scale = min(tw / w, th / h)
     nw, nh = round(w * scale), round(h * scale)
     resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) else img
-    pad_x, pad_y = (size - nw) // 2, (size - nh) // 2
-    out = np.full((size, size, 3), pad_value, np.uint8)
+    pad_x, pad_y = (tw - nw) // 2, (th - nh) // 2
+    out = np.full((th, tw, 3), pad_value, np.uint8)
     out[pad_y:pad_y + nh, pad_x:pad_x + nw] = resized
     return out, scale, pad_x, pad_y
 

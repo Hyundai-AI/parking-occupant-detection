@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from psafe.common.packets import FramePacket
-from psafe.node.detectors.yolo_onnx import COCO80, decode, letterbox, names_from_metadata, nms, to_blob
+from psafe.node.detectors.yolo_onnx import COCO80, decode, input_hw, letterbox, names_from_metadata, nms, to_blob
 
 NAMES = ["person", "car"]
 
@@ -86,3 +86,64 @@ def test_real_model_loads_and_runs():
     d = det.predict(FramePacket(0, 0.0, "t", img))
     assert d.objects == () or all(0 <= v <= 1 for o in d.objects for v in o.bbox)
     assert d.infer_ms > 0
+
+
+# ---- 직사각형 입력 (예: 팀 모델 yolo26n 256x640) ----------------------------
+
+RECT_WEIGHTS = Path("yoloModels/yolo26n_640_v1_person_256x640.onnx")
+
+
+def test_input_hw_accepts_int_and_height_width():
+    assert input_hw(320) == (320, 320)
+    assert input_hw([256, 640]) == (256, 640)       # [높이, 너비]: ultralytics imgsz·ONNX [1,3,H,W]와 같은 순서
+    assert input_hw((256, 640)) == (256, 640)
+    with pytest.raises(ValueError):
+        input_hw([256, 640, 3])
+
+
+def test_letterbox_rect_from_4_3_camera():
+    # 카메라 1280x960 -> 256x640: 높이가 먼저 닿음, 배율 256/960, 좌우 여백
+    img = np.zeros((960, 1280, 3), np.uint8)
+    out, scale, px, py = letterbox(img, (256, 640))
+    assert out.shape == (256, 640, 3)
+    assert scale == pytest.approx(256 / 960) and py == 0
+    assert px == (640 - round(1280 * 256 / 960)) // 2
+
+
+def test_letterbox_rect_from_wide_crop():
+    # 데이터셋과 같은 창문 크롭 1280x528 -> 256x640: 배율 256/528, 좌우 여백이 작다
+    img = np.zeros((528, 1280, 3), np.uint8)
+    out, scale, px, py = letterbox(img, (256, 640))
+    assert out.shape == (256, 640, 3)
+    assert scale == pytest.approx(256 / 528) and py == 0 and 0 < px < 20
+
+
+def test_letterbox_square_unchanged_when_given_as_pair():
+    img = np.zeros((480, 640, 3), np.uint8)
+    a = letterbox(img, 320)
+    b = letterbox(img, (320, 320))
+    assert a[0].shape == b[0].shape and a[1:] == b[1:]
+
+
+def test_decode_undoes_rect_letterbox():
+    # 1280x960 이미지 -> (256, 640): 배율 s = 256/960, 좌우 여백 px. 원본 기준 사람 (400..800, 300..900)
+    img = np.zeros((960, 1280, 3), np.uint8)
+    _, s, px, py = letterbox(img, (256, 640))
+    x1, y1, x2, y2 = 400 * s + px, 300 * s + py, 800 * s + px, 900 * s + py
+    out = raw(((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, 0.9, 0.05))
+    (d,) = decode(out, NAMES, 0.25, 0.45, s, px, py, 1280, 960)
+    assert d.bbox == pytest.approx((400 / 1280, 300 / 960, 800 / 1280, 900 / 960), abs=1e-3)
+
+
+@pytest.mark.skipif(not RECT_WEIGHTS.exists(), reason=f"{RECT_WEIGHTS} not found (run from repo root)")
+def test_real_rect_model_loads_and_runs():
+    pytest.importorskip("onnxruntime")
+    from psafe.node.detectors.yolo_onnx import YoloOnnxDetector
+    det = YoloOnnxDetector(str(RECT_WEIGHTS))
+    det.load()
+    det.warmup()
+    assert det.input_size == (256, 640) and det.names == ["person"]
+    d = det.predict(FramePacket(0, 0.0, "t", np.full((960, 1280, 3), 114, np.uint8)))
+    assert d.infer_ms > 0 and all(0 <= v <= 1 for o in d.objects for v in o.bbox)
+    with pytest.raises(ValueError, match="height, width"):
+        YoloOnnxDetector(str(RECT_WEIGHTS), input_size=320).load()   # 설정과 모델이 다르면 시작 전에 거부
