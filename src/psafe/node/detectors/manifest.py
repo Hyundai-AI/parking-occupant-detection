@@ -9,7 +9,7 @@ config에는 배치 위치마다 달라지는 값(conf_threshold, class_map, cla
     {
       "schema": 1,
       "id": "y8n_320_incar_v1",
-      "imgsz": 320,
+      "imgsz": 320,                       # 정사각형. 직사각형은 [높이, 너비] (ultralytics imgsz와 같은 순서)
       "names": ["person"],
       "box_units": "normalized",          # 출력 박스 좌표: "pixel"(0..imgsz) | "normalized"(0..1)
       "output_layout": "chw",             # "chw" = (1, 4+nc, N) | "hwc" = (1, N, 4+nc)
@@ -51,7 +51,7 @@ class FileEntry:
 class ModelManifest:
     path: Path
     id: str
-    imgsz: int
+    imgsz: int | tuple[int, int]          # 정사각형이면 int, 직사각형이면 (높이, 너비)
     names: tuple[str, ...]
     box_units: str
     output_layout: str
@@ -59,6 +59,11 @@ class ModelManifest:
     build_tensorflow: str | None = None
     tpu_ops: int | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
+
+    @property
+    def input_hw(self) -> tuple[int, int]:
+        """모델 입력 (높이, 너비)."""
+        return (self.imgsz, self.imgsz) if isinstance(self.imgsz, int) else self.imgsz
 
     @classmethod
     def load(cls, path: str | Path) -> "ModelManifest":
@@ -84,9 +89,7 @@ class ModelManifest:
 
         if need("schema", int) != SCHEMA:
             raise ManifestError(f"{path}: schema {raw['schema']} not supported (expected {SCHEMA})")
-        imgsz = need("imgsz", int)
-        if imgsz <= 0:
-            raise ManifestError(f"{path}: imgsz must be positive")
+        imgsz = _parse_imgsz(need("imgsz", (int, list)), path)
         names = need("names", list)
         if not names or not all(isinstance(n, str) and n for n in names):
             raise ManifestError(f"{path}: 'names' must be a non-empty list of strings")
@@ -116,6 +119,17 @@ class ModelManifest:
         tf_ver = build.get("tensorflow")
         return cls(path, str(raw.get("id", path.parent.name)), imgsz, tuple(n.replace(" ", "_") for n in names),
                    box_units, layout, files, str(tf_ver) if tf_ver is not None else None, tpu_ops, raw)
+
+
+def _parse_imgsz(v: Any, path: Path) -> int | tuple[int, int]:
+    """320 또는 [256, 640](높이, 너비). [h, h]처럼 정사각형이면 int로 접는다."""
+    vals = [v] if isinstance(v, int) else v
+    ok = len(vals) == (1 if isinstance(v, int) else 2) and all(
+        isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in vals)
+    if not ok:
+        raise ManifestError(f"{path}: imgsz must be a positive int or [height, width], got {v!r}")
+    h, w = vals[0], vals[-1]
+    return h if h == w else (h, w)
 
 
 def default_manifest_path(weights: str | Path) -> Path:

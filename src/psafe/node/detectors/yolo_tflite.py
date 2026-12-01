@@ -57,12 +57,15 @@ def dequantize(q: np.ndarray, spec: TensorSpec) -> np.ndarray:
     return np.array(q, dtype=np.float32, copy=True)
 
 
-def to_chw_pixels(y: np.ndarray, layout: str, box_units: str, imgsz: int) -> np.ndarray:
-    """출력을 yolo_common.decode가 기대하는 (1, 4+nc, N), 입력 픽셀 좌표로 맞춘다. y는 이미 복사본."""
+def to_chw_pixels(y: np.ndarray, layout: str, box_units: str, input_hw: tuple[int, int]) -> np.ndarray:
+    """출력을 yolo_common.decode가 기대하는 (1, 4+nc, N), 입력 픽셀 좌표로 맞춘다. y는 이미 복사본.
+    normalized 좌표는 축마다 따로 되돌린다: cx·w는 너비, cy·h는 높이 (직사각형 입력)."""
     if layout == "hwc":
         y = np.ascontiguousarray(y.transpose(0, 2, 1))
     if box_units == "normalized":
-        y[:, :4, :] *= imgsz
+        h, w = input_hw
+        y[:, [0, 2], :] *= w                # cx, w
+        y[:, [1, 3], :] *= h                # cy, h
     return y
 
 
@@ -118,7 +121,7 @@ class YoloTFLiteDetector(Detector):
 
         self._lut = input_lut(self._in) if self._in.quantized else None
         self.names = [self.class_map.get(n, n) for n in m.names]
-        self.input_size = m.imgsz
+        self.input_size = m.imgsz             # 정사각형이면 int, 직사각형이면 (높이, 너비) — yolo_onnx와 같은 규칙
         log.info("loaded %s (manifest %s): input %s %s, output %s, %d classes",
                  wpath, m.id, self._in.shape, self._in.dtype, self._out.shape, len(m.names))
         self._loaded = True
@@ -156,10 +159,10 @@ class YoloTFLiteDetector(Detector):
                         m.build_tensorflow, pkg, ver)
 
     def _check_tensors(self, m: ModelManifest) -> None:
-        S, nc = m.imgsz, len(m.names)
+        (H, W), nc = m.input_hw, len(m.names)
         self._in = i = self.engine.input_spec()
-        if i.shape != (1, S, S, 3):
-            raise ManifestError(f"{self.weights}: input shape {i.shape}, expected (1, {S}, {S}, 3) from manifest imgsz")
+        if i.shape != (1, H, W, 3):
+            raise ManifestError(f"{self.weights}: input shape {i.shape}, expected (1, {H}, {W}, 3) from manifest imgsz")
         if i.dtype not in INPUT_DTYPES:
             raise ManifestError(f"{self.weights}: input dtype {i.dtype} not supported ({INPUT_DTYPES})")
         if np.issubdtype(i.dtype, np.integer) and not i.quantized:
@@ -189,8 +192,8 @@ class YoloTFLiteDetector(Detector):
         t0 = time.perf_counter()   # 측정용일 뿐, 판단에는 쓰지 않는다
         img = pkt.image
         h, w = img.shape[:2]
-        S = self.input_size
-        boxed, scale, px, py = letterbox(img, S)
+        hw = self.manifest.input_hw
+        boxed, scale, px, py = letterbox(img, hw)
         rgb = boxed[:, :, ::-1]
         x = self._lut[rgb][None] if self._lut is not None else (rgb.astype(np.float32) / 255.0)[None]
 
@@ -198,7 +201,7 @@ class YoloTFLiteDetector(Detector):
         (raw,) = self.engine.invoke(x)          # 예외는 그대로 올린다 -> process_frame이 FAULT로 바꾼다
         self.last_invoke_ms = (time.perf_counter() - t1) * 1000
 
-        y = to_chw_pixels(dequantize(raw, self._out), self.manifest.output_layout, self.manifest.box_units, S)
+        y = to_chw_pixels(dequantize(raw, self._out), self.manifest.output_layout, self.manifest.box_units, hw)
         objs = decode(y, self.names, self.conf_threshold, self.iou_threshold, scale, px, py, w, h)
         if self.classes is not None:
             objs = [o for o in objs if o.cls in self.classes]
