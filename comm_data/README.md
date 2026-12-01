@@ -20,7 +20,7 @@
 | [comm_bench/results/figures/](comm_bench/results/figures/) | 결과 그래프 PNG 6장 |
 | [comm_bench/dashboard/index.html](comm_bench/dashboard/index.html) | 인터랙티브 대시보드 페이지 원본 (대시보드 링크는 별도 공유) |
 | [mqtt_cam/](mqtt_cam/) | 카메라 통합 코드 (`ir_sender.py`, `fusion_receiver.py`)와 테스트 로그 |
-| `setup_rdp.sh`, `handoff_prompt.md` | 원격 데스크톱(xrdp) 설정 스크립트와 안내 프롬프트 |
+| `setup_rdp.sh` | 원격 데스크톱(xrdp) 설정 스크립트 |
 
 ## 빠르게 다시 해 보기
 
