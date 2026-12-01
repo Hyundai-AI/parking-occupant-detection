@@ -7,7 +7,8 @@ import pytest
 
 from psafe.node.app import build
 from psafe.common.clock import FakeClock, RealClock
-from psafe.common.config import ConfigError, FsmConfig, parse_config
+from psafe.common.config import ConfigError
+from psafe.node.config import FsmConfig, parse_config
 from psafe.common.packets import Decision, Detection, FrameDetections, State, unsafe
 from psafe.common.messages import Control, Report, decode, encode
 from psafe.node.link import NodeLink

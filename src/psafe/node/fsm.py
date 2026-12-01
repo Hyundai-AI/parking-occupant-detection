@@ -18,7 +18,7 @@
 
 import logging
 
-from psafe.common.config import FsmConfig
+from psafe.node.config import FsmConfig
 from psafe.common.packets import Decision, FrameDetections, State, unsafe
 from psafe.node.roi import Roi
 

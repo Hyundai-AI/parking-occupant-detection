@@ -1,4 +1,4 @@
-from psafe.common.config import load_config
+from psafe.node.config import load_config
 
 
 def test_default_config_loads():

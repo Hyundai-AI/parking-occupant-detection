@@ -2,7 +2,7 @@
 
 import pytest
 
-from psafe.common.config import parse_config
+from psafe.node.config import parse_config
 from psafe.node.app import build
 from psafe.node.detectors.dummy import DummyDetector
 from psafe.node.sources.scenario import parse_scenario

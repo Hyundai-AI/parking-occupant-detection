@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import yaml
 
-from psafe.common.config import HealthConfig
+from psafe.node.config import HealthConfig
 from psafe.common.packets import FramePacket
 from psafe.node.health import HealthMonitor
 from psafe.node.scenario_check import check, config_for_scenario

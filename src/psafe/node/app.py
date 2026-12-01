@@ -4,7 +4,8 @@
 from dataclasses import dataclass
 
 from psafe.common.clock import Clock, FakeClock, RealClock
-from psafe.common.config import AppConfig, parse_address
+from psafe.common.config import parse_address, require_ip
+from psafe.node.config import AppConfig
 from psafe.node.link import NodeLink
 from psafe.common.transport import Transport, UdpTransport
 from psafe.node.confirm import ConfirmTracker
@@ -45,8 +46,12 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
     link = confirm = None
     if cfg.link is not None:
         lc = cfg.link
+        hub = parse_address(lc.hub)
+        if transport is None:             # 실제 UDP: 이름 주소는 보낼 때마다 조회되므로 IP만 받는다
+            require_ip(hub, "link.hub")
+            transport = UdpTransport(require_ip(parse_address(lc.bind), "link.bind"))
         link = NodeLink(
-            lc.node, transport or UdpTransport(parse_address(lc.bind)), parse_address(lc.hub), clock,
+            lc.node, transport, hub, clock,
             hub_node=lc.hub_node, timeout_s=lc.node_timeout_ms / 1000.0,
         )
         confirm = ConfirmTracker(lc.confirm_frames)

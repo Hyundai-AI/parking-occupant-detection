@@ -17,7 +17,8 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 
 from psafe.common.clock import Clock, FakeClock, RealClock
-from psafe.common.config import HubAppConfig, parse_address
+from psafe.common.config import parse_address, require_ip
+from psafe.hub.config import HubAppConfig
 from psafe.common.verdict import NodeView, Verdict, VerdictKind
 from psafe.common.messages import MAX_SEQ, Control, Report, decode, encode, new_boot_id
 from psafe.common.peer import PeerTracker
@@ -50,8 +51,11 @@ class Hub:
         self.clock = clock
         self.node = h.node
         self.boot = new_boot_id()
-        self.transport = transport or UdpTransport(parse_address(h.bind))
         self.peers: dict[str, Address] = {n.name: parse_address(n.address) for n in h.nodes}
+        if transport is None:             # 실제 UDP: 이름 주소는 보낼 때마다 조회되므로 IP만 받는다
+            for name, addr in self.peers.items():
+                require_ip(addr, f"hub.nodes[{name}].address")
+        self.transport = transport or UdpTransport(require_ip(parse_address(h.bind), "hub.bind"))
         self.tracker: PeerTracker[Report] = PeerTracker(h.node_timeout_ms / 1000.0, expected=set(self.peers))
         self.aggregator = Aggregator(
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,
@@ -116,18 +120,22 @@ class Hub:
         """노드 -> C 전달 시간의 상한 = 왕복 시간 (E-21). 모두 C 시계의 길이로만 계산한다:
             RTT = (Report 받은 시각 - echo한 Control을 보낸 시각) - 노드가 들고 있던 시간
         한 방향 지연은 왕복 시간보다 클 수 없다. echo가 없거나 모르는 seq면 None (= 근거 나이를 모름)."""
-        if r.echo_seq is None or r.echo_seq not in self._sent:
+        with self._lock:
+            sent_at = None if r.echo_seq is None else self._sent.get(r.echo_seq)
+        if sent_at is None:
             self._count("no_echo")
             return None
-        rtt = (now - self._sent[r.echo_seq]) - r.echo_hold_ms / 1000.0
+        rtt = (now - sent_at) - r.echo_hold_ms / 1000.0
         return max(0.0, rtt)
 
     def send_control(self, confirm_id: int | None) -> None:
-        self._seq = (self._seq + 1) % (MAX_SEQ + 1)
-        self._sent[self._seq] = self.clock.now()
-        while len(self._sent) > SENT_HISTORY:
-            self._sent.popitem(last=False)
-        data = encode(Control(self.node, self.boot, self._seq, confirm_id))
+        with self._lock:
+            self._seq = (self._seq + 1) % (MAX_SEQ + 1)
+            seq = self._seq
+            self._sent[seq] = self.clock.now()
+            while len(self._sent) > SENT_HISTORY:
+                self._sent.popitem(last=False)
+        data = encode(Control(self.node, self.boot, seq, confirm_id))
         for addr in self.peers.values():
             self.transport.send(data, addr)
 
@@ -136,8 +144,14 @@ class Hub:
         views = tuple(NodeView(n, False, None, 0, "shutdown", None, None) for n in self.peers)
         return Verdict(VerdictKind.UNKNOWN, "shutdown", views, None, now)
 
+    def snapshot_counts(self) -> tuple[dict[str, int], dict[str, int]]:
+        """수신·거부 카운터의 스레드 안전한 스냅샷."""
+        with self._lock:
+            return dict(self.tracker.counts), dict(self.counts)
+
     def _count(self, key: str) -> None:
-        self.counts[key] = self.counts.get(key, 0) + 1
+        with self._lock:
+            self.counts[key] = self.counts.get(key, 0) + 1
 
 
 class HubRunner:
@@ -191,8 +205,9 @@ class HubRunner:
                     hub.send_control(None)
                 except Exception:
                     log.exception("final control failed")
+        rx_counts, rej_counts = hub.snapshot_counts()
         log.info("hub done: %d heartbeats, rx %s, rejected %s%s",
-                 r.heartbeats, hub.tracker.counts, hub.counts, f", error: {r.error}" if r.error else "")
+                 r.heartbeats, rx_counts, rej_counts, f", error: {r.error}" if r.error else "")
         return r
 
     def _guard(self, name, fn):
@@ -222,8 +237,9 @@ class HubRunner:
                 return
             if now >= next_metrics:
                 v = self._latest
+                rx_counts, rej_counts = hub.snapshot_counts()
                 log.info("status: %s | rx %s | rejected %s",
-                         f"{v.kind.value} ({v.reason})" if v else "-", hub.tracker.counts, hub.counts)
+                         f"{v.kind.value} ({v.reason})" if v else "-", rx_counts, rej_counts)
                 next_metrics = now + self.metrics_interval_s
             keep = True
             for o in hub.outputs:

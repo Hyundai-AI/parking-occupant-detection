@@ -7,7 +7,7 @@
 
 import numpy as np
 
-from psafe.common.config import HealthConfig
+from psafe.node.config import HealthConfig
 from psafe.common.packets import FramePacket
 
 STEP = 4  # 가로·세로 4픽셀마다 1개만 본다

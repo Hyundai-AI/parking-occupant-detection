@@ -3,7 +3,8 @@
 import pytest
 
 from psafe.common.clock import FakeClock
-from psafe.common.config import ConfigError, is_hub_config, load_hub_config, parse_hub_config
+from psafe.common.config import ConfigError, is_hub_config
+from psafe.hub.config import load_hub_config, parse_hub_config
 from psafe.common.packets import State
 from psafe.common.verdict import VerdictKind as K
 from psafe.hub import Hub

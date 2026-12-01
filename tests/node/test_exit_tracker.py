@@ -2,7 +2,8 @@
 
 import pytest
 
-from psafe.common.config import ConfigError, ExitTrackerConfig, load_config, parse_config
+from psafe.common.config import ConfigError
+from psafe.node.config import ExitTrackerConfig, load_config, parse_config
 from psafe.common.packets import Detection, FrameDetections
 from psafe.node.exit_tracker import ExitTracker
 
