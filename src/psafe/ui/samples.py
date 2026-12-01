@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from psafe.common.packets import State
-from psafe.common.verdict import NodeView, Verdict, VerdictKind
+from psafe.common.verdict import NodeView, Verdict, VerdictKind, WizardInfo, WizardStep
 from psafe.ui.contract import StateMessage, to_dict
 from psafe.ui.output_fsm import OutputFsm
 from psafe.ui.state_server import compose
@@ -34,6 +34,15 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
     return compose(fsm.step(v, now), v, seq, SENT_AT, EXTERIOR)
 
 
+def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
+            actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
+            unknown: tuple[str, ...] = ()) -> StateMessage:
+    """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
+    info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions)
+    v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
+    return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
+
+
 def sample_messages() -> dict[str, StateMessage]:
     clear = (_node("A", State.CLEAR), _node("B", State.CLEAR), _node("RGB", State.CLEAR, age=340.0))   # CLEAR면 count는 0 (Report 규칙)
     starting = compose(OutputFsm().frame(), None, 0, SENT_AT, EXTERIOR)
@@ -47,6 +56,20 @@ def sample_messages() -> dict[str, StateMessage]:
                          (clear[0], _node("B", State.OCCUPIED, 1, "person_in_roi"), clear[2]), 103),
         "unknown": _msg(VerdictKind.UNKNOWN, "A_timeout", (_node("A", None), *clear[1:]), 104),
         "rgb_lost": _msg(VerdictKind.UNKNOWN, "RGB_timeout", (*clear[:2], _node("RGB", None)), 105),
+        # ---- 터치 위저드 (docs/SCENARIOS.md) ----
+        "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 201, ("q1_yes", "q1_no")),
+        "wizard_detecting": _wizard(WizardStep.DETECTING, VerdictKind.CHECKING, "inspecting", clear, 202),
+        "wizard_pass_q2": _wizard(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed", clear, 203, ("q2_yes", "q2_no")),
+        "wizard_permit": _wizard(WizardStep.PERMIT, VerdictKind.EMPTY, "confirmed", clear, 204),
+        "wizard_warn_occupied": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B",
+                                        (clear[0], _node("B", State.OCCUPIED, 1, "person_in_roi"), clear[2]), 205,
+                                        ("recheck", "cancel"), failures=1, occupied=("B",)),
+        "wizard_warn_unknown": _wizard(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout",
+                                       (_node("A", None), *clear[1:]), 206, ("recheck", "cancel"),
+                                       failures=1, unknown=("A",)),
+        "wizard_call_admin": _wizard(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted",
+                                     (clear[0], _node("B", State.OCCUPIED, 1, "person_in_roi"), clear[2]), 207,
+                                     ("admin_reset",), failures=3, occupied=("B",)),
     }
 
 

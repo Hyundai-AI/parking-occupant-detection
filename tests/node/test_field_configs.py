@@ -33,11 +33,11 @@ def test_field_node_config_needs_real_hub_ip(path):
 def test_field_node_config_builds_once_ips_are_filled(path):
     c = build(parse_config(fill_ips(read_yaml(path))))
     assert c.link is not None and c.link.hub == ("127.0.0.1", 5005)
-    assert (c.exit_tracker is not None) == path.endswith("node_rgb.yaml")
+    assert c.exit_tracker is None                     # 터치 위저드: RGB도 사람만 본다 (차량·퇴장 계수 없음)
 
 
-@pytest.mark.parametrize("path", NODES[:2])
-def test_interior_nodes_use_team_model_in_repo(path):
+@pytest.mark.parametrize("path", NODES)
+def test_nodes_use_team_model_in_repo(path):
     weights = read_yaml(path)["model"]["options"]["weights"]
     assert Path(weights).is_file(), f"{weights} not in repo (run tests from repo root)"
 
@@ -52,3 +52,11 @@ def test_field_hub_config_needs_real_node_ips():
         build_hub(parse_hub_config(data))
     hub = build_hub(parse_hub_config(fill_ips(data)))
     assert hub.peers == {"A": ("127.0.0.2", 5006), "B": ("127.0.0.3", 5007), "RGB": ("127.0.0.4", 5008)}
+
+
+@pytest.mark.parametrize("path", NODES)
+def test_field_nodes_use_wizard_timing(path):
+    # 현장 RTT 약 800 ms에 맞춘 잠정값 (SCENARIOS §5). 정적 장면 FAULT 빈발 대응
+    cfg = parse_config(read_yaml(path))
+    assert cfg.link.node_timeout_ms == 2500 and cfg.link.confirm_frames == 10
+    assert cfg.health.freeze_frames == 15

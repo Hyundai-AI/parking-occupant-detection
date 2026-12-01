@@ -36,6 +36,32 @@ class CycleInfo:
     permit_allowed: bool = True  # 이 사이클 상태에서 허가 허용 여부 (INSPECTING=False, CONFIRMED=True, STANDBY=설정)
 
 
+class WizardStep(str, Enum):
+    """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
+    Q1 = "Q1"                          # "사람이 다 나갔습니까?" (시작 화면, 노랑)
+    DETECTING = "DETECTING"            # Q1 예 이후 새 프레임으로 검사 중 (노랑)
+    PASS_Q2 = "PASS_Q2"                # 모든 카메라 empty -> "주차하시겠습니까?" (초록, 허가 없음)
+    PERMIT = "PERMIT"                  # Q2 예 -> 입고 허가 (초록, 허가)
+    WARN_OCCUPIED = "WARN_OCCUPIED"    # 한 대라도 감지 -> 확인 후 재검사 (빨강)
+    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) (빨강)
+    CALL_ADMIN = "CALL_ADMIN"          # 연속 실패 한도 도달 또는 SOS (빨강)
+
+
+@dataclass(frozen=True, slots=True)
+class WizardInfo:
+    """위저드 스냅샷. token은 상태가 바뀔 때마다 1씩 오른다: D는 버튼을 누를 때 본 token을
+    함께 보내고, C는 token이 다르면 그 입력을 무시한다 (연타·늦은 중복 입력, SCENARIOS I9)."""
+    step: WizardStep
+    token: int
+    permit: bool                       # PERMIT에서만 True
+    failures: int                      # 최초 검사 포함 연속 실패 횟수 (PASS_Q2·취소·리셋에서 0)
+    max_retries: int                   # failures가 이 값에 닿으면 CALL_ADMIN
+    reason: str                        # 예: q1, inspecting, confirmed, person_A, confirm_timeout, retries_exhausted, sos
+    occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
+    unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
+    actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
+
+
 @dataclass(frozen=True, slots=True)
 class NodeView:
     """C가 본 노드 하나의 상태. 화면에 노드별로 보여 줄 내용."""
@@ -57,8 +83,13 @@ class Verdict:
     confirm_id: int | None            # 현재 확인 번호 (A·B에게 보내는 값)
     decided_at: float                 # C의 Clock 기준
     cycle: CycleInfo | None = None    # 상위 차량 검사 사이클 정보 (CycleFSM 활성화 시)
+    wizard: WizardInfo | None = None  # 터치 위저드 정보 (WizardFSM 활성화 시)
 
     @property
     def safe(self) -> bool:
-        return self.kind == VerdictKind.EMPTY and (self.cycle is None or self.cycle.permit_allowed)
+        return (
+            self.kind == VerdictKind.EMPTY
+            and (self.cycle is None or self.cycle.permit_allowed)
+            and (self.wizard is None or self.wizard.permit)
+        )
 

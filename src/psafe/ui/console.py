@@ -2,14 +2,14 @@
 
     outputs:
       - name: console
-        options: { every: false }     # true면 하트비트마다, false면 (판정, 사유, 노드별 인원, 검사 사이클)이 바뀔 때만
+        options: { every: false }     # true면 하트비트마다, false면 (판정, 사유, 노드별 인원, 검사 사이클, 위저드)이 바뀔 때만
 """
 
 import logging
 
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.common.packets import State
-from psafe.common.verdict import CycleInfo, Verdict, VerdictKind
+from psafe.common.verdict import CycleInfo, Verdict, VerdictKind, WizardInfo
 
 log = logging.getLogger("psafe.ui.console")
 
@@ -30,7 +30,10 @@ class ConsoleVerdictOutput(VerdictOutput):
     def show(self, verdict: Verdict) -> None:
         c = verdict.cycle
         cycle_key = None if c is None else (c.state, c.reason, c.car_present, c.peak_inside, c.exited, c.stuck)
-        key = (verdict.kind, verdict.reason, tuple((n.node, n.alive, n.count) for n in verdict.nodes), cycle_key)
+        w = verdict.wizard
+        wizard_key = None if w is None else (w.step, w.token)
+        key = (verdict.kind, verdict.reason, tuple((n.node, n.alive, n.count) for n in verdict.nodes),
+               cycle_key, wizard_key)
         if not self.every and key == self._last:
             return
         self._last = key
@@ -49,8 +52,20 @@ def format_verdict(v: Verdict) -> str:
             parts.append(f"{n.node}: {n.count}명 {n.state.value} {why}{age}")
     cid = "-" if v.confirm_id is None else str(v.confirm_id)
     cycle = "" if v.cycle is None else f" | {format_cycle(v.cycle)}"
-    return (f"[{v.kind.value:<8}] {_LABELS[v.kind]} ({v.reason}) | {' | '.join(parts)}{cycle}"
+    wizard = "" if v.wizard is None else f" | {format_wizard(v.wizard)}"
+    return (f"[{v.kind.value:<8}] {_LABELS[v.kind]} ({v.reason}) | {' | '.join(parts)}{cycle}{wizard}"
             f" | confirm={cid} t={v.decided_at:.2f}")
+
+
+def format_wizard(w: WizardInfo) -> str:
+    """위저드 요약. 예: wizard=WARN_OCCUPIED(person_B) fail=1/3 token=4 occupied=B"""
+    extra = ""
+    if w.occupied_nodes:
+        extra += f" occupied={','.join(w.occupied_nodes)}"
+    if w.unknown_nodes:
+        extra += f" unknown={','.join(w.unknown_nodes)}"
+    permit = " PERMIT" if w.permit else ""
+    return f"wizard={w.step.value}({w.reason}) fail={w.failures}/{w.max_retries} token={w.token}{extra}{permit}"
 
 
 def format_cycle(c: CycleInfo) -> str:

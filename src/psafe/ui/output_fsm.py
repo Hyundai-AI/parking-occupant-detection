@@ -12,6 +12,15 @@
     UNKNOWN            판정 UNKNOWN                     BLOCKED   red     X          unknown
     SHUTDOWN           C 종료 (판정 사유 shutdown)       BLOCKED   red     X          -
 
+    터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
+    Q1                 사람이 다 나갔습니까?             WARNING   yellow  X          -
+    DETECTING          검사 중                          WARNING   yellow  X          checking
+    PASS_Q2            사람 없음 -> 주차하시겠습니까?     IDLE      green   X          confirmed
+    PERMIT             입고 허가                        IDLE      green   O          -
+    WARN_OCCUPIED      감지 -> 확인 후 재검사            BLOCKED   red     X          occupied
+    WARN_UNKNOWN       확인 불가                        BLOCKED   red     X          unknown
+    CALL_ADMIN         관리자 호출                      BLOCKED   red     X          -
+
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
        IDLE과 CONFIRMED는 판정이 같고(EMPTY) 이름·문구만 다르다. 시스템은 차가 들어왔는지 모르므로
@@ -40,7 +49,18 @@ class OutState(str, Enum):
     OCCUPIED_BLOCKED = "OCCUPIED_BLOCKED"
     UNKNOWN = "UNKNOWN"
     SHUTDOWN = "SHUTDOWN"
+    # 터치 위저드 단계 (WizardStep과 같은 이름)
+    Q1 = "Q1"
+    DETECTING = "DETECTING"
+    PASS_Q2 = "PASS_Q2"
+    PERMIT = "PERMIT"
+    WARN_OCCUPIED = "WARN_OCCUPIED"
+    WARN_UNKNOWN = "WARN_UNKNOWN"
+    CALL_ADMIN = "CALL_ADMIN"
 
+
+# 운행 허가를 낼 수 있는 표시 상태 (판정 쪽 조건 Verdict.safe와 둘 다 맞아야 한다)
+PERMIT_STATES = (OutState.IDLE, OutState.CONFIRMED, OutState.PERMIT)
 
 # 엄격한 정도. 클수록 더 막는 쪽.
 SEVERITY: dict[OutState, int] = {
@@ -52,6 +72,13 @@ SEVERITY: dict[OutState, int] = {
     OutState.UNKNOWN: 3,
     OutState.STARTING: 3,
     OutState.SHUTDOWN: 3,
+    OutState.Q1: 1,
+    OutState.DETECTING: 1,
+    OutState.PASS_Q2: 0,
+    OutState.PERMIT: 0,
+    OutState.WARN_OCCUPIED: 3,
+    OutState.WARN_UNKNOWN: 3,
+    OutState.CALL_ADMIN: 3,
 }
 
 
@@ -81,7 +108,25 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.UNKNOWN: Look("BLOCKED", "확인할 수 없습니다", "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",
                            voice="unknown"),
     OutState.SHUTDOWN: Look("BLOCKED", "확인할 수 없습니다", "시스템이 멈췄습니다. 관리자에게 문의해 주세요."),
+    # ---- 터치 위저드 (문구 초안, DEC-006). 음성은 기존 녹음만 쓴다: 새 녹음(Q1 질문 등)은 make_voice에 추가 필요
+    OutState.Q1: Look("WARNING", "사람이 모두 내렸습니까?",
+                      "차량 안에 남은 사람이 없는지 확인한 뒤 눌러 주세요."),
+    OutState.DETECTING: Look("WARNING", "차량 내부를 확인하고 있습니다", "잠시만 기다려 주세요.", voice="checking"),
+    OutState.PASS_Q2: Look("IDLE", "사람이 감지되지 않았습니다", "주차하시겠습니까?", voice="confirmed"),
+    OutState.PERMIT: Look("IDLE", "입고를 시작합니다", "차량에서 떨어져 주세요."),
+    OutState.WARN_OCCUPIED: Look("BLOCKED", "차량 안에서 무언가 감지되었습니다",
+                                 "차량 안을 직접 확인한 뒤 '확인했습니다'를 눌러 주세요. 다시 검사합니다.",
+                                 action="check_inside", voice="occupied"),
+    OutState.WARN_UNKNOWN: Look("BLOCKED", "차량 내부를 확인할 수 없습니다",
+                                "유리창을 내린 뒤 '다시 검사'를 눌러 주세요.", action="open_window", voice="unknown"),
+    # 실제 관리자 알림은 아직 없다 (DEC-008 미정): "호출했습니다"라고 쓰지 않는다
+    OutState.CALL_ADMIN: Look("BLOCKED", "관리자의 확인이 필요합니다",
+                              "확인을 마치지 못했습니다. 관리자가 확인할 때까지 기다려 주세요.", action="call_admin"),
 }
+
+WIZARD_OUT_STATES = frozenset({"Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"})
+_WIZARD_STATES = {s: OutState(s) for s in ("Q1", "DETECTING", "PASS_Q2", "PERMIT",
+                                          "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")}
 
 
 @dataclass
@@ -151,14 +196,17 @@ class OutputFsm:
             self._on_enter(old, now)
         else:
             self._on_stay(now)
-        # 규칙 1: 허가는 판정 EMPTY + (CycleFSM 활성 시 사이클 허가)에서만. 표시 설정과 무관하게 고정.
-        cycle_ok = verdict.cycle is None or verdict.cycle.permit_allowed
-        permit = verdict.kind == VerdictKind.EMPTY and cycle_ok and self.state in (OutState.IDLE, OutState.CONFIRMED)
+        # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 PERMIT)과
+        # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
+        permit = verdict.safe and self.state in PERMIT_STATES
         return self.frame(permit, self._look_for(verdict))
 
     # ---- 상태 결정 ----------------------------------------------------------
 
     def _target(self, v: Verdict, now: float) -> OutState:
+        if v.wizard is not None and v.reason != "shutdown":
+            self._occupied_since = None
+            return _WIZARD_STATES[v.wizard.step.value]   # 위저드 단계가 곧 화면 (경고 단계는 모두 빨강)
         if v.kind != VerdictKind.OCCUPIED:
             self._occupied_since = None
         if v.kind == VerdictKind.EMPTY:

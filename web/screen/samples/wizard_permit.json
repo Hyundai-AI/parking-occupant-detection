@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "seq": 204,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "PERMIT",
+  "display": {
+    "level": "IDLE",
+    "color": "green",
+    "title": "입고를 시작합니다",
+    "message": "차량에서 떨어져 주세요.",
+    "action": null
+  },
+  "voice": {
+    "name": null,
+    "seq": 0
+  },
+  "signal": {
+    "light": "green",
+    "permit": true
+  },
+  "verdict": {
+    "kind": "EMPTY",
+    "reason": "confirmed"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 340.0
+    }
+  ],
+  "estimate": {
+    "interior": 0,
+    "exterior": 0
+  },
+  "wizard": {
+    "step": "PERMIT",
+    "token": 7,
+    "failures": 0,
+    "max_retries": 3,
+    "reason": "confirmed",
+    "actions": [],
+    "occupied_nodes": [],
+    "unknown_nodes": []
+  }
+}

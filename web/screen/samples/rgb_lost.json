@@ -54,5 +54,6 @@
   "estimate": {
     "interior": 0,
     "exterior": null
-  }
+  },
+  "wizard": null
 }

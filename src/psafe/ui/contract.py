@@ -13,6 +13,9 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 "받지 못한 것"과 같이 빨간 표시로 처리한다:
     - 초록(IDLE)은 판정이 EMPTY일 때만, 운행 허가(permit)는 EMPTY이고 초록일 때만
     - 화면 level과 color, 신호등 light는 서로 맞아야 한다 (IDLE=green, WARNING=yellow, BLOCKED=red)
+    - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 PASS_Q2·PERMIT에서만, 허가는 PERMIT에서만
+
+wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
 """
 
 import json
@@ -25,6 +28,9 @@ LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED":
 ACTIONS: tuple[str | None, ...] = (None, "check_inside", "open_window", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
+WIZARD_STEPS = ("Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")
+WIZARD_ACTIONS = ("q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset")
+WIZARD_GREEN = ("PASS_Q2", "PERMIT")
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).
 FAILSAFE_VOICE = "link_lost"
@@ -73,6 +79,19 @@ class Estimate:
 
 
 @dataclass(frozen=True, slots=True)
+class WizardMsg:
+    """터치 위저드 (C의 WizardInfo). 화면은 actions의 버튼만 그리고, 누를 때 token을 함께 보낸다."""
+    step: str
+    token: int
+    failures: int
+    max_retries: int
+    reason: str
+    actions: tuple[str, ...] = ()
+    occupied_nodes: tuple[str, ...] = ()
+    unknown_nodes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class StateMessage:
     seq: int
     sent_at: str                      # ISO 8601, C의 벽시계. 표시용 ("마지막 갱신")
@@ -84,6 +103,7 @@ class StateMessage:
     verdict_reason: str
     nodes: tuple[NodeInfo, ...] = ()
     estimate: Estimate = Estimate(None, None)
+    wizard: WizardMsg | None = None
 
     def __post_init__(self) -> None:
         check(self)
@@ -109,6 +129,18 @@ def check(m: StateMessage) -> None:
     for n in m.nodes:
         if n.role not in ROLES:
             raise ContractError(f"nodes[{n.name}].role: {n.role!r}")
+    w = m.wizard
+    if w is not None:
+        if w.step not in WIZARD_STEPS:
+            raise ContractError(f"wizard.step: {w.step!r}")
+        if w.token < 0:
+            raise ContractError("wizard.token must be >= 0")
+        if any(a not in WIZARD_ACTIONS for a in w.actions):
+            raise ContractError(f"wizard.actions: {w.actions!r}")
+        if s.light == "green" and w.step not in WIZARD_GREEN:
+            raise ContractError(f"green is only allowed in wizard steps {WIZARD_GREEN}, got {w.step}")
+        if s.permit and w.step != "PERMIT":
+            raise ContractError("signal.permit is only allowed in wizard step PERMIT")
 
 
 # ---- JSON ------------------------------------------------------------------
@@ -130,6 +162,11 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
             for n in m.nodes
         ],
         "estimate": {"interior": e.interior, "exterior": e.exterior},
+        "wizard": None if m.wizard is None else {
+            "step": m.wizard.step, "token": m.wizard.token, "failures": m.wizard.failures,
+            "max_retries": m.wizard.max_retries, "reason": m.wizard.reason, "actions": list(m.wizard.actions),
+            "occupied_nodes": list(m.wizard.occupied_nodes), "unknown_nodes": list(m.wizard.unknown_nodes),
+        },
     }
 
 
@@ -166,9 +203,29 @@ def from_json(text: str | bytes) -> StateMessage:
                 for n in _list(o.get("nodes", []))
             ),
             estimate=Estimate(_opt(e.get("interior"), int), _opt(e.get("exterior"), int)),
+            wizard=_wizard(o.get("wizard")),
         )
     except (KeyError, TypeError) as e:
         raise ContractError(f"bad field: {e}") from None
+
+
+def _wizard(w: Any) -> WizardMsg | None:
+    if w is None:
+        return None
+    if not isinstance(w, dict):
+        raise TypeError("wizard must be an object")
+    return WizardMsg(
+        _str(w["step"]), _int(w["token"]), _int(w["failures"]), _int(w["max_retries"]), _str(w["reason"]),
+        tuple(_str(a) for a in _strs(w.get("actions", []))),
+        tuple(_str(a) for a in _strs(w.get("occupied_nodes", []))),
+        tuple(_str(a) for a in _strs(w.get("unknown_nodes", []))),
+    )
+
+
+def _strs(x: Any) -> list:
+    if not isinstance(x, list):
+        raise TypeError("expected a list")
+    return x
 
 
 def _obj(o: dict, key: str) -> dict:

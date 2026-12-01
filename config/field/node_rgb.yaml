@@ -1,12 +1,13 @@
-# 실기: RGB 카메라 노드 (주차타워 출입문, 차량 존재 + 퇴장 인원, DEC-012). PC 시험용은 config/node_rgb.yaml.
+# 실기: RGB 카메라 노드 (외부·출입문 쪽). 터치 위저드(docs/SCENARIOS.md)에서는 실내 카메라와 같이 **사람만** 본다.
 #   ExitGuard 폴더에서 실행:  python -m psafe --config config/field/node_rgb.yaml
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
-#   link.hub C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5),  exit_tracker 영역·출구선 (설치 후)
+#   link.hub C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5),  fsm.roi (설치 후 화면을 보고)
 #
-# ⚠️ 모델: RGB는 사람과 함께 차(car·truck·bus)도 검출해야 한다 (exit_tracker.car_classes).
-#    팀 모델 yolo26n_*_person은 사람만 검출하므로 쓰면 car_present가 항상 false -> 검사 사이클이 시작되지 않는다.
-#    COCO 모델(사람+차)을 yoloModels/에 넣어야 한다. 아래 파일은 아직 저장소에 없다.
+# ⚠️ roi: 이용자가 외부 화면(Pi D) 앞에 서 있는 자리가 RGB 화면에 들어오면 Q1 '예'를 누를 때마다 사람으로 잡혀
+#    빨간 경고가 된다. 설치 후 roi에서 화면 앞 자리를 반드시 빼야 한다.
+# 모델: 팀 모델(사람 전용). 자동 검사 사이클(DEC-012)의 차량 검출·퇴장 계수(exit_tracker)는 쓰지 않는다.
+#    그 구성은 config/node_rgb.yaml (PC 시험용)에 남아 있다.
 
 source:
   name: picamera2
@@ -19,10 +20,12 @@ source:
 model:
   name: yolo_onnx
   options:
-    weights: yoloModels/yolo11n_320.onnx    # COCO 80클래스 (아직 없음, 위 ⚠️ 참고)
+    weights: yoloModels/yolo26n_640_v1_person_256x640.onnx   # 팀 모델 (사람 전용). 실내용으로 학습함 -> 외부 장면 성능은 실기에서 확인
+    # 실기 비교 후보: yoloModels/yolo26n_640_v1_person_320.onnx (정사각 320).
+    #   256x640(가로 띠)에 크롭 없는 1280x960(4:3)을 넣으면 약 341x256으로 줄고 좌우가 여백이 된다.
+    #   외부 검출 성능·속도를 둘 다 재 보고 고른다
     conf_threshold: 0.20
     threads: 3
-    classes: [person, car, truck, bus]      # 나머지 COCO 클래스는 버린다
 
 outputs:
   - name: console
@@ -36,19 +39,9 @@ fsm:
   fault_recover_frames: 5
   roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 
-exit_tracker:                    # 값은 config/node_rgb.yaml과 같음. 설치 후 화면을 보고 조정
-  car_classes: [car, truck, bus]
-  car_conf_low: 0.35
-  car_roi: [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
-  exit_origin_roi: [[0.2, 0.3], [0.5, 0.3], [0.5, 0.7], [0.2, 0.7]]
-  person_conf_low: 0.25
-  exit_axis: x
-  exit_line: 0.5
-  exit_direction: 1
-  exit_hysteresis: 0.05
-  require_car_origin: true
-  max_match_dist: 0.25
-  track_ttl_s: 1.0
+health:
+  freeze_frames: 15                # 잠정 (기본 1). 정적 장면에서 FAULT가 반복됨 (현장 B_fault 167틱·RGB_fault 89틱).
+                                   # 같은 프레임이 15장 연속이어야 고장으로 본다. 추후 실제 출처(실측) 찾아 반드시 반영 (SCENARIOS §5)
 
 runner:
   mode: threaded
@@ -61,5 +54,6 @@ link:
   node: RGB
   hub: C_IP:5005
   bind: 0.0.0.0:5008
-  node_timeout_ms: 500
+  node_timeout_ms: 2500            # 잠정 (기존 500). C의 Control이 이 시간 끊기면 확인 요청을 버리고 '요청 이후 깨끗한 프레임'을 0부터 다시 센다.
+                                   # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
   confirm_frames: 10

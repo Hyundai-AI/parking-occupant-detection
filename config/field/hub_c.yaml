@@ -1,8 +1,10 @@
-# 실기: 판정 Pi C (A·B + RGB, 차량 검사 사이클 DEC-012). PC 시험용은 config/hub_c_cycle.yaml.
+# 실기: 판정 Pi C (A·B + RGB, 터치 위저드 docs/SCENARIOS.md). 자동 검사 사이클(DEC-012)은 config/hub_c_cycle.yaml.
 #   python -m psafe --config config/field/hub_c.yaml
 #
 # 채울 것 (docs/HW_BRINGUP.md §1-5): A_IP, B_IP, RGB_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
-# 안 채우면 시작할 때 "must be an IP address"로 멈춘다. 판정 값은 hub_c_cycle.yaml과 같다.
+# 안 채우면 시작할 때 "must be an IP address"로 멈춘다.
+# 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다 (SCENARIOS §5).
+# 추후 실제 출처(실측·문헌)를 찾아 수치를 반드시 반영할 것. Wi-Fi 절전을 끈 뒤 재측정해 줄인다.
 
 hub:
   node: C
@@ -12,21 +14,15 @@ hub:
     - { name: B, address: B_IP:5007 }
     - { name: RGB, address: RGB_IP:5008 }
   heartbeat_ms: 200
-  node_timeout_ms: 500
-  max_evidence_age_ms: 1000
-  confirm_timeout_s: 3.0
+  node_timeout_ms: 2500            # 잠정 (기존 500). RTT 약 800 ms + 지터
+  max_evidence_age_ms: 3000        # 잠정 (기존 1000). 'empty' 답을 받을 때의 근거 나이 상한
+  confirm_timeout_s: 8.0           # 잠정 (기존 3.0). 10장 x 약 0.33 s + 통신 약 0.8 s + 여유
   metrics_interval_s: 5
-  cycle:
+  wizard:
     enabled: true
-    car_nodes: [RGB]
-    exit_nodes: [RGB]
-    interior_nodes: [A, B]
-    car_enter_ticks: 2
-    car_leave_s: 3.0
-    require_exit_match: true
-    min_exits: 1
-    stuck_timeout_s: 15.0
-    standby_permit: false
+    max_retries: 3                 # 잠정. 최초 포함 연속 실패 3회째에 관리자 호출 (= 재검사 2회)
+    input_timeout_s: 30.0          # 잠정. PASS_Q2(주차하시겠습니까?)에서 입력이 없으면 Q1으로
+    permit_hold_s: 10.0            # 잠정. 입고 허가 유지 시간
 
 outputs:
   - name: console
