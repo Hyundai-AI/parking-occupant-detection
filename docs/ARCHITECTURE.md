@@ -238,7 +238,7 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 1. 개발 PC에서 테스트 통과(CI 초록불) 후 main에 머지
 2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 5대가 같은 커밋인지 확인
 3. 설치 그룹이 바뀌었으면 위 표의 설치 명령을 다시 실행
-4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md)를 봅니다. C 시험 서비스와의 포트 충돌은 [실기 점검](HW_BRINGUP.md)을 봅니다.
+4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md)를 봅니다.
 
 ### 7.5 구조 재구성 진행 상황
 

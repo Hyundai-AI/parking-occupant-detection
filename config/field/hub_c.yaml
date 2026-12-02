@@ -1,7 +1,7 @@
 # 실기: 판정 Pi C (A·B + RGB, 터치 위저드 docs/SCENARIOS.md). 자동 검사 사이클(DEC-012)은 config/hub_c_cycle.yaml.
 #   python -m psafe --config config/field/hub_c.yaml
 #
-# 채울 것 (docs/HW_BRINGUP.md §1-5): A_IP, B_IP, RGB_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
+# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §6.2): A_IP, B_IP, RGB_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
 # 안 채우면 시작할 때 "must be an IP address"로 멈춘다.
 # 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다 (SCENARIOS §5).
 # 추후 실제 출처(실측·문헌)를 찾아 수치를 반드시 반영할 것. Wi-Fi 절전을 끈 뒤 재측정해 줄인다.
@@ -16,12 +16,12 @@ hub:
   heartbeat_ms: 200
   node_timeout_ms: 2500            # 잠정 (기존 500). RTT 약 800 ms + 지터
   max_evidence_age_ms: 3000        # 잠정 (기존 1000). 'empty' 답을 받을 때의 근거 나이 상한
-  confirm_timeout_s: 8.0           # 잠정. 답을 먼저 평가하고, 부족한 판정 틱에서 8초를 넘기면 시간 초과.
+  confirm_timeout_s: 8.0           # 잠정. 8초 안에 답이 다 모이지 않으면 확인 불가. 8초가 지난 뒤 온 empty는 받지 않는다(occupied·fault는 받음).
   metrics_interval_s: 5
   wizard:
     enabled: true
     max_retries: 3                 # 잠정. 감지·확인 불가 합산 연속 3회(재검사 2회) 또는 SOS에서 관리자 호출. 조건 확정은 TODO.
-    input_timeout_s: 30.0          # 잠정. 틱에서 입력 먼저 처리. 계속 PASS_Q2이면 진입 후 30초에 만료.
+    input_timeout_s: 30.0          # 잠정. PASS_Q2 진입 후 30초에 Q1로 돌아간다. 그 시각에 온 '예'는 받지 않는다.
     permit_hold_s: 10.0            # 잠정. 입고 허가 유지 시간
 
 outputs:

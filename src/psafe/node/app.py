@@ -2,9 +2,10 @@
 유일한 곳이므로, Runner는 구현체에 의존하지 않는다."""
 
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from psafe.common.clock import Clock, FakeClock, RealClock
-from psafe.common.config import parse_address, require_ip
+from psafe.common.config import ConfigError, parse_address, require_ip
 from psafe.node.config import AppConfig
 from psafe.node.link import NodeLink
 from psafe.common.transport import Transport, UdpTransport
@@ -51,6 +52,8 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
         hub = parse_address(lc.hub)
         if transport is None:             # 실제 UDP: 이름 주소는 보낼 때마다 조회되므로 IP만 받는다
             require_ip(hub, "link.hub")
+            if cfg.evidence is not None:  # 같은 기준: C_IP 같은 자리표시자를 남기면 시작 전에 멈춘다
+                require_ip(_url_address(cfg.evidence.url), "evidence.url")
             transport = UdpTransport(require_ip(parse_address(lc.bind), "link.bind"))
         link = NodeLink(
             lc.node, transport, hub, clock,
@@ -73,3 +76,12 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
         exit_tracker=ExitTracker(cfg.exit_tracker) if cfg.exit_tracker is not None else None,
         evidence=evidence,
     )
+
+
+def _url_address(url: str) -> tuple[str, int]:
+    """evidence.url의 (호스트, 포트). 호스트 검사는 require_ip()가 한다."""
+    try:
+        parts = urlsplit(url)
+        return parts.hostname or "", parts.port or 80
+    except ValueError as e:
+        raise ConfigError(f"evidence.url: bad address {url!r}: {e}") from None
