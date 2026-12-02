@@ -37,7 +37,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
   - [ ] D의 C 주소는 실행 시 `--server`, 자동 실행 시 `PSAFE_SCREEN_URL`로 지정한다. 기본 신호등은 GPIO LED다
   - 설정 파일을 Pi에서 직접 고치면 `git pull`할 때 충돌이 난다 → 실기용 파일을 따로 만들어 저장소에 넣고, Pi에서는 고치지 않는다
 - [ ] DEC-012를 재현할 때만 `config/hub_c_cycle.yaml`과 `config/node_rgb.yaml`의 `exit_tracker`를 참고한다. 실제 영상에서 사이클을 재현하려면 차량·사람 검출 모델과 노드 주소를 확인한다.
-- [x] **모델 파일** A·B·RGB는 저장소 루트에서 `yoloModels/yolo26n_640_v1_person_256x640.onnx`를 읽는다. `upstream/main`(`35a1fe3`)에만 있는 `*_e2e.onnx` 두 파일은 현재 검출기·기본 ONNX 벤치마크와 호환되지 않는다. 출력은 `[1, 300, 6]`이며 검출기는 `[1, 4 + 클래스 수, 앵커 수]`를 요구한다. `bench_yolo`는 모델 검색 때 해상도로 끝나지 않는 `_e2e` 파일명도 거부한다.
+- [x] **모델 파일** A·B·RGB는 저장소 루트에서 `yoloModels/yolo26n_640_v1_person_256x640.onnx`를 읽는다. PR #26으로 추가된 `*_e2e.onnx` 두 파일은 현재 검출기·기본 ONNX 벤치마크와 호환되지 않는다. 출력은 `[1, 300, 6]`이며 검출기는 `[1, 4 + 클래스 수, 앵커 수]`를 요구한다. `bench_yolo`는 모델 검색 때 해상도로 끝나지 않는 `_e2e` 파일명도 거부한다.
 - [ ] **측정 도구** 팀 저장소의 추론 측정은 `psafe.tools.bench_yolo`를 쓴다. `psafe.tools.bench`, `camcheck`, `mcucheck`, `commbench` 모듈은 없다. 기존 통신·MCU·USB 카메라 절차에는 외부 도구가 필요하다.
   - CSI 카메라 인식·녹화에는 `rpicam-hello`와 `rpicam-vid`를 쓴다.
 
