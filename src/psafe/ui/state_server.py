@@ -8,6 +8,10 @@
                        -> 404 위저드 꺼짐, 400 본문 오류·token 없음, 503 C가 처리하지 못함 (다시 누르게 안내)
                        token은 sos·admin_reset 말고는 반드시 있어야 한다 (없으면 연타 방어 I9가 꺼지므로 400)
     POST /api/sos      관리자 호출 (DEC-008). 위저드가 켜져 있으면 wizard/sos와 같다 (token 확인 없음). 아니면 501
+    POST /api/evidence/<confirm_id>/<node>/<i>   카메라 Pi의 탐지 근거 사진 (JPEG 본문, hub/evidence.py)
+                       -> 200 받음, 409 지금 보여 줄 검사가 아님(늦은 사진), 400 형식 오류, 413 너무 큼, 404 위저드 꺼짐
+    GET  /api/evidence/<confirm_id>/<node>/<i>   그 사진 (image/jpeg, 저장 금지). 지금 검사의 사진이 아니면 404
+                       화면은 wizard.evidence의 주소만 불러온다. 사진은 C 메모리에만 있다 (SCENARIOS E14)
 
 D의 화면(Chromium)과 D의 출력 프로그램(psafe.ui.client)이 같은 /api/events를 받는다.
 Python 표준 라이브러리만 쓴다 (Pi C에 추가 설치 없음).
@@ -36,7 +40,7 @@ from psafe.common.config import parse_address
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.common.packets import State
 from psafe.common.verdict import Verdict
-from psafe.ui.contract import Estimate, NodeInfo, Signal, StateMessage, Voice, WizardMsg, to_json
+from psafe.ui.contract import EVIDENCE_PREFIX, Estimate, NodeInfo, Signal, StateMessage, Voice, WizardMsg, to_json
 from psafe.ui.output_fsm import Frame, OutputFsm, OutputFsmConfig
 
 log = logging.getLogger("psafe.ui.state_server")
@@ -46,6 +50,10 @@ MAX_BODY_BYTES = 4096
 TOKEN_OPTIONAL = frozenset({"sos", "admin_reset"})
 # Hub.submit_action(action, token) -> True(받음) / False(무시) / None(처리 못함). hub를 import하지 않게 함수로 받는다
 SubmitAction = Callable[[str, int | None], bool | None]
+# EvidenceStore.put(confirm_id, node, index, jpeg) -> "ok" | 거부 사유, .get(confirm_id, node, index) -> jpeg | None
+PutEvidence = Callable[[int, str, int, bytes], str]
+GetEvidence = Callable[[int, str, int], bytes | None]
+MAX_EVIDENCE_BYTES = 256 * 1024      # hub/evidence.py MAX_PHOTO_BYTES와 같다 (넘으면 본문을 읽지 않고 413)
 
 # 근거가 있는 상태. 이 상태의 노드만 인원 추정에 쓴다 (FAULT·INIT의 count는 의미 없음)
 _COUNTED = (State.OCCUPIED, State.VERIFYING, State.CLEAR)
@@ -82,8 +90,22 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
     w = None if v is None else v.wizard
     if w is None:
         return None
+    photos = () if w.evidence_id is None else tuple(f"{EVIDENCE_PREFIX}{w.evidence_id}/{e}" for e in w.evidence)
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
-                     w.actions, w.occupied_nodes, w.unknown_nodes)
+                     w.actions, w.occupied_nodes, w.unknown_nodes, photos)
+
+
+def _evidence_key(path: str) -> tuple[int, str, int] | None:
+    """'/api/evidence/<confirm_id>/<node>/<i>' -> (confirm_id, node, i). 형식이 틀리면 None."""
+    parts = path[len(EVIDENCE_PREFIX):].split("/")
+    if len(parts) != 3:
+        return None
+    cid, node, idx = parts
+    if not (cid.isascii() and cid.isdigit() and len(cid) <= 16 and idx.isascii() and idx.isdigit() and len(idx) <= 2):
+        return None
+    if not (node.isascii() and 1 <= len(node) <= 64 and node.replace("_", "").replace("-", "").isalnum()):
+        return None
+    return int(cid), node, int(idx)
 
 
 def _estimate(v: Verdict | None, exterior: frozenset[str]) -> Estimate:
@@ -103,9 +125,12 @@ class StateServer(VerdictOutput):
                  exterior: list[str] | None = None, occupied_block_s: float | None = None,
                  voice_repeat_s: dict[str, float] | None = None, voice_gap_s: float = 3.0,
                  confirmed_hold_s: float | None = None,
-                 max_clients: int = 8, submit_action: SubmitAction | None = None):
+                 max_clients: int = 8, submit_action: SubmitAction | None = None,
+                 put_evidence: PutEvidence | None = None, get_evidence: GetEvidence | None = None):
         self.clock = clock
         self.submit_action = submit_action
+        self.put_evidence = put_evidence
+        self.get_evidence = get_evidence
         self.address = parse_address(bind)
         self.static_dir = Path(static_dir).resolve()
         self.exterior = frozenset(["RGB"] if exterior is None else exterior)
@@ -204,6 +229,8 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 self._send(HTTPStatus.OK, server.latest().encode(), "application/json; charset=utf-8")
             elif path == "/api/events":
                 self._events()
+            elif path.startswith(EVIDENCE_PREFIX):
+                self._evidence_get(path)
             else:
                 self._static(path)
 
@@ -220,6 +247,9 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
             path = self.path.split("?", 1)[0]
             if path.startswith("/api/wizard/"):
                 self._wizard(path[len("/api/wizard/"):])
+                return
+            if path.startswith(EVIDENCE_PREFIX):
+                self._evidence_post(path)
                 return
             self._drain_body()
             if path == "/api/sos" and server.submit_action is not None:
@@ -254,6 +284,40 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "missing_token"})
                 return
             self._submit(action, token)
+
+        def _evidence_post(self, path: str):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n <= 0 or n > MAX_EVIDENCE_BYTES:
+                self.close_connection = True          # 본문을 읽지 않으므로 연결을 재사용하지 않는다
+                status = HTTPStatus.REQUEST_ENTITY_TOO_LARGE if n > MAX_EVIDENCE_BYTES else HTTPStatus.BAD_REQUEST
+                self._json(status, {"accepted": False, "reason": "bad_length"})
+                return
+            data = self.rfile.read(n)
+            if len(data) != n:                        # 전송 중 끊김: 잘린 JPEG는 받지 않는다
+                self.close_connection = True
+                self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "bad_length"})
+                return
+            key = _evidence_key(path)
+            if server.put_evidence is None:
+                self._json(HTTPStatus.NOT_FOUND, {"accepted": False, "reason": "evidence_disabled"})
+            elif key is None:
+                self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "bad_path"})
+            else:
+                r = server.put_evidence(key[0], key[1], key[2], data)
+                status = {"ok": HTTPStatus.OK, "stale": HTTPStatus.CONFLICT,
+                          "too_large": HTTPStatus.REQUEST_ENTITY_TOO_LARGE}.get(r, HTTPStatus.BAD_REQUEST)
+                self._json(status, {"accepted": r == "ok"} if r == "ok" else {"accepted": False, "reason": r})
+
+        def _evidence_get(self, path: str):
+            key = _evidence_key(path)
+            data = None if key is None or server.get_evidence is None else server.get_evidence(*key)
+            if data is None:
+                self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+            else:
+                self._send(HTTPStatus.OK, data, "image/jpeg", cache="no-store")   # 개인정보: 브라우저에 남기지 않는다
 
         def _submit(self, action: str, token):
             # 정수가 아닌 token은 그대로 넘긴다: WizardFSM이 무시한다 (JSON false == 0 방지)
@@ -303,11 +367,13 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 ctype += "; charset=utf-8"
             self._send(HTTPStatus.OK, target.read_bytes(), ctype)
 
-        def _send(self, status: HTTPStatus, body: bytes, ctype: str):
+        def _send(self, status: HTTPStatus, body: bytes, ctype: str, cache: str = "no-cache"):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", cache)
+            if self.close_connection:
+                self.send_header("Connection", "close")   # 본문을 다 읽지 않은 요청: 연결을 닫는다고 알린다
             self.end_headers()
             self.wfile.write(body)
 

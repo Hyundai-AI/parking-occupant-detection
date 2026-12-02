@@ -7,6 +7,7 @@ from contextlib import ExitStack
 
 from psafe.common.packets import Decision, State, unsafe
 from psafe.node.app import Components
+from psafe.node.confirm import ConfirmStatus
 from psafe.node.exit_tracker import ExitStatus
 from psafe.node.pipeline import (
     ActivityGate,
@@ -16,6 +17,7 @@ from psafe.node.pipeline import (
     open_all,
     poll_outputs,
     process_frame,
+    report_evidence,
     send_report,
     step_confirm,
     step_exit_tracker,
@@ -62,7 +64,8 @@ class SyncRunner:
                 decision, dets = process_frame(c, pkt)
                 exit_status = step_exit_tracker(c, dets)
                 last_t = decision.decided_at
-                self._emit(decision, result, exit_status=exit_status)
+                confirm = self._emit(decision, result, exit_status=exit_status)
+                report_evidence(c, pkt, dets, confirm)
                 notify_frame(c, pkt, dets, decision)
                 result.frames += 1
                 result.infer_ms_total += dets.infer_ms if dets else 0.0
@@ -86,7 +89,7 @@ class SyncRunner:
         record: bool = True,
         final: bool = False,
         exit_status: ExitStatus | None = None,
-    ) -> None:
+    ) -> ConfirmStatus:
         # Sync 모드에서는 판단 1개 = worker 1회 = 하트비트 1회로 본다.
         confirm = expired_confirm(self.c.confirm.status) if final and self.c.confirm else step_confirm(self.c, decision)
         for o in self.c.outputs:
@@ -95,3 +98,4 @@ class SyncRunner:
         if record:
             result.decisions.append(decision)
             result.confirms.append(confirm)
+        return confirm

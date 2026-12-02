@@ -3,6 +3,7 @@
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
 #   link.hub   C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5).  안 채우면 시작할 때 "must be an IP address"로 멈춘다
+#   evidence.url  C_IP -> C의 IP (안 채우면 사진 업로드만 실패하고 판정은 그대로)
 #   crop, roi  카메라를 설치한 뒤 화면을 보고 맞춘다
 #
 # 모델 yolo26n 256x640은 1280x528 흑백 창문 크롭으로 학습했다 (docs/dataset_v2_2026-11-30/README.md).
@@ -37,7 +38,7 @@ fsm:
   roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]   # 크롭한 화면 전체. 설치 후 좁힌다
 
 health:
-  freeze_frames: 15                # 잠정 (기본 1). 정적 장면에서 FAULT가 반복됨 (현장 B_fault 167틱·RGB_fault 89틱).
+  freeze_frames: 15                # 프레임 간 평균 차이가 기준 미만인 비교가 15회 연속이면 frozen_frame.
                                    # 같은 프레임이 15장 연속이어야 고장으로 본다. 추후 실제 출처(실측) 찾아 반드시 반영 (SCENARIOS §5)
 
 runner:
@@ -51,6 +52,13 @@ link:
   node: A
   hub: C_IP:5005
   bind: 0.0.0.0:5006
-  node_timeout_ms: 2500            # 잠정 (기존 500). C의 Control이 이 시간 끊기면 확인 요청을 버리고 '요청 이후 깨끗한 프레임'을 0부터 다시 센다.
+  node_timeout_ms: 2500            # Control 무수신 2500 ms 초과 시 작업 스레드에 요청을 주지 않는다. 이를 관찰하면 카운터를 초기화한다.
                                    # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
+  # 같은 (boot, confirm_id)로 복구하면 원래 요청 시각을 쓴다.
   confirm_frames: 10
+
+# 탐지 근거 사진 (node/evidence.py, SCENARIOS E12·E14). 검사 답이 occupied면 감지 박스만 잘라 C로 보낸다.
+# 업로드가 실패해도 판정에는 영향이 없다. 빼면 사진을 보내지 않는다 (화면은 카메라 이름만 표시).
+evidence:
+  url: http://C_IP:8080/api/evidence   # C_IP -> C의 IP (link.hub와 같은 IP, 포트는 hub_c.yaml state_server bind)
+  max_crops: 3

@@ -37,6 +37,16 @@ def test_field_node_config_builds_once_ips_are_filled(path):
 
 
 @pytest.mark.parametrize("path", NODES)
+def test_field_nodes_send_evidence_to_hub_state_server(path):
+    # 사진은 C의 상태 서버(hub_c.yaml state_server bind 포트)로 간다. 노드 이름이 C의 노드 목록과 같아야 받아 준다
+    hub = read_yaml("config/field/hub_c.yaml")
+    port = next(o["options"]["bind"] for o in hub["outputs"] if o["name"] == "state_server").rsplit(":", 1)[1]
+    c = build(parse_config(fill_ips(read_yaml(path))))
+    assert c.evidence is not None and c.evidence.url == f"http://127.0.0.1:{port}/api/evidence"
+    assert c.evidence.node in {n["name"] for n in hub["hub"]["nodes"]}
+
+
+@pytest.mark.parametrize("path", NODES)
 def test_nodes_use_team_model_in_repo(path):
     weights = read_yaml(path)["model"]["options"]["weights"]
     assert Path(weights).is_file(), f"{weights} not in repo (run tests from repo root)"

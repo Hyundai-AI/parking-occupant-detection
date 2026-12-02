@@ -46,7 +46,6 @@ cd <저장소 경로>\comm_data
 | 줄 파일 | 필요한 사람 |
 | --- | --- |
 | `setup_rdp.sh` | RDP 설정하는 조원 모두 |
-| `handoff_prompt.md` | RDP 설정을 Claude에게 안내받을 조원 (내용을 Claude 채팅에 붙여 넣기) |
 | `mqtt_cam/ir_sender.py` | 22번 담당 |
 | `mqtt_cam/fusion_receiver.py` | 49번 담당 |
 | `comm_bench/bench_server.py` | 49번 담당 |

@@ -67,6 +67,7 @@
     "occupied_nodes": [
       "B"
     ],
-    "unknown_nodes": []
+    "unknown_nodes": [],
+    "evidence": []
   }
 }

@@ -65,6 +65,17 @@ class LinkConfig:
 
 
 @dataclass
+class EvidenceConfig:
+    """탐지 근거 사진 (node/evidence.py, DEC-013). link가 있어야 쓸 수 있다. 없으면 사진을 보내지 않는다."""
+    url: str                           # C 상태 서버의 사진 주소 (예: "http://192.168.20.30:8080/api/evidence")
+    max_crops: int = 3                 # 검사 1회에 보내는 최대 장수 (신뢰도 높은 순)
+    max_side: int = 320                # 자른 사진의 긴 변 상한 (px)
+    jpeg_quality: int = 70
+    pad: float = 0.1                   # 박스 주변 여백 (박스 크기 대비)
+    timeout_s: float = 2.0             # 업로드 1장 제한 시간
+
+
+@dataclass
 class ExitTrackerConfig:
     """RGB 노드용 차량 존재(car_present) + 출구 양방향(exit_total/enter_total) 추적 설정 (DEC-012)."""
     car_classes: list[str] = field(default_factory=lambda: ["car", "truck", "bus"])
@@ -94,6 +105,7 @@ class AppConfig:
     runner: RunnerConfig = field(default_factory=RunnerConfig)
     link: LinkConfig | None = None
     exit_tracker: ExitTrackerConfig | None = None
+    evidence: EvidenceConfig | None = None
 
 
 def parse_config(data: dict[str, Any]) -> AppConfig:
@@ -112,7 +124,24 @@ def parse_config(data: dict[str, Any]) -> AppConfig:
         _check_link(cfg.link)
     if cfg.exit_tracker is not None:
         _check_exit_tracker(cfg.exit_tracker)
+    if cfg.evidence is not None:
+        _check_evidence(cfg.evidence, has_link=cfg.link is not None)
     return cfg
+
+
+def _check_evidence(ev: EvidenceConfig, has_link: bool) -> None:
+    if not has_link:
+        raise ConfigError("config.evidence: needs config.link (photos belong to C's confirm_id)")
+    if not isinstance(ev.url, str) or not ev.url.startswith("http://"):
+        raise ConfigError(f"config.evidence.url: must start with http://, got {ev.url!r}")
+    for name, lo, hi in (("max_crops", 1, 3), ("max_side", 32, 1280), ("jpeg_quality", 10, 95)):
+        v = getattr(ev, name)
+        if type(v) is not int or not lo <= v <= hi:
+            raise ConfigError(f"config.evidence.{name}: must be an int in [{lo}, {hi}], got {v!r}")
+    if type(ev.pad) not in (int, float) or not 0.0 <= ev.pad <= 1.0:
+        raise ConfigError(f"config.evidence.pad: must be in [0, 1], got {ev.pad!r}")
+    if type(ev.timeout_s) not in (int, float) or ev.timeout_s <= 0:
+        raise ConfigError(f"config.evidence.timeout_s: must be > 0, got {ev.timeout_s!r}")
 
 
 def _check_exit_tracker(et: ExitTrackerConfig) -> None:

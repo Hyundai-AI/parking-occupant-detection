@@ -175,6 +175,36 @@ def test_js_buttons_follow_actions_and_hide_on_fault():
 
 
 @needs_node
+def test_js_evidence_only_from_c_and_only_on_warn_screens():
+    warn = json.loads((SCREEN / "samples/wizard_warn_occupied.json").read_text(encoding="utf-8"))
+    out = run_js(f"""
+      const warn = {json.dumps(warn)};
+      warn.wizard.evidence = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"];
+      out.valid = S.validate(warn);
+      out.warn = S.wizardEvidence(warn.wizard);
+      out.admin = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step: "CALL_ADMIN" }}));
+      out.q2 = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step: "PASS_Q2" }}));
+      out.old = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ evidence: undefined }}));
+      const evil = JSON.parse(JSON.stringify(warn)); evil.wizard.evidence = ["http://evil.example/x.jpg"];
+      out.evil = S.validate(evil);
+    """)
+    assert out["valid"] is None
+    assert out["warn"] == out["admin"] == ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
+    assert out["q2"] == [] and out["old"] == []                                  # 통과 화면·예전 C: 사진 없음
+    assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
+
+
+def test_contract_rejects_foreign_evidence_url():
+    m = msg("red", "OCCUPIED", "WARN_OCCUPIED")
+    ok = replace(m, wizard=replace(m.wizard, evidence=("/api/evidence/1/A/0",)))
+    assert from_json(to_json(ok)).wizard.evidence == ("/api/evidence/1/A/0",)
+    with pytest.raises(ContractError, match="evidence"):                          # 만드는 쪽(C)에서 거부
+        replace(m, wizard=replace(m.wizard, evidence=("http://evil/x.jpg",)))
+    with pytest.raises(ContractError, match="evidence"):
+        from_json(to_json(ok).replace("/api/evidence/1/A/0", "http://evil/x.jpg"))   # 읽는 쪽(D)에서도 거부
+
+
+@needs_node
 def test_js_request_wizard_sends_token_and_reports_result():
     out = run_js("""
       const calls = [];

@@ -31,6 +31,7 @@
     Inspection  검사 1회. 현재 confirm_id에 대한 노드의 답(Report.confirm)만 본다 (SCENARIOS I3).
                 노드의 평소 상태(Report.state, count)는 쓰지 않는다: Q1 직전 프레임의 잔상 방지.
                 받은 답은 노드별로 기억한다: 통신이 잠깐 끊겨도 이미 받은 답을 잃지 않는다.
+                단 'empty'는 그 노드가 계속 살아 있고(같은 boot) 지금도 'empty'라고 말할 때만 유효하다 (E2·E4).
     WizardFSM   화면 흐름. 검사 결과를 받으면 그 단계에 고정한다 (I6): 이후 통신이 흔들려도
                 화면은 이용자 입력이나 시간 제한으로만 바뀐다.
 """
@@ -70,6 +71,17 @@ class Inspection:
     통신에 묵었다 도착한 답으로 통과시키지 않기 위해서다. 노드는 200 ms마다 다시 보고하므로 다음 보고를
     기다리면 된다. 한 번 받은 답은 나중에 나이로 다시 무효로 만들지 않는다 (통신이 흔들릴 때마다 결과가
     흔들리던 P4로 돌아가지 않기 위해서). 'occupied'·'fault'는 안전한 쪽이라 나이와 관계없이 받는다.
+
+    저장한 'empty'는 매 틱 다시 확인해 아래 중 하나면 버린다 (그 노드는 새로 답할 때까지 '답 없음'):
+        * 그 노드가 무응답 (latest가 None = node_timeout_ms 넘게 보고 없음. 그보다 짧은 끊김은 영향 없음)
+        * boot가 바뀜 (재부팅: 끊긴 동안 본 것을 알 수 없다)
+        * 같은 confirm_id에 대한 지금 답이 'empty'가 아님 (재부팅·C 무응답 뒤 'pending'으로 되돌아감)
+    끊긴 동안 사람이 보였어도 C는 알 수 없으므로, 예전 'empty'를 통과 근거로 쓰지 않는다.
+    저장한 'fault'는 같은 검사 안에서 'empty'로 바뀌지 않는다 ('occupied'로만 바뀐다). 장애를 낸 노드가
+    재부팅·복구 뒤 'empty'를 보내도 이 검사는 확인 불가로 끝난다 (다시 검사에서 새로 확인한다).
+
+    제한 시간(timeout_s)이 지난 뒤에는 새 'empty'를 받지 않는다. 'occupied'·'fault'는 그때도 받는다
+    (막는 쪽이고, 시간 초과보다 '사람 감지'가 이용자에게 더 정확한 안내다).
     """
 
     def __init__(
@@ -86,17 +98,30 @@ class Inspection:
         self.timeout_s = timeout_s
         self.max_evidence_age_ms = max_evidence_age_ms
         self.answers: dict[str, str] = {}
+        self._empty_boot: dict[str, str] = {}             # 'empty'를 보낸 노드의 boot (재부팅 감지용)
 
     def step(self, latest: Mapping[str, Received[Report] | None], now: float) -> InspectionOutcome | None:
+        late = now - self.started > self.timeout_s
         for n in self.nodes:
             rec = latest.get(n)
-            if rec is None or rec.msg.confirm_id != self.confirm_id or rec.msg.confirm not in _FINAL:
-                continue                                   # 'pending'은 이미 받은 답을 지우지 않는다
-            if rec.msg.confirm == "empty":
+            msg = rec.msg if rec is not None and rec.msg.confirm_id == self.confirm_id else None
+            if self.answers.get(n) == "empty" and (
+                    msg is None or msg.boot != self._empty_boot[n] or msg.confirm != "empty"):
+                del self.answers[n]                        # 끊김·재부팅·pending 복귀: 예전 empty를 쓰지 않는다
+            if msg is None or msg.confirm not in _FINAL:
+                continue
+            if msg.confirm == "empty":
+                if self.answers.get(n) == "empty":
+                    continue                               # 이미 받은 empty: 나이로 다시 무효로 만들지 않는다
+                if self.answers.get(n) == "fault":
+                    continue                               # 저장한 fault를 empty로 덮지 않는다 (막는 쪽 유지)
+                if late:
+                    continue                               # 제한 시간이 지난 뒤의 새 empty는 받지 않는다
                 age = evidence_age_ms(rec, now)
                 if age is None or age > self.max_evidence_age_ms:
                     continue
-            self.answers[n] = rec.msg.confirm
+                self._empty_boot[n] = msg.boot
+            self.answers[n] = msg.confirm
 
         occupied = tuple(n for n in self.nodes if self.answers.get(n) == "occupied")
         faults = tuple(n for n in self.nodes if self.answers.get(n) == "fault")
@@ -107,7 +132,7 @@ class Inspection:
             if faults:
                 return InspectionOutcome(VerdictKind.UNKNOWN, f"confirm_fault_{faults[0]}", (), faults)
             return InspectionOutcome(VerdictKind.EMPTY, "confirmed")
-        if now - self.started > self.timeout_s:
+        if late:
             reason = f"confirm_fault_{faults[0]}" if faults else "confirm_timeout"
             return InspectionOutcome(VerdictKind.UNKNOWN, reason, (), faults + missing)
         return None
@@ -195,6 +220,7 @@ class WizardFSM:
         self._reason = _HOME_REASON[self.home]
         self._inspection: Inspection | None = None
         self._outcome: InspectionOutcome | None = None
+        self._outcome_id: int | None = None                       # _outcome을 낸 검사의 confirm_id
 
     @property
     def confirm_id(self) -> int | None:
@@ -205,12 +231,26 @@ class WizardFSM:
     def nodes_active(self) -> bool:
         """노드가 카메라 추론을 돌려야 하는가. 대기(STANDBY) 중에만 쉰다."""
         return self.current != _S.STANDBY
+    @property
+    def evidence_id(self) -> int | None:
+        """탐지 근거 사진을 받고 보여 줄 검사 번호 (hub/evidence.py). DETECTING이면 진행 중인 검사,
+        WARN_OCCUPIED·CALL_ADMIN·ADMIN_WAIT이고 마지막 검사가 사람 감지(OCCUPIED)로 끝났으면 그 검사. 그 밖(대기·Q1·STAY,
+        통과·허가·취소, 확인 불가, 통과·확인 불가 뒤 SOS, 검사 없이 SOS)은 None -> 사진을 지운다."""
+        if self._inspection is not None:
+            return self._inspection.confirm_id
+        if (self.current in (_S.WARN_OCCUPIED, _S.CALL_ADMIN, _S.ADMIN_WAIT)
+                and self._outcome is not None and self._outcome.kind == VerdictKind.OCCUPIED):
+            return self._outcome_id
+        return None
 
     # ---- 이용자 입력 --------------------------------------------------------
 
     def handle(self, action: WizardAction | str, token: int | None, now: float) -> bool:
         """버튼 입력 1개. 받아들였으면 True.
-        token이 지금 값과 다르면(이미 화면이 바뀐 뒤의 입력) 무시한다. None이면 확인하지 않는다 (관리 도구용)."""
+        token이 지금 값과 다르면(이미 화면이 바뀐 뒤의 입력) 무시한다. None이면 확인하지 않는다 (관리 도구용).
+        제한 시간이 이미 지났으면 그 전이(대기 복귀 등)를 먼저 적용한다: 마감 시각에 도착한 q2_yes가
+        PERMIT으로 가지 않고, 바뀐 token 때문에 무시된다 (M7)."""
+        self._expire(now)
         try:
             action = WizardAction(action)
         except ValueError:
@@ -236,7 +276,7 @@ class WizardFSM:
             self._go(_S.Q1, now, "q1")
         elif action == _A.Q1_NO:
             self.failures = 0
-            self._outcome = None
+            self._outcome = self._outcome_id = None
             self._go(_S.STAY, now, "not_ready")                   # 노드는 깨어 있는 채로 대기 (검사 요청 없음)
         elif action in (_A.Q1_YES, _A.RECHECK):
             self._start_inspection(now)
@@ -258,13 +298,21 @@ class WizardFSM:
 
     def step(self, live: Verdict, latest: Mapping[str, Received[Report] | None], now: float) -> Verdict:
         """하트비트 1회. live는 auto_confirm=False Aggregator의 실시간 판정 (노드별 상태 표시용)."""
-        elapsed = now - self._entered_at
-        step = self.current
-        if step == _S.DETECTING and self._inspection is not None:
+        if self.current == _S.DETECTING and self._inspection is not None:
             outcome = self._inspection.step(latest, now)
             if outcome is not None:
                 self._finish_inspection(outcome, now)
-        elif step in _INPUT_TIMEOUT and step != self.home and elapsed >= self.cfg.input_timeout_s:
+        else:
+            self._expire(now)
+        return self._compose(live, now)
+
+    # ---- 내부 함수 ---------------------------------------------------------
+
+    def _expire(self, now: float) -> None:
+        """시간 제한에 의한 전이. step()과 handle() 모두 먼저 부른다 (입력이 먼저 처리되는 틱에도 같은 결과):
+        마감 시각에 도착한 버튼은 바뀐 token 때문에 무시된다 (M7)."""
+        step, elapsed = self.current, now - self._entered_at
+        if step in _INPUT_TIMEOUT and step != self.home and elapsed >= self.cfg.input_timeout_s:
             self._reset(now)                                      # M7: 화면만 눌러 두고 떠난 경우
         elif step == _S.CANCELLED and elapsed >= self.cfg.notice_s:
             self._reset(now)
@@ -274,18 +322,18 @@ class WizardFSM:
                 self._reset(now)                                  # 주차 완료 안내까지 보여 준 뒤 대기로
             else:
                 self._reason = PARKING_PHASES[phase]              # 단계 안의 안내만 바뀐다 (token 그대로)
-        return self._compose(live, now)
-
-    # ---- 내부 함수 ---------------------------------------------------------
 
     def _start_inspection(self, now: float) -> None:
         cid = self._next_id
         self._next_id = (self._next_id + 1) % (MAX_SEQ + 1)
         self._inspection = Inspection(self.nodes, cid, now, self.confirm_timeout_s, self.max_evidence_age_ms)
         self._outcome = None
+        self._outcome_id = None
         self._go(_S.DETECTING, now, "inspecting")
 
     def _finish_inspection(self, outcome: InspectionOutcome, now: float) -> None:
+        assert self._inspection is not None
+        self._outcome_id = self._inspection.confirm_id
         self._inspection = None
         self._outcome = outcome
         if outcome.kind == VerdictKind.EMPTY:
@@ -304,6 +352,7 @@ class WizardFSM:
         self.failures = 0
         self._inspection = None
         self._outcome = None
+        self._outcome_id = None
         self._go(self.home, now, _HOME_REASON[self.home])
 
     def _go(self, step: WizardStep, now: float, reason: str) -> None:
