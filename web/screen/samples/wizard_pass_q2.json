@@ -66,6 +66,7 @@
       "q2_no"
     ],
     "occupied_nodes": [],
-    "unknown_nodes": []
+    "unknown_nodes": [],
+    "evidence": []
   }
 }

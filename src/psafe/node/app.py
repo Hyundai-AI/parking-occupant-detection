@@ -9,6 +9,7 @@ from psafe.node.config import AppConfig
 from psafe.node.link import NodeLink
 from psafe.common.transport import Transport, UdpTransport
 from psafe.node.confirm import ConfirmTracker
+from psafe.node.evidence import EvidenceReporter, build_reporter
 from psafe.node.exit_tracker import ExitTracker
 from psafe.node.fsm import SafetyFSM
 from psafe.node.health import HealthMonitor
@@ -29,6 +30,7 @@ class Components:
     link: NodeLink | None = None           # C와 통신 (cfg.link가 있을 때만)
     confirm: ConfirmTracker | None = None  # link와 항상 함께 있다
     exit_tracker: ExitTracker | None = None  # RGB 노드용 차량 존재 + 출구 퇴장 추적기 (선택)
+    evidence: EvidenceReporter | None = None  # 탐지 근거 사진 업로드 (cfg.evidence가 있을 때만, link 필요)
 
 
 def make_clock(cfg: AppConfig) -> Clock:
@@ -55,6 +57,9 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
             hub_node=lc.hub_node, timeout_s=lc.node_timeout_ms / 1000.0,
         )
         confirm = ConfirmTracker(lc.confirm_frames)
+    evidence = None
+    if cfg.evidence is not None and cfg.link is not None:
+        evidence = build_reporter(cfg.link.node, cfg.evidence, cfg.fsm.roi, cfg.fsm.person_conf_low)
     return Components(
         cfg=cfg,
         clock=clock,
@@ -66,4 +71,5 @@ def build(cfg: AppConfig, clock: Clock | None = None, transport: Transport | Non
         link=link,
         confirm=confirm,
         exit_tracker=ExitTracker(cfg.exit_tracker) if cfg.exit_tracker is not None else None,
+        evidence=evidence,
     )

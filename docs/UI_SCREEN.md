@@ -170,9 +170,12 @@ data: {"v":1,"seq":1234,...}
   "failures": 1, "max_retries": 3,    // 최초 포함 연속 실패 횟수 / 한도 (한도에 닿으면 CALL_ADMIN)
   "reason": "person_B",
   "actions": ["recheck", "cancel"],   // 그릴 버튼 (순서대로). 화면은 이 목록만 그린다 (sos는 늘 있는 SOS 버튼)
-  "occupied_nodes": ["B"], "unknown_nodes": []
+  "occupied_nodes": ["B"], "unknown_nodes": [],
+  "evidence": ["/api/evidence/1234/B/0"]   // 탐지 근거 사진 주소 (C가 받은 것만, 없으면 []). 선택 필드
 }
 ```
+
+- `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
 - 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.
@@ -280,10 +283,11 @@ data: {"v":1,"seq":1234,...}
 |---|---|---|
 | 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 검사 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
 | 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
-| 구현 전 | 감지 근거 이미지 표시, 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12~E14 |
+| 구현됨 | 사람 감지·관리자 호출 화면에 감지 박스만 자른 사진을 표시합니다. 도움말은 위저드 기준(질문·검사 중 / 주차 확인·입고 허가 / 무언가 감지됨 / 확인할 수 없음)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#wizard-evidence`·`#modal-help` |
+| 구현 전 | 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E13 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거를 다시 확인하지 않습니다. Q2 대기·허가 중 재진입은 판정에 반영하지 않습니다. | DEC-013 |
 
-현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다. 상태 카드는 위저드 기준입니다. 현재 도움말에는 자동 모드의 ‘노랑 사람 있음’, ‘초록 대기 중·확인 완료’와 ‘짙은 선팅이면 유리창 개방’ 안내가 남아 있습니다.
+현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다. 상태 카드는 위저드 기준입니다. 도움말(`#modal-help`)도 위저드 기준입니다.
 
 ---
 
@@ -384,7 +388,7 @@ PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python 
 | 확인 불가 사유별 안내 문구·시야 확보 기준 | DEC-004·013, SCENARIOS E10 |
 | 이용자 이탈 처리 | 구현 전. DEC-013 |
 | 관리자 알림·수신 확인·인증된 복구 | DEC-008·013, §5 |
-| 근거 이미지 표시 | [COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-제안-항목과-구현-상태) |
+| 근거 사진 요청의 인증·접근 제어 | [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) |
 | RGB 외부 ROI와 최종 역할 | 현장 설정에서 외부 사람 감지 및 필수 검사 참여. [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E15 |
 | 음성 안내와 화면 문구를 맞출지, `voice.name` 이름 목록 | DEC-006 |
 | 출력 Pi(D) 네트워크 (유선 / Wi-Fi), D 고장을 C·관리자가 알 방법 | ARCHITECTURE §9-12·13 |

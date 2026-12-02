@@ -3,6 +3,7 @@
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
 #   link.hub C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5),  fsm.roi (설치 후 화면을 보고)
+#   evidence.url  C_IP -> C의 IP (안 채우면 사진 업로드만 실패하고 판정은 그대로)
 #
 # ⚠️ roi: 이용자가 외부 화면(Pi D) 앞에 서 있는 자리가 RGB 화면에 들어오면 Q1 '예'를 누를 때마다 사람으로 잡혀
 #    빨간 경고가 된다. 설치 후 roi에서 화면 앞 자리를 반드시 빼야 한다.
@@ -58,3 +59,9 @@ link:
                                    # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
   # 같은 (boot, confirm_id)로 복구하면 원래 요청 시각을 쓴다.
   confirm_frames: 10
+
+# 탐지 근거 사진 (node/evidence.py, SCENARIOS E12·E14). 검사 답이 occupied면 감지 박스만 잘라 C로 보낸다.
+# 업로드가 실패해도 판정에는 영향이 없다. 빼면 사진을 보내지 않는다 (화면은 카메라 이름만 표시).
+evidence:
+  url: http://C_IP:8080/api/evidence   # C_IP -> C의 IP (link.hub와 같은 IP, 포트는 hub_c.yaml state_server bind)
+  max_crops: 3

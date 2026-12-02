@@ -1,7 +1,7 @@
-# ExitGuard 보드 간 통신 보완안 (v3 기준, 초안 r7)
+# ExitGuard 보드 간 통신 보완안 (v3 기준, 초안 r8)
 
-> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-01
-> 통신 보완안은 초안이다. 위저드 POST와 검사 근거 교환은 §9.1~9.2의 구현을 따른다.
+> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-02
+> 통신 보완안은 초안이다. 위저드 POST, 검사 근거 교환, 탐지 근거 사진은 §9.1~9.3의 구현을 따른다.
 > 기준은 현행 **보드 간 프로토콜 v3**, [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·012·013, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-012~016이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
 > 이전 판(r1·r2)은 팀 구조와 달라 폐기했다 (작성자 로컬 보관).
 
@@ -19,7 +19,7 @@
 | 4. 핫스팟 | 실제 현장을 가 본 뒤 확정한다 |
 | 5. 위조 방지 | **제안만** 한다 |
 | 6.1 자동 테스트 | **보류** (메인 코드 담당과 나중에 맞춘다) |
-| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 대기 하트비트·사진 등 후속 제안 |
+| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 노드 → C → D 탐지 근거 사진, 대기 하트비트·접근 제어 등 후속 제안 |
 
 | 이 문서가 다루는 것 | 다루지 않는 것 |
 | --- | --- |
@@ -28,7 +28,7 @@
 | ③ 외부 실험(휴대폰 핫스팟) 주소 절차 | D → ESP32 신호등 시리얼 프로토콜(v1) |
 | ④ 메시지 위조 방지 **제안** (E-26) | 카메라 Pi FSM, C 판정 로직 자체 |
 | ⑤ 검증 계획 | |
-| ⑥ DEC-013 검사 회차 통신과 탐지 근거 이미지 제안 | |
+| ⑥ DEC-013 검사 회차 통신과 탐지 근거 사진 | |
 
 ## 1. 기준 프로토콜 v3 요약
 
@@ -305,7 +305,7 @@ hub:
 
 - C는 단계 전이 때마다 token을 1씩 올린다. 같은 화면에서 반복한 요청은 첫 요청이 단계 전이를 일으킨 뒤에는 이전 token으로 무시된다. 단계가 그대로인 Q1 ‘아니오’는 같은 token으로 다시 접수될 수 있다. C가 재시작하면 token은 0부터 시작한다.
 - 503 중 큐에 들어간 뒤 대기 시간이 끝난 요청은 취소되지 않아 이후 tick에서 처리될 수 있다. D의 위저드 버튼은 응답을 기다리는 동안 비활성화되고, HTTP 오류·네트워크 실패·3초 응답 시간 초과 시 재입력을 안내한다. 200의 `accepted: false`에는 별도 안내를 띄우지 않는다. 화면·신호등·허가는 SSE 상태를 따른다.
-- 버튼 요청 인증과 서버 기동을 구분하는 식별자는 후속 항목이다. 재시작 전 요청도 현재 단계와 token이 우연히 일치하면 접수될 수 있다. §9.3 참조.
+- 버튼 요청 인증과 서버 기동을 구분하는 식별자는 후속 항목이다. 재시작 전 요청도 현재 단계와 token이 우연히 일치하면 접수될 수 있다. §9.4 참조.
 
 ### 9.2 C ↔ 카메라 Pi 검사 근거 교환
 
@@ -314,21 +314,54 @@ hub:
 | 구간 | 현장 설정과 처리 |
 |---|---|
 | 항상 | 노드 추론은 계속 돌며, `Report`·`Control`은 200 ms 주기다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
-| 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다 C는 답을 평가한 뒤 부족하면 시간 초과를 검사한다. 저장된 `empty`는 단절·재부팅만으로 무효화되지 않는다. |
+| 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다. 저장한 `empty`는 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 `empty`가 아닌 답을 보내면 버린다. 저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않는다(`occupied`로는 바뀐다). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다(`occupied`·`fault`는 받는다). 남은 한계: `node_timeout_ms`(현장 2.5초)보다 짧은 끊김 동안에는 C가 마지막 `empty`를 그대로 보므로, 그 사이 다른 노드가 모두 답하면 통과할 수 있다. 근본 완화는 Wi-Fi 절전을 끈 뒤 `node_timeout_ms`를 줄이는 것이다 |
 | 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. `PASS_Q2`에서 Q2 ‘예’ 입력은 `PERMIT`으로 전이한다. 재검사는 새 번호로 시작한다 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지. 실시간 보고는 `PASS_Q2`·`PERMIT`의 검사 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 근거와 검증 항목은 [SCENARIOS.md §5](SCENARIOS.md#5-수치)를 본다.
 
-### 9.3 제안 항목과 구현 상태
+### 9.3 노드 → C → D 탐지 근거 사진 (HTTP)
+
+**구현됨.** 판정 UDP(`Report` 640 B 상한)와 분리한 HTTP 경로다. 사진이 늦거나 없어도 판정·화면 색·허가는 바뀌지 않는다(SCENARIOS E12). 개인정보 기준은 E14를 본다.
+
+```
+노드 worker: 검사 답이 occupied가 된 프레임 → 감지 박스만 잘라 JPEG (node/evidence.py EvidenceReporter.on_frame)
+   └─ 업로드 스레드 ── POST http://<C>:8080/api/evidence/<confirm_id>/<node>/<i> ──► C ui/state_server.py
+                                                                                     └─ hub/evidence.py EvidenceStore.put
+C heartbeat: Hub.tick() → WizardFSM.evidence_id로 보관함 갱신(바뀌면 삭제) → wizard.evidence에 주소 목록
+D 화면: SSE의 wizard.evidence 주소를 GET (WARN_OCCUPIED·CALL_ADMIN에서만 <img>)
+```
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `POST /api/evidence/<confirm_id>/<node>/<i>` | 본문 JPEG 1장(256 KiB 이하), `i`는 0~2 | 200 `{"accepted":true}` · 409 `stale`(지금 보여 줄 검사 번호가 아님) · 400 `bad_path`·`not_jpeg`·`unknown_node`·`bad_index`·`bad_length` · 413 `bad_length`(본문 초과, 읽지 않고 연결 종료) · 404 `evidence_disabled`(위저드 꺼짐) |
+| `GET /api/evidence/<confirm_id>/<node>/<i>` | 없음 | 200 `image/jpeg`, `Cache-Control: no-store` · 지금 검사 번호의 사진이 아니면 404 |
+
+| 구간 | 규칙 |
+|---|---|
+| 노드: 언제 | 같은 `confirm_id`에 한 번. 그 프레임에 고른 박스가 없으면 같은 번호 동안 다음 프레임에서 다시 시도한다. `fault`·`empty`·`pending`에는 보내지 않는다 |
+| 노드: 무엇 | FSM의 사람 판단과 같은 기준(person, `person_conf_low` 이상, ROI에 닿음)으로 신뢰도 높은 순 최대 `max_crops`(3)장. 박스 크기의 10% 여백, 긴 변 320 px, JPEG 품질 70 |
+| 노드: 실패 | 큐(8장)가 차면 버린다. 연결 실패·시간 초과(2초)·409는 세기만 하고 다시 보내지 않는다. 판정 루프는 네트워크를 기다리지 않는다 |
+| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `DETECTING`은 진행 중 검사, `WARN_OCCUPIED`와 사람 감지로 끝난 뒤의 `CALL_ADMIN`은 그 검사, 그 밖(Q1·`PASS_Q2`·`PERMIT`, `WARN_UNKNOWN`, 통과·확인 불가 뒤 SOS, 검사 없이 SOS)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
+| 상태 JSON | `wizard.evidence`: `/api/evidence/...` 주소 목록(없으면 `[]`). C·D 양쪽 규격 검사가 다른 주소를 거부한다([UI_SCREEN.md](UI_SCREEN.md)) |
+| 설정 | 노드 `evidence.url: http://<C IP>:8080/api/evidence`(`config/field/node_*.yaml`). 항목을 빼면 사진을 보내지 않는다. C는 위저드가 켜져 있으면 자동으로 받는다 |
+| 접근 제어 | 없음. 같은 LAN의 누구나 올리고 볼 수 있다(지금 검사 번호를 알아야 함). §9.4 요청 식별·접근 제어와 함께 다룬다 |
+
+### 9.4 제안 항목과 구현 상태
 
 | 상태 | 항목 | 검토 내용 |
 |---|---|---|
 | 제안(미구현) | 대기 중 추론 정지·저주기 하트비트 | 카메라·모델은 켜 두고 추론과 보고 주기를 낮추는 방안. 대기 무응답 기준과 검사 시작 시 활성 전환을 검토한다 |
-| 제안(미구현) | 요청 식별·접근 제어 | 서버 기동·회차·개별 요청 식별과 관리자 초기화 인증을 검토한다 |
-| 제안(미구현) | 탐지 근거 이미지 | 노드 → C 업로드, C → D 조회를 판정 UDP와 분리한다. 회차·카메라 매칭 및 보관·접근 제어를 검토한다. 지연·유실의 처리 기준은 [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12·E14를 본다 |
+| 제안(미구현) | 요청 식별·접근 제어 | 서버 기동·회차·개별 요청 식별과 관리자 초기화 인증을 검토한다. 탐지 근거 사진(§9.3)의 업로드·조회도 포함한다 |
+| 구현됨 | 탐지 근거 사진 | §9.3 |
 
 ## 부록. 변경 내역
+
+### r7 → r8 (2026-12-02)
+
+- §9.2: 저장한 `empty`의 무효화 규칙(무응답·재부팅·`pending` 복귀)과 제한 시간 이후 새 `empty` 거부를 반영했다(외부 검토 지적 1·2).
+- §9.3 신설: 탐지 근거 사진 HTTP 경로를 구현 기준으로 적었다. 기존 §9.3 제안 표는 §9.4로 옮겼다.
+- Gemini 검증(R2) 반영: 사진은 사람 감지로 끝난 검사에만 둔다, 저장한 `fault`를 `empty`로 덮지 않는다, 잘린 업로드 거부, 짧은 끊김의 남은 한계 명시.
 
 ### r6 → r7 (2026-12-01)
 
