@@ -10,12 +10,13 @@
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
 | 구현됨(PR #33) | 시작·재검사 | 시작 화면은 Q1. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 Q1 ‘예’ 또는 경고 화면의 재검사에서 이전 결과를 비우고 새 `confirm_id`를 발급한다. Q1 ‘아니오’는 Q1에 머문다 |
-| 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 사람 감지가 우선이다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`면 통과다. 판정 틱에서 답을 먼저 평가하고, 답이 부족한 채 제한을 넘기면 확인 불가다 |
+| 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 사람 감지가 우선이다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`면 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고(`occupied`·`fault`는 받음), 답이 부족하면 확인 불가다 |
 | 구현됨(PR #33) | 실패·취소·SOS | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 세고, 최초 검사를 포함한 연속 실패가 한도에 닿으면 `CALL_ADMIN`으로 간다. `handle()`은 경고의 취소나 관리자 초기화에서 Q1으로 복귀시키고, SOS에서 관리자 호출 상태(`CALL_ADMIN`)로 전환한다 |
-| 구현됨(PR #33) | 결과 고정·허가 | 검사 완료 때 `confirm_id`를 해제하고 결과를 유지한다. Q2 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’와 허가 유지 시간 종료는 Q1으로 복귀한다. 매 틱에서 입력을 먼저 처리하고, 계속 Q2 대기 중이면 입력 만료 시 Q1으로 돌아간다 |
+| 구현됨(PR #33) | 결과 고정·허가 | 검사 완료 때 `confirm_id`를 해제하고 결과를 유지한다. Q2 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’와 허가 유지 시간 종료는 Q1으로 복귀한다. Q2 입력 제한 시간이 지나면 Q1으로 돌아가며, 제한 시각에 도착한 Q2 ‘예’는 받지 않는다(`_expire()`를 입력 처리 전에도 적용) |
 | 범위 밖(팀 결정) | Q2 근거 재검증·재진입 감지 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 근거를 다시 확인하지 않는다(DEC-013) |
 | 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
-| 구현 전 | 차량 내부 가시성·근거 이미지 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별과 감지 이미지 경로는 남아 있다(SCENARIOS E10·E12·E14) |
+| 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 검사 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 검사 사진만 메모리에 두고, `WARN_OCCUPIED`·`CALL_ADMIN` 화면에 표시한다. 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
+| 구현 전 | 차량 내부 가시성 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별은 남아 있다(SCENARIOS E10) |
 
 #### 위저드 상태 전이 (`hub/wizard.py` `WizardFSM`)
 
@@ -33,7 +34,7 @@ stateDiagram-v2
     WARN_OCCUPIED --> Q1: 취소
     WARN_UNKNOWN --> Q1: 취소
     PASS_Q2 --> PERMIT: 예
-    PASS_Q2 --> Q1: 아니오 또는 입력 처리 후 Q2 대기 만료
+    PASS_Q2 --> Q1: 아니오 또는 Q2 대기 만료
     PERMIT --> Q1: permit_hold_s 지남
     CALL_ADMIN --> Q1: 관리자 초기화
     note right of CALL_ADMIN
@@ -41,7 +42,7 @@ stateDiagram-v2
     end note
 ```
 
-- 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 검사 결과와 시간 경과를 본다. 화면 토큰이 바뀐 뒤 도착한 입력은 버린다.
+- 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 검사 결과와 시간 경과를 본다. 둘 다 시간 제한 전이(`_expire()`)를 먼저 적용하므로, 제한 시각에 도착한 입력은 바뀐 화면 토큰 때문에 버려진다. 화면 토큰이 바뀐 뒤 도착한 입력은 버린다.
 - 실패 횟수는 감지와 확인 불가를 함께 센다. 통과하거나 Q1로 돌아가면 0이 된다.
 - `PASS_Q2`·`PERMIT` 동안은 판정을 EMPTY로 고정한다. 이때 사람이 다시 보여도 반영하지 않는다(범위 밖, DEC-013).
 - 허가(`permit`)는 `PERMIT` 상태일 때만 참이다.
@@ -64,7 +65,7 @@ stateDiagram-v2
 - `IDLE`·`CONFIRMED`는 위저드를 끈 이전 모드의 출력 상태다(§2). `display.level`의 `IDLE`은 초록 표시 단계 이름이다. 위저드에는 대기 단계가 없고 Q1에서 시작한다.
 - 관리자 호출 조건(현재 구현: 사람 감지·확인 불가 합산 연속 `max_retries`회, 또는 SOS)은 TODO(미확정)다.
 
-`node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 받을 때만 RTT와 근거 나이 상한을 확인한다. C가 저장한 답은 검사 중 단절·재부팅·뒤늦은 `pending`·오래된 `empty`만으로 지워지지 않는다. 같은 검사에서 이전 `empty`가 통과에 쓰일 수 있다.
+`node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 처음 받을 때만 RTT와 근거 나이 상한을 확인한다(받은 뒤에는 나이로 다시 무효로 만들지 않는다: P4 방지). 저장한 `empty`는 매 틱 다시 확인해, 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 대해 `empty`가 아닌 답(예: 재부팅 뒤 `pending`)을 보내면 버린다. 끊긴 동안 본 것을 C가 알 수 없기 때문이다. 그 노드는 새 `empty`를 보내야 통과 조건을 채운다. `node_timeout_ms`보다 짧은 끊김은 마지막 보고가 남아 있어 영향이 없다. `occupied`·`fault`는 막는 쪽이라 그대로 유지한다(저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않고 `occupied`로만 바뀐다). `node_timeout_ms`보다 짧은 끊김 동안 그 노드에 사람이 들어왔는데 다른 노드가 먼저 모두 답하면 통과할 수 있는 틈은 남는다(완화: Wi-Fi 절전 끄기 후 `node_timeout_ms` 축소). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다.
 
 현장 잠정값은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(`PASS_Q2` 진입부터), `permit_hold_s: 10.0`(`PERMIT` 진입부터)이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
 

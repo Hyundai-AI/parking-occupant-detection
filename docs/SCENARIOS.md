@@ -41,9 +41,9 @@ Q1 ──────Y──► DETECTING ──모든 카메라 empty──► 
 | DETECTING | "차량 내부를 확인하고 있습니다" (로딩) | 노랑 | 없음 |
 | PASS_Q2 | 제목 "사람이 감지되지 않았습니다", 본문 "주차하시겠습니까?" [예, 주차합니다 / 아니오] | 초록 | 없음 |
 | PERMIT | "입고를 시작합니다" | 초록 | **있음** |
-| WARN_OCCUPIED | "차량 안에서 무언가 감지되었습니다" + 감지한 카메라 이름 (객체 사진은 구현 전, E12·E14) [확인했습니다 · 다시 검사 / 취소] | 빨강 | 없음 |
+| WARN_OCCUPIED | "차량 안에서 무언가 감지되었습니다" + 감지한 카메라 이름 + 감지 박스만 자른 사진(받은 경우, E12·E14) [확인했습니다 · 다시 검사 / 취소] | 빨강 | 없음 |
 | WARN_UNKNOWN | "차량 내부를 확인할 수 없습니다" + 확인하지 못한 카메라 이름, 유리창 개방 안내 [다시 검사 / 취소] | 빨강 | 없음 |
-| CALL_ADMIN | "관리자의 확인이 필요합니다" [관리자 초기화]. 실제 관리자 알림은 구현 전 | 빨강 | 없음 |
+| CALL_ADMIN | "관리자의 확인이 필요합니다" [관리자 초기화]. 마지막 검사가 사람 감지였으면 그 사진도 표시. 실제 관리자 알림은 구현 전 | 빨강 | 없음 |
 
 - SOS는 단계별 버튼이 아니라 화면의 별도 버튼이다. 어느 단계에서든 CALL_ADMIN으로 가고 허가를 풀지 않는다(I8). 관리자 호출 조건 확정은 TODO다.
 - 판정은 C만 한다. D는 버튼 입력만 C에 전달하고, 화면·신호등·음성은 C가 SSE로 내려 준 상태만 그린다.
@@ -61,7 +61,7 @@ Q1 ──────Y──► DETECTING ──모든 카메라 empty──► 
 | M4 | 재검사를 계속 실패 | **최초 검사를 포함해 연속 실패 3회째**(= 재검사 2회 허용)에 CALL_ADMIN. 관리자 초기화 전까지 빨강 유지. 실패는 WARN_OCCUPIED와 WARN_UNKNOWN을 합쳐 센다 | `test_wizard.py::test_m4_retries_exhausted` | □ |
 | M5 | 확인 불가 (카메라 고장 / 노드 무응답 / 검사 시간 초과) | `WARN_UNKNOWN`에서 ‘차량 내부를 확인할 수 없습니다’. 이번 실패로 연속 한도에 닿으면 `CALL_ADMIN` | `test_wizard.py::test_m5_unknown_separate_from_occupied` | □ |
 | M6 | Q1에서 아니오 | Q1에 그대로 머무름 (검사하지 않음) | `test_wizard.py::test_m6_q1_no` | □ |
-| M7 | PASS_Q2에서 아무것도 누르지 않음 | Q2 진입부터 `input_timeout_s`(현장 30초)를 센다. 판정 틱에서 버튼 입력을 먼저 처리한다. 계속 Q2 대기 중인 상태에서 제한에 이르면 Q1으로 돌아간다 | `test_wizard.py::test_m7_input_timeout` | □ |
+| M7 | PASS_Q2에서 아무것도 누르지 않음 | Q2 진입부터 `input_timeout_s`(현장 30초)를 센다. 제한에 이르면 Q1으로 돌아간다. 제한 시각에 도착한 ‘예’는 받지 않는다(입력 처리 전에도 시간 제한을 먼저 적용) | `test_wizard.py::test_m7_input_timeout`, `test_m7_q2_yes_at_deadline_is_ignored` | □ |
 | M8 | WARN_* 에서 취소 | Q1으로. **연속 실패 횟수를 0으로 초기화**한다 (PASS_Q2 도달 시에도 0으로) | `test_wizard.py::test_m8_cancel_resets_failures` | □ |
 
 ---
@@ -73,7 +73,7 @@ Q1 ──────Y──► DETECTING ──모든 카메라 empty──► 
 | I1 | **허가는 PERMIT에서만.** 초록(허가 없음)은 PASS_Q2에서만. Q1·DETECTING은 초록이 될 수 없다 | `test_wizard.py::test_i1_green_only_after_pass` |
 | I2 | **WARN_* 에서 PASS_Q2·PERMIT로 가는 길은 재검사(DETECTING) 통과뿐.** 어떤 버튼·API로도 건너뛸 수 없다 | `test_wizard.py::test_i2_no_bypass_from_warn` |
 | I3 | `empty`·`occupied`는 이번 요청을 받은 뒤 찍은 프레임으로 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 답한다. 검사 결과에는 현재 `confirm_id`의 `Report.confirm`만 사용한다. Q1 ‘예’와 재검사마다 새 번호를 쓴다 | 기존 `ConfirmTracker` 테스트 + `test_wizard.py::test_i3_fresh_confirm_per_detecting` |
-| I4 | 통과하려면 이번 검사에서 모든 노드의 유효한 `empty`를 받아 둬야 한다. 아직 답이 없는 노드가 있으면 기다리고, 시간 초과 시 확인 불가다. `fault`가 남아 있으면 통과하지 않는다. 저장 답의 단절·재부팅 한계는 E2·E4 참조 | `test_wizard.py::test_i4_missing_node_is_unknown_after_timeout` |
+| I4 | 통과하려면 이번 검사에서 모든 노드의 유효한 `empty`를 받아 둬야 한다. 아직 답이 없는 노드가 있으면 기다리고, 시간 초과 시 확인 불가다. `fault`가 남아 있으면 통과하지 않는다. 저장한 `empty`는 그 노드가 계속 살아 있고(같은 `boot`) 지금도 `empty`라고 보고할 때만 통과 근거가 된다(E2·E4). 제한 시간을 넘긴 뒤 도착한 `empty`로는 통과하지 않는다 | `test_wizard.py::test_i4_missing_node_is_unknown_after_timeout`, `test_no_new_empty_after_timeout` |
 | I5 | 사람 감지가 확인 불가보다 우선한다. 한 대는 `occupied`, 한 대는 무응답이면 사람 감지다. 이번 실패로 합산 연속 한도에 닿으면 `CALL_ADMIN`, 그 전에는 `WARN_OCCUPIED`로 간다 | `test_wizard.py::test_i5_occupied_over_fault` |
 | I6 | **결과 고정:** DETECTING이 끝나면 그 결과로 상태를 고정한다. 이후 통신이 흔들려도 화면은 이용자 입력이나 시간 제한으로만 바뀐다 (P4 대응) | `test_wizard.py::test_i6_result_latched` |
 | I7 | D가 C와 연결을 잃으면 빨강으로 바꾸고 위저드 패널을 숨긴다. 상단 SOS는 별도 버튼이다 | 기존 D fail-safe 테스트 + `test_wizard_screen.py::test_js_buttons_follow_actions_and_hide_on_fault` |
@@ -87,10 +87,10 @@ Q1 ──────Y──► DETECTING ──모든 카메라 empty──► 
 | ID | 상황 | 지금 동작 | 상태 |
 |---|---|---|---|
 | E1 | **PASS_Q2 또는 PERMIT 중 누군가 다시 탐** (실내 카메라가 사람을 봄) | 노드는 계속 추론하지만, PASS_Q2·PERMIT 중 재감지는 판정에 반영하지 않는다. 검사 결과를 그대로 유지한다 | **범위 밖** (2026-12-01 팀 결정, DEC-013). 운영(관리자·안내)으로 다룬다 |
-| E2 | DETECTING 중 Wi-Fi 끊김 | C는 이미 저장한 답을 지우지 않는다. 판정 틱에서 답을 먼저 평가하고, 답이 부족한 채 `confirm_timeout_s`를 넘기면 확인 불가다. 연속 실패 한도 전에는 `WARN_UNKNOWN`, 한도에 닿으면 `CALL_ADMIN` | 저장 동작 확인 (`test_inspection_remembers_answers_across_link_blips`). 저장된 `empty`만으로 단절 후에도 해당 노드의 통과 조건을 채울 수 있다 |
+| E2 | DETECTING 중 Wi-Fi 끊김 | `node_timeout_ms`(현장 2.5초)보다 짧은 끊김은 마지막 보고가 남아 있어 저장한 답을 유지한다. 그보다 길게 끊겨 무응답이 되면 그 노드의 저장한 `empty`를 버린다(끊긴 동안 사람이 보였을 수 있다). 다시 연결되어 새 `empty`를 보내면 받는다. 답이 부족한 채 `confirm_timeout_s`를 넘기면 확인 불가다. 연속 실패 한도 전에는 `WARN_UNKNOWN`, 한도에 닿으면 `CALL_ADMIN` | 대응함 (`test_inspection_remembers_answers_across_link_blips`, `test_e2_silent_node_loses_empty`, `test_e2_silent_node_can_answer_again`) |
 | E3 | Q1 예 직후 사람이 아직 차 옆·문 근처에 있음 | 카메라에 잡히면 사람 감지 → 경고에서 확인 후 재검사. 연속 실패 한도에 닿으면 관리자 호출 | 대응함 (재검사로 해소). "Q1 예 후 N초 기다렸다 검사" 지연은 **보류** |
 | E15 | **RGB(외부) 화면에 버튼을 누르는 이용자 자신이 잡힘** | RGB도 검사 대상이라 Q1 ‘예’ 뒤 사람 감지가 날 수 있다 (연속 실패 한도 전 `WARN_OCCUPIED`, 한도 도달 시 `CALL_ADMIN`) (`fake_wizard` 키 3으로 재현) | **설치 시 대응 필요:** RGB `fsm.roi`에서 화면(Pi D) 앞 자리를 뺀다 (`config/field/node_rgb.yaml` 머리말). 안 되면 RGB를 검사에서 빼는 결정이 필요 |
-| E4 | 검사 중 노드 재부팅 | 노드는 같은 번호를 새로 받은 뒤의 프레임으로 다시 검사한다. C는 `boot` 변경만으로 저장한 답을 지우지 않는다. 다른 노드의 답이 모이면 재부팅 노드의 이전 `empty`도 그대로 통과에 쓰일 수 있다 | 현재 구현의 한계 (`hub/wizard.py` `Inspection.step()`) |
+| E4 | 검사 중 노드 재부팅 | 노드는 같은 번호를 새로 받은 뒤의 프레임으로 다시 검사한다. C는 `boot`가 바뀌거나 같은 번호에 `pending`이 오면 그 노드의 이전 `empty`를 버리고, 재부팅 뒤 새로 확인한 `empty`(근거 나이 검사 포함)를 기다린다 | 대응함 (`test_e4_rebooted_node_loses_empty`, `test_e4_rebooted_node_with_new_boot_empty_still_needs_fresh_answer`, `test_pending_after_empty_drops_answer`) |
 | E5 | 이전 검사의 늦은 응답이 도착 | confirm_id가 달라 무시 | 대응함 (기존 confirm_id 규칙) |
 | E6 | C 재시작 | 위저드 상태를 잃고 Q1부터. PERMIT 중이었다면 허가가 사라진다 (안전한 쪽) | 대응함 |
 | E7 | D → C 버튼 전송 실패 | 503이나 응답 시간 초과가 나도 이미 C의 큐에 들어간 요청은 처리될 수 있다. 실제 단계는 SSE로 확인한다. C가 처리하지 못하면 503 (`test_http_busy_when_hub_not_ticking`). 화면에 "전송하지 못했습니다. 다시 눌러 주세요." (응답 대기 3초, 그동안 버튼 막음) | 대응함 (`test_js_request_wizard_sends_token_and_reports_result`) |
@@ -98,9 +98,9 @@ Q1 ──────Y──► DETECTING ──모든 카메라 empty──► 
 | E9 | 오탐이 잦아 이용자가 습관적으로 "확인했습니다"를 누름 | 재검사는 반드시 다시 돌고, 3회 실패면 관리자 호출 | 부분 대응. **현장 지표 F3로 오탐률을 측정해야 한다** |
 | E10 | 짙은 선팅·어두운 실내 | 화면 전체 평균 밝기가 기준 미만이면 `too_dark` → `fault`. 결과가 확인 불가면 유리창 개방을 안내한다. 합산 연속 한도에 닿으면 관리자 호출로 전환한다. 창문만 짙게 선팅되면 전체 밝기 검사를 통과해 `empty`가 될 수 있다 | **부분 대응** (창문 국소 선팅은 보류) |
 | E11 | 정적 장면에서 `frozen_frame` 반복 (현장 B_fault 167틱, RGB_fault 89틱) | 현장 값은 이전 프레임과의 평균 차이가 0.5 미만인 비교가 15회 연속이면 `frozen_frame`이다. 첫 프레임에는 비교 대상이 없다. 빈 차의 노드 지표 `diff` 범위를 보고 기준을 다시 정한다 | 부분 대응 (`test_field_nodes_use_wizard_timing`) |
-| E12 | 증거 사진 업로드 실패·지연 | 사진 없이 빨강. 판정(UDP)에는 영향 없음 | (예정) Unit 5 |
+| E12 | 증거 사진 업로드 실패·지연 | 사진 없이 빨강(카메라 이름만). 판정(UDP)에는 영향 없음. 노드는 다시 보내지 않고, 업로드 큐가 차면 새 사진을 버린다(판정 루프는 기다리지 않음). 결과 화면이 뜬 뒤 도착한 사진도 같은 검사 번호면 받아 다음 틱부터 표시한다. 다른 번호의 늦은 사진은 409로 거부한다 | 대응함 (`tests/node/test_evidence.py`, `tests/hub/test_evidence.py`) |
 | E13 | 관리자 초기화를 아무나 누를 수 있음 | 인증 없음 | **보류** (관리자 알림·인증 수단 미정, DEC-008 미확정 항목과 같음) |
-| E14 | 증거 사진의 개인정보 | 감지한 객체의 박스 영역만 잘라 보낸다. C 메모리에만 두고 다음 검사 시작·Q1 복귀 시 지운다. 파일로 저장하지 않는다 | (예정) Unit 5 |
+| E14 | 증거 사진의 개인정보 | 감지한 객체의 박스 영역만 잘라 보낸다(FSM과 같은 기준: 사람, `person_conf_low` 이상, ROI에 닿음, 최대 3장, 긴 변 320 px). `fault`에는 사진을 보내지 않는다. C 메모리에만 두고 다음 검사 시작·Q1 복귀·통과 시 지운다. 파일로 저장하지 않으며, 화면 응답은 `Cache-Control: no-store`다. 사진 업로드·조회 요청의 인증은 없다([COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) 접근 제어와 같은 후속 항목) | 대응함 (인증 제외) |
 
 ---
 
