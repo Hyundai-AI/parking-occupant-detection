@@ -1,6 +1,6 @@
 # 실시간 웹캠 + YOLO ONNX + 화면 창.
-#   python -m psafe --config config/webcam_yolo.yaml
-# 모델 교체는 model.options.weights를 바꾸면 된다 (예: yolo11n_640.onnx).
+# 호환 ONNX를 준비한 뒤 python -m psafe --config config/webcam_yolo.yaml
+# yolo_onnx는 [1, 4 + 클래스 수, 앵커 수] 출력을 기대한다. [1, 300, 6] 출력의 e2e 모델(PR #26, 저장소에서 뺌)은 호환되지 않는다.
 
 source:
   name: webcam
@@ -9,7 +9,7 @@ source:
 model:
   name: yolo_onnx
   options:
-    weights: models/yolo11n_320.onnx
+    weights: models/yolo11n_320.onnx  # 기본 가중치는 미포함. model.options.weights에 호환 ONNX 경로를 지정한다.
     conf_threshold: 0.20
     threads: 4
     # class_map: { minifig: person }   # 파인튜닝 모델 클래스 -> 내부 이름

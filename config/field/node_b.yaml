@@ -37,7 +37,7 @@ fsm:
   roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]   # 크롭한 화면 전체. 설치 후 좁힌다
 
 health:
-  freeze_frames: 15                # 잠정 (기본 1). 정적 장면에서 FAULT가 반복됨 (현장 B_fault 167틱·RGB_fault 89틱).
+  freeze_frames: 15                # 프레임 간 평균 차이가 기준 미만인 비교가 15회 연속이면 frozen_frame.
                                    # 같은 프레임이 15장 연속이어야 고장으로 본다. 추후 실제 출처(실측) 찾아 반드시 반영 (SCENARIOS §5)
 
 runner:
@@ -51,6 +51,7 @@ link:
   node: B
   hub: C_IP:5005
   bind: 0.0.0.0:5007
-  node_timeout_ms: 2500            # 잠정 (기존 500). C의 Control이 이 시간 끊기면 확인 요청을 버리고 '요청 이후 깨끗한 프레임'을 0부터 다시 센다.
+  node_timeout_ms: 2500            # Control 무수신 2500 ms 초과 시 작업 스레드에 요청을 주지 않는다. 이를 관찰하면 카운터를 초기화한다.
                                    # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
+  # 같은 (boot, confirm_id)로 복구하면 원래 요청 시각을 쓴다.
   confirm_frames: 10
