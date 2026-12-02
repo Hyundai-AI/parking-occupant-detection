@@ -392,7 +392,7 @@
     const box = $("wizard-evidence");
     box.textContent = "";
     box.hidden = urls.length === 0;
-    $("wizard").classList.toggle("has-evidence", urls.length > 0);
+    $("body").classList.toggle("has-evidence", urls.length > 0);
     for (const u of urls) {
       const img = document.createElement("img");
       img.src = u;
@@ -400,7 +400,7 @@
       img.addEventListener("error", () => {
         img.remove();
         box.hidden = box.children.length === 0;
-        $("wizard").classList.toggle("has-evidence", !box.hidden);
+        $("body").classList.toggle("has-evidence", !box.hidden);
       });
       box.appendChild(img);
     }
@@ -598,7 +598,7 @@
   function closeModal(id) { $(id).hidden = true; clearTimeout(modalTimers[id]); }
 
   $("btn-evidence-close").addEventListener("click", () => closeModal("modal-evidence"));
-  $("wizard-evidence").addEventListener("click", () => {      // 작은 사진을 누르면 배너를 다시 연다
+  $("card-evidence").addEventListener("click", () => {       // 사진 카드를 누르면 배너를 다시 연다
     if (!bannerUrls.length) return;
     fillEvidenceBanner(bannerUrls);
     openModal("modal-evidence");

@@ -33,7 +33,7 @@
   </header>
 
   <!-- 가운데: 상태 (판정 Pi가 정한 display 그대로) -->
-  <main class="body">
+  <main id="body" class="body">
     <section id="card-status" class="card card-status">
       <svg id="status-icon" class="ic-big"><use href="#i-blocked"/></svg>
       <div class="status-text">
@@ -60,14 +60,19 @@
         <p id="action-message" class="action-message"></p>
       </div>
     </section>
+    <!-- 탐지 근거 사진: wizard.evidence 주소만 그린다 (WARN_OCCUPIED·CALL_ADMIN·ADMIN_WAIT).
+         사진이 있으면 요청 사항(파란 카드) 자리에 대신 나온다 (#body.has-evidence, style.css). 누르면 배너로 크게 본다 -->
+    <section id="card-evidence" class="card card-evidence" role="button" aria-label="사람으로 인식된 화면 크게 보기">
+      <div class="evidence-label">사람으로 인식된 화면</div>
+      <div id="wizard-evidence" class="wizard-evidence" hidden></div>
+      <div class="evidence-hint">사진을 누르면 크게 볼 수 있습니다</div>
+    </section>
   </main>
 
   <!-- 터치 위저드 (상태 JSON의 wizard 블록이 있을 때만). 버튼은 wizard.actions대로 app.js가 만든다 -->
   <section id="wizard" class="wizard" hidden>
     <div id="wizard-prompt" class="wizard-prompt"></div>
     <div id="wizard-info" class="wizard-info"></div>
-    <!-- 탐지 근거 사진: wizard.evidence 주소만 그린다 (WARN_OCCUPIED·CALL_ADMIN·ADMIN_WAIT) -->
-    <div id="wizard-evidence" class="wizard-evidence" hidden></div>
     <div id="wizard-buttons" class="wizard-buttons"></div>
     <div id="wizard-notice" class="wizard-notice" hidden></div>
   </section>

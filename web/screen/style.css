@@ -82,19 +82,17 @@ svg.ic-red { color: #ef4444; }
 .wizard-info.busy::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: wiz-dots 1.2s steps(4) infinite; }
 @keyframes wiz-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 /* 탐지 근거 사진 (감지 박스만 자른 것). 사진이 없으면 칸 자체를 숨긴다 */
-.wizard-evidence { display: flex; gap: 12px; justify-content: center; }
+/* 탐지 근거 사진 카드: 사진이 있으면 요청 사항(파란 카드)을 감추고 그 자리에 나온다. 빨간 상태 카드 크기는 그대로 */
+.card-evidence { display: none; flex: 0.8; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 16px;
+  border-color: #ef4444; background: rgba(239, 68, 68, 0.10); cursor: pointer; min-width: 0; }
+#body.has-evidence .card-evidence { display: flex; }
+#body.has-evidence .card-action { display: none; }
+.evidence-label { font-size: 17px; font-weight: 900; color: #fca5a5; text-align: center; }
+.evidence-hint { font-size: 14px; font-weight: 700; color: #fecaca; text-align: center; opacity: 0.85; }
+.wizard-evidence { flex: 1; min-height: 0; display: flex; gap: 10px; justify-content: center; align-items: center; }
 .wizard-evidence[hidden] { display: none; }
-.wizard-evidence img { height: 120px; max-width: 200px; object-fit: contain; border: 3px solid #ef4444; border-radius: 10px; background: #000; }
-/* 사진이 있으면 질문·안내 왼쪽에 둔다: 위아래로 쌓으면 상태 카드가 눌려 제목이 넘친다 (800x480에서도) */
-.wizard.has-evidence { display: grid; grid-template-columns: auto 1fr; column-gap: 20px; row-gap: 6px; align-items: center;
-  grid-template-areas: "ev prompt" "ev info" "btn btn" "note note"; }
-.wizard.has-evidence .wizard-evidence { grid-area: ev; }
-.wizard.has-evidence .wizard-prompt { grid-area: prompt; }
-.wizard.has-evidence .wizard-info { grid-area: info; min-height: 0; }
-.wizard.has-evidence .wizard-buttons { grid-area: btn; }
-.wizard.has-evidence .wizard-notice { grid-area: note; }
-/* 화면 안의 작은 사진은 누르면 배너로 크게 다시 본다 */
-.wizard-evidence { cursor: pointer; }
+.wizard-evidence img { height: 100%; min-width: 0; max-width: 100%; flex: 0 1 auto; object-fit: contain;
+  border: 3px solid #ef4444; border-radius: 12px; background: #000; }
 
 /* ---- 사람 감지 사진 배너: 감지 결과마다 한 번 자동으로 열고, 이용자가 닫는다 ---- */
 .modal-box.modal-evidence { width: 900px; border-color: #ef4444; gap: 12px; padding: 22px 26px; }

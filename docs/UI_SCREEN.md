@@ -175,7 +175,7 @@ data: {"v":1,"seq":1234,...}
 }
 ```
 
-- `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 작은 사진을 누르면 다시 열립니다. 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·STAY·검사 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
+- `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·STAY·검사 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
 - 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.
@@ -293,7 +293,7 @@ data: {"v":1,"seq":1234,...}
 |---|---|---|
 | 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 검사 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
 | 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
-| 구현됨 | 사람 감지·관리자 호출 화면에 감지 박스만 자른 사진을 표시합니다. 도움말은 위저드 기준(질문·검사 중 / 사람 없음·주차 진행 / 사람 감지 / 확인할 수 없음·유리창 개방)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#wizard-evidence`·`#modal-help` |
+| 구현됨 | 사람 감지·관리자 호출·관리자 대기 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 위저드 기준(질문·검사 중 / 사람 없음·주차 진행 / 사람 감지 / 확인할 수 없음·유리창 개방)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 구현 전 | 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E13 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거를 다시 확인하지 않습니다. Q2 대기·허가 중 재진입은 판정에 반영하지 않습니다. | DEC-013 |
 
