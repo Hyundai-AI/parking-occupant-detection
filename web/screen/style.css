@@ -22,7 +22,8 @@ html, body {
 #root.lv-green  { --c: #10b981; --c-soft: rgba(16, 185, 129, 0.14); --c-line: rgba(16, 185, 129, 0.65); background: #06140f; }
 #root.lv-yellow { --c: #f59e0b; --c-soft: rgba(245, 158, 11, 0.14); --c-line: rgba(245, 158, 11, 0.65); background: #141006; }
 #root.lv-red    { --c: #ef4444; --c-soft: rgba(239, 68, 68, 0.14);  --c-line: rgba(239, 68, 68, 0.65);  background: #160a0c; }
-#root.lv-off    { --c: #94a3b8; --c-soft: rgba(148, 163, 184, 0.10); --c-line: rgba(148, 163, 184, 0.45); background: #f8fafc; }
+/* 대기 화면(신호등 끔). 배경은 대기 화면과 같은 어두운 색: 밝은 색을 두면 터치 직후 배경색 전환(0.25초) 동안 흰 화면이 비친다 */
+#root.lv-off    { --c: #94a3b8; --c-soft: rgba(148, 163, 184, 0.10); --c-line: rgba(148, 163, 184, 0.45); background: #2d3748; transition: none; }
 
 svg.ic { width: 22px; height: 22px; flex: none; }
 svg.ic-big { width: 92px; height: 92px; flex: none; color: var(--c); }
@@ -161,16 +162,15 @@ svg.ic-red { color: #ef4444; }
 .loading-title { margin: 4px 0 0; font-size: 34px; font-weight: 900; color: #fff; line-height: 1.25; }
 .loading-message { margin: 0; font-size: 22px; color: #e5e7eb; }
 
-/* ---- 대기 화면 (STANDBY): 시안 2026-12-02. 모달(10)·멈춤 덮개(30) 아래, 나머지 위 ---- */
-.idle-view { position: absolute; inset: 0; z-index: 5; background: #f8fafc; padding: 22px 26px; cursor: pointer; }
+/* ---- 대기 화면 (STANDBY): 시안 2026-12-02의 카드 부분을 화면 전체로. 모달(10)·멈춤 덮개(30) 아래, 나머지 위 ---- */
+.idle-view { position: absolute; inset: 0; z-index: 5; background: #2d3748; cursor: pointer; }
 .idle-card {
-  position: relative; width: 100%; height: 100%; border-radius: 14px;
-  background: radial-gradient(ellipse 300px 190px at 50% 50%, #33445a 0%, #2d3748 70%);
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28);
+  position: relative; width: 100%; height: 100%;
+  background: radial-gradient(ellipse 340px 210px at 50% 48%, #33445a 0%, #2d3748 70%);
   display: flex; flex-direction: column; align-items: center; color: #e2e8f0;
 }
 .idle-view[hidden] { display: none; }
-.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 22px 22px 0; }
+.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 26px 30px 0; }
 .idle-pill { display: flex; align-items: center; gap: 10px; background: #4a5568; border-radius: 12px; padding: 7px 16px; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; }
 .idle-dot { width: 11px; height: 11px; border-radius: 50%; background: #4ade80; }
 .idle-pill.warn .idle-dot { background: #fbbf24; }
@@ -185,7 +185,7 @@ svg.ic-red { color: #ef4444; }
 .idle-logo { width: 400px; border-radius: 2px; }
 .idle-title { font-size: 40px; font-weight: 900; color: #f8fafc; letter-spacing: 2px; margin-top: 6px; }
 .idle-sub { font-size: 14px; font-weight: 700; letter-spacing: 2.5px; color: #94a3b8; }
-.idle-hint { background: #3f4a5c; border-radius: 10px; padding: 12px 34px; text-align: center; margin-bottom: 20px; }
+.idle-hint { background: #3f4a5c; border-radius: 10px; padding: 12px 34px; text-align: center; margin-bottom: 30px; }
 .idle-hint-ko { font-size: 22px; font-weight: 900; color: #f8fafc; }
 .idle-hint-en { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fcd34d; margin-top: 4px; }
-.idle-site { position: absolute; left: 30px; bottom: 22px; font-size: 13px; font-weight: 700; color: #94a3b8; }
+.idle-site { position: absolute; left: 34px; bottom: 30px; font-size: 13px; font-weight: 700; color: #94a3b8; }
