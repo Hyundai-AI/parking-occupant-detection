@@ -31,7 +31,8 @@
   python -m psafe --config config/field/hub_c.yaml     # Pi C
   python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080  # Pi D
   ```
-- 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v3, 최대 640 B**)를 주고받습니다. v2 메시지는 `bad_version`으로 거부되므로 5대를 같은 커밋으로 업데이트합니다(§7.2).
+  현장에서는 위를 한 번에 하는 `deploy/run.sh <a|b|rgb|c|d>`를 쓴다(코드 받기 → 카메라 설정의 C 주소 채우기 → 가상환경 찾기 → 실행). 보드마다 한 번 `deploy/run.sh <역할> --install`로 별칭을 등록하면 이후에는 `psafe`만 친다. C 주소는 `PSAFE_C_IP`(기본 192.168.20.42), 가상환경은 `PSAFE_VENV`로 바꾼다.
+- 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v4, 최대 640 B**)를 주고받습니다. 이전 버전 메시지는 `bad_version`으로 거부되므로 5대를 같은 커밋으로 업데이트합니다(§7.2).
 - C → D는 HTTP(SSE)로 "보여 줄 상태"를 보냅니다(§5, [UI_SCREEN.md](UI_SCREEN.md)).
 - A·B·RGB·C는 같은 Wi-Fi에 연결합니다. D의 고정 설치 연결 방식은 미정입니다. D → C의 위저드 요청은 HTTP POST를 씁니다(§5).
 - 카메라 Pi와 C가 모두 무선이므로 **모든 보고가 Wi-Fi 구간을 지나고, 차 안 카메라(A·B) 보고도 예외가 아닙니다.** 보고 하나가 공유기를 거쳐 무선 구간을 두 번 지나므로 지연과 끊김이 더 커질 수 있습니다. [실험(EXP-012)](EXPERIMENTS.md)에서 Wi-Fi는 지연 기준을 통과하지 못했습니다(수신 공백 최대 약 400 ms, 무응답 기준 500 ms). 보고가 늦으면 안전한 쪽(확인 불가)으로 가지만, 너무 자주 그러면 빈 차도 막힙니다. 대응은 §9에서 정합니다.
