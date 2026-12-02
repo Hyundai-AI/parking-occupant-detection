@@ -174,7 +174,6 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
 | [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |
 | [docs/EXPERIMENTS.md](./docs/EXPERIMENTS.md) | 엣지 케이스와 실험 기록: Pi 4 추론 성능, ESP32 워치독, 보드 간 통신(UDP 채택, Wi-Fi 지연) |
-| [docs/HW_BRINGUP.md](./docs/HW_BRINGUP.md) | 실기 연결 체크리스트: Pi 5대를 한 구간씩 붙여 가며 확인하는 순서, 측정 항목, 문제 해결 |
 | [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
 | [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
 | [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |

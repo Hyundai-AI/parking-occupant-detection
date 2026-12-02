@@ -47,6 +47,16 @@ def test_field_nodes_send_evidence_to_hub_state_server(path):
 
 
 @pytest.mark.parametrize("path", NODES)
+def test_field_node_stops_when_only_evidence_url_is_left_unfilled(path):
+    # link.hub만 채우고 evidence.url의 C_IP를 깜빡하면 사진만 조용히 실패한다 -> 시작 전에 멈춘다
+    data = read_yaml(path)
+    data["link"]["hub"] = data["link"]["hub"].replace("C_IP", "127.0.0.1")
+    data = fill_ips({k: v for k, v in data.items() if k != "evidence"}) | {"evidence": data["evidence"]}
+    with pytest.raises(ConfigError, match="evidence.url: must be an IP"):
+        build(parse_config(data))
+
+
+@pytest.mark.parametrize("path", NODES)
 def test_nodes_use_team_model_in_repo(path):
     weights = read_yaml(path)["model"]["options"]["weights"]
     assert Path(weights).is_file(), f"{weights} not in repo (run tests from repo root)"

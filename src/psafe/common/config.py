@@ -83,7 +83,7 @@ def require_ip(addr: tuple[str, int], what: str) -> tuple[str, int]:
             ipaddress.ip_address(host)
         except ValueError:
             raise ConfigError(f"{what}: must be an IP address (e.g. 192.168.0.10:{port}), got {host!r}; "
-                              "fill in the real IP from docs/HW_BRINGUP.md §1-5") from None
+                              "fill in the real IP (docs/COMM_PROTOCOL.md §6.2)") from None
     return addr
 
 
