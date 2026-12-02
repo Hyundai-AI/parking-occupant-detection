@@ -16,6 +16,7 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
     - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 PASS_Q2·PERMIT에서만, 허가는 PERMIT에서만
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
+wizard.evidence(선택, 기본 [])는 탐지 근거 사진 주소 목록이다 (C의 /api/evidence/...). 판정과 관계없는 표시용이다.
 """
 
 import json
@@ -31,6 +32,7 @@ ROLES = ("interior", "exterior")
 WIZARD_STEPS = ("Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")
 WIZARD_ACTIONS = ("q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset")
 WIZARD_GREEN = ("PASS_Q2", "PERMIT")
+EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).
 FAILSAFE_VOICE = "link_lost"
@@ -89,6 +91,7 @@ class WizardMsg:
     actions: tuple[str, ...] = ()
     occupied_nodes: tuple[str, ...] = ()
     unknown_nodes: tuple[str, ...] = ()
+    evidence: tuple[str, ...] = ()    # 탐지 근거 사진 주소 ("/api/evidence/<검사번호>/<노드>/<번호>")
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +144,8 @@ def check(m: StateMessage) -> None:
             raise ContractError(f"green is only allowed in wizard steps {WIZARD_GREEN}, got {w.step}")
         if s.permit and w.step != "PERMIT":
             raise ContractError("signal.permit is only allowed in wizard step PERMIT")
+        if any(not e.startswith(EVIDENCE_PREFIX) for e in w.evidence):
+            raise ContractError(f"wizard.evidence must start with {EVIDENCE_PREFIX}: {w.evidence!r}")
 
 
 # ---- JSON ------------------------------------------------------------------
@@ -166,6 +171,7 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
             "step": m.wizard.step, "token": m.wizard.token, "failures": m.wizard.failures,
             "max_retries": m.wizard.max_retries, "reason": m.wizard.reason, "actions": list(m.wizard.actions),
             "occupied_nodes": list(m.wizard.occupied_nodes), "unknown_nodes": list(m.wizard.unknown_nodes),
+            "evidence": list(m.wizard.evidence),
         },
     }
 
@@ -219,6 +225,7 @@ def _wizard(w: Any) -> WizardMsg | None:
         tuple(_str(a) for a in _strs(w.get("actions", []))),
         tuple(_str(a) for a in _strs(w.get("occupied_nodes", []))),
         tuple(_str(a) for a in _strs(w.get("unknown_nodes", []))),
+        tuple(_str(a) for a in _strs(w.get("evidence", []))),
     )
 
 

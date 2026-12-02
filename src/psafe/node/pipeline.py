@@ -87,6 +87,17 @@ def expired_confirm(confirm: ConfirmStatus) -> ConfirmStatus:
     return confirm if confirm.confirm_id is None else ConfirmStatus(confirm.confirm_id, "fault")
 
 
+def report_evidence(c: Components, pkt: FramePacket, dets: FrameDetections | None, confirm: ConfirmStatus) -> None:
+    """worker가 프레임을 처리한 뒤: 검사 답이 'occupied'면 감지 박스 사진을 업로드 큐에 넣는다 (node/evidence.py).
+    실패해도 판정에는 영향이 없다 (E12)."""
+    if c.evidence is None:
+        return
+    try:
+        c.evidence.on_frame(pkt, dets, confirm)
+    except Exception:
+        log.exception("evidence capture failed")
+
+
 def notify_frame(c: Components, pkt: FramePacket, dets: FrameDetections | None, decision: Decision) -> None:
     for o in c.outputs:
         try:
@@ -115,6 +126,9 @@ def open_all(c: Components, stack: ExitStack) -> float:
     if c.link is not None:
         c.link.open()
         stack.callback(c.link.close)
+    if c.evidence is not None:
+        c.evidence.open()
+        stack.callback(c.evidence.close)
     c.detector.load()
     stack.callback(c.detector.close)
     c.detector.warmup()

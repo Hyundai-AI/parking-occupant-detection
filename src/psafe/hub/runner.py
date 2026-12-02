@@ -16,7 +16,7 @@ import secrets
 import threading
 from collections import OrderedDict
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from psafe.common.clock import Clock, FakeClock, RealClock
 from psafe.common.config import parse_address, require_ip
@@ -28,6 +28,7 @@ from psafe.common.transport import Address, Transport, UdpTransport
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
+from psafe.hub.evidence import EvidenceStore
 from psafe.hub.wizard import WizardFSM
 
 log = logging.getLogger("psafe.hub")
@@ -85,9 +86,18 @@ class Hub:
         )
         self.cycle = CycleFSM(list(self.peers), h.cycle) if (h.cycle is not None and h.cycle.enabled) else None
         self._actions: queue.Queue[ActionTicket] = queue.Queue(maxsize=MAX_PENDING_ACTIONS)
-        # submit_action: 버튼 입력을 받는 출력(state_server)에 주입한다. hub가 ui를 import하지 않게 함수로 넘긴다.
-        # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard)·501(sos)로 답하게 한다
-        inject = {"clock": clock, "submit_action": self.submit_action if self.wizard is not None else None}
+        # 탐지 근거 사진 (메모리 전용). 위저드가 있을 때만: 사진은 위저드의 검사 번호에 묶인다
+        self.evidence = EvidenceStore(self.peers) if self.wizard is not None else None
+        # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
+        # hub가 ui를 import하지 않게 함수로 넘긴다.
+        # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard·evidence)·501(sos)로 답하게 한다
+        ev = self.evidence
+        inject = {
+            "clock": clock,
+            "submit_action": self.submit_action if self.wizard is not None else None,
+            "put_evidence": ev.put if ev is not None else None,
+            "get_evidence": ev.get if ev is not None else None,
+        }
         self.outputs = outputs if outputs is not None else [
             VERDICT_OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs
         ]
@@ -166,6 +176,7 @@ class Hub:
             self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
             confirm_id = self.wizard.confirm_id
+            verdict = self._attach_evidence(verdict)
         else:
             if self.cycle is not None:
                 verdict = self.cycle.step(verdict, latest, now)
@@ -175,6 +186,15 @@ class Hub:
         self.show_all(verdict)
         self.send_control(confirm_id)
         return verdict
+
+    def _attach_evidence(self, verdict: Verdict) -> Verdict:
+        """위저드 단계에 맞춰 사진 보관함을 갱신하고(바뀌면 이전 사진 삭제), 받은 사진 목록을 판정에 붙인다."""
+        assert self.wizard is not None and self.evidence is not None
+        self.evidence.set_active(self.wizard.evidence_id)
+        active, photos = self.evidence.listing()
+        if verdict.wizard is None or active is None:
+            return verdict
+        return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
 
     def show_all(self, verdict: Verdict) -> None:
         for o in self.outputs:

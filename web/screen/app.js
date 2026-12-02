@@ -25,6 +25,7 @@
   const WIZARD_STEPS = ["Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"];
   const WIZARD_ACTIONS = ["q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset"];
   const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
+  const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
   const WIZARD_LABELS = {
@@ -84,6 +85,8 @@
       if (!Array.isArray(w.actions) || !w.actions.every((a) => WIZARD_ACTIONS.includes(a))) return "wizard.actions";
       if (s.light === "green" && !WIZARD_GREEN.includes(w.step)) return "green only in wizard PASS_Q2/PERMIT";
       if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
+      if (w.evidence !== undefined && (!Array.isArray(w.evidence) ||
+          !w.evidence.every((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX)))) return "wizard.evidence";
     }
     return null;
   }
@@ -170,7 +173,15 @@
     return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+  // 탐지 근거 사진: 사람 감지·관리자 호출 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
+  const EVIDENCE_STEPS = ["WARN_OCCUPIED", "CALL_ADMIN"];
+  function wizardEvidence(w) {
+    if (!w || !EVIDENCE_STEPS.includes(w.step) || !Array.isArray(w.evidence)) return [];
+    return w.evidence.filter((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX));
+  }
+
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence,
+                STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -278,7 +289,7 @@
 
   // ---- 위저드 패널 -------------------------------------------------------------
   // 버튼은 (단계, token, 버튼 목록, 안내 문구)가 바뀔 때만 다시 만든다. 누른 뒤 응답을 기다리는 동안에는 모두 막는다.
-  let wizKey = "", wizPending = false, wizNoticeTimer = null;
+  let wizKey = "", evidKey = "", wizPending = false, wizNoticeTimer = null;
   const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
 
   function wizardInfoText(w) {
@@ -290,9 +301,28 @@
     return parts.join(" · ");
   }
 
+  function renderEvidence(urls) {
+    const box = $("wizard-evidence");
+    box.textContent = "";
+    box.hidden = urls.length === 0;
+    for (const u of urls) {
+      const img = document.createElement("img");
+      img.src = u;
+      img.alt = "감지된 부분 사진";
+      img.addEventListener("error", () => { img.remove(); box.hidden = box.children.length === 0; });
+      box.appendChild(img);
+    }
+  }
+
   function renderWizard(cur) {
     const w = cur.kind === "message" ? cur.msg.wizard : null;
     const buttons = wizardButtons(cur);
+    const photos = wizardEvidence(w);
+    const evid = photos.join(",");
+    if (evid !== evidKey) {                          // 사진은 따로 그린다: 늦게 온 사진 때문에 버튼을 다시 만들지 않는다
+      evidKey = evid;
+      renderEvidence(photos);
+    }
     const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w)].join("|") : "none";
     if (key === wizKey) return;
     wizKey = key;

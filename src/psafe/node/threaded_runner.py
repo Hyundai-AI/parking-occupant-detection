@@ -20,6 +20,7 @@ from psafe.node.pipeline import (
     open_all,
     poll_outputs,
     process_frame,
+    report_evidence,
     send_report,
     step_confirm,
     step_exit_tracker,
@@ -193,7 +194,9 @@ class ThreadedRunner:
                 r.timeouts += 1
             else:
                 decision, dets = process_frame(c, pkt)
-                self.board.publish(decision, step_confirm(c, decision), step_exit_tracker(c, dets))
+                confirm = step_confirm(c, decision)
+                self.board.publish(decision, confirm, step_exit_tracker(c, dets))
+                report_evidence(c, pkt, dets, confirm)      # 보고(publish) 뒤: 판정을 늦추지 않는다
                 r.frames += 1
                 r.infer_ms_total += dets.infer_ms if dets else 0.0
                 notify_frame(c, pkt, dets, decision)

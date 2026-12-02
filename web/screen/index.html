@@ -56,6 +56,8 @@
   <!-- 터치 위저드 (상태 JSON의 wizard 블록이 있을 때만). 버튼은 wizard.actions대로 app.js가 만든다 -->
   <section id="wizard" class="wizard" hidden>
     <div id="wizard-info" class="wizard-info"></div>
+    <!-- 탐지 근거 사진: wizard.evidence 주소만 그린다 (WARN_OCCUPIED·CALL_ADMIN) -->
+    <div id="wizard-evidence" class="wizard-evidence" hidden></div>
     <div id="wizard-buttons" class="wizard-buttons"></div>
     <div id="wizard-notice" class="wizard-notice" hidden></div>
   </section>
@@ -83,21 +85,22 @@
     <div class="modal-box">
       <div class="modal-head"><svg class="ic"><use href="#i-help"/></svg>이용 안내</div>
       <div class="help-grid">
+        <!-- 터치 위저드 기준 (docs/SCENARIOS.md §1). 위저드를 끈 자동 모드 안내는 두지 않는다 -->
         <div class="help-item hi-yellow">
-          <div class="help-h">노란 화면 · 확인 중 / 사람 있음</div>
-          <p>차량 안에 사람이 남아 있는지 확인하고 있습니다. 동승자나 잠든 사람이 없는지 차량 내부를 확인해 주세요.</p>
-        </div>
-        <div class="help-item hi-blue">
-          <div class="help-h">유리창 개방 요청</div>
-          <p>짙은 선팅 등으로 내부가 보이지 않으면 유리창을 내려 달라는 안내가 나옵니다. 창을 내리면 다시 확인합니다.</p>
-        </div>
-        <div class="help-item hi-red">
-          <div class="help-h">빨간 화면 · 확인할 수 없음</div>
-          <p>카메라나 통신에 문제가 있어 확인할 수 없는 상태입니다. 잠시 기다려도 바뀌지 않으면 SOS 버튼으로 관리자를 호출해 주세요.</p>
+          <div class="help-h">노란 화면 · 질문 / 검사 중</div>
+          <p>동승자나 잠든 사람이 모두 내렸는지 확인한 뒤 "예, 모두 내렸습니다"를 눌러 주세요. 카메라가 차량 내부를 검사하는 동안 잠시 기다려 주세요.</p>
         </div>
         <div class="help-item hi-green">
-          <div class="help-h">초록 화면 · 대기 중 / 확인 완료</div>
-          <p>승하차장 안에 사람이 없다는 뜻입니다. "대기 중"은 차량이 들어오기 전, "확인이 끝났습니다"는 사람이 모두 내리고 나간 뒤입니다. 주차 설비의 운행은 관리 시스템이 따로 제어합니다.</p>
+          <div class="help-h">초록 화면 · 주차 확인 / 입고 허가</div>
+          <p>사람이 감지되지 않으면 주차 여부를 묻습니다. "예, 주차합니다"를 누르면 입고를 시작합니다. 한동안 누르지 않으면 처음 화면으로 돌아갑니다.</p>
+        </div>
+        <div class="help-item hi-red">
+          <div class="help-h">빨간 화면 · 무언가 감지됨</div>
+          <p>차량 안에서 사람이나 물체가 감지되었습니다. 차량 안을 직접 확인한 뒤 "확인했습니다 · 다시 검사"를 누르면 다시 검사합니다. 자동으로 다시 검사하지 않습니다.</p>
+        </div>
+        <div class="help-item hi-blue">
+          <div class="help-h">빨간 화면 · 확인할 수 없음</div>
+          <p>짙은 선팅이나 카메라·통신 문제로 내부가 보이지 않는 상태입니다. 유리창을 내린 뒤 "다시 검사"를 눌러 주세요. 검사에 여러 번 실패하면 관리자의 확인이 필요합니다. 급하면 SOS 버튼을 눌러 주세요.</p>
         </div>
       </div>
       <button id="btn-help-close" class="btn btn-wide btn-blue" type="button">닫기</button>
