@@ -7,7 +7,7 @@
     "level": "BLOCKED",
     "color": "red",
     "title": "SOS 관리자 호출하시겠습니까?",
-    "message": "3회 확인을 통과하지 못했습니다. 승강기 이용을 중단합니다.",
+    "message": "3회 확인을 통과하지 못했습니다.",
     "action": "call_admin"
   },
   "voice": {

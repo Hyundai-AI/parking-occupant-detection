@@ -7,7 +7,7 @@
     "level": "BLOCKED",
     "color": "red",
     "title": "사람이 감지되었습니다!",
-    "message": "내부를 확인하여 주십시오. 승강기 이용을 중단합니다.",
+    "message": "승강기 이용을 중단합니다.",
     "action": "check_inside"
   },
   "voice": {

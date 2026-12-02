@@ -7,7 +7,7 @@
     "level": "WARNING",
     "color": "yellow",
     "title": "주차를 취소하였습니다",
-    "message": "이용해 주셔서 감사합니다.",
+    "message": "감사합니다.",
     "action": null
   },
   "voice": {

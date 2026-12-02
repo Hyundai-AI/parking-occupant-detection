@@ -64,8 +64,6 @@ def format_wizard(w: WizardInfo) -> str:
         extra += f" occupied={','.join(w.occupied_nodes)}"
     if w.unknown_nodes:
         extra += f" unknown={','.join(w.unknown_nodes)}"
-    if w.window_hint:
-        extra += " hint=open_window"
     permit = " PERMIT" if w.permit else ""
     return f"wizard={w.step.value}({w.reason}) fail={w.failures}/{w.max_retries} token={w.token}{extra}{permit}"
 

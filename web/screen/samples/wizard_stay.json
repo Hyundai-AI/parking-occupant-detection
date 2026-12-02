@@ -7,7 +7,7 @@
     "level": "WARNING",
     "color": "yellow",
     "title": "승강기를 이용할 수 없습니다",
-    "message": "안전을 위해 승강기에 사람이 있으면 승강기를 이용할 수 없습니다!",
+    "message": "사람이 있으면 이용할 수 없습니다.",
     "action": null
   },
   "voice": {

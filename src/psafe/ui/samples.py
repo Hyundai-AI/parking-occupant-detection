@@ -36,10 +36,10 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
 
 def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
             actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
-            unknown: tuple[str, ...] = (), window_hint: bool = False) -> StateMessage:
+            unknown: tuple[str, ...] = ()) -> StateMessage:
     """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
     info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions,
-                      window_hint, "A1" if step == WizardStep.PERMIT else None)
+                      zone="A1" if step == WizardStep.PERMIT else None)
     v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
     return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
 
@@ -70,9 +70,6 @@ def sample_messages() -> dict[str, StateMessage]:
         "wizard_cancelled": _wizard(WizardStep.CANCELLED, VerdictKind.CHECKING, "cancelled", clear, 211),
         "wizard_warn_occupied": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", person_b, 205,
                                         ("recheck", "q1_no"), failures=1, occupied=("B",)),
-        # 연속 감지 (실패 2회 = window_hint_after): 유리창 개방 안내 추가
-        "wizard_warn_window": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", person_b, 208,
-                                      ("recheck", "q1_no"), failures=2, occupied=("B",), window_hint=True),
         "wizard_warn_unknown": _wizard(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout",
                                        (_node("A", None), *clear[1:]), 206, ("recheck", "q1_no"),
                                        failures=1, unknown=("A",)),

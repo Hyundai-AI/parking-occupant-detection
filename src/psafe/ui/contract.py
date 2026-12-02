@@ -27,7 +27,7 @@ from typing import Any
 VERSION = 1
 
 LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED": "red", "OFF": "off"}
-ACTIONS: tuple[str | None, ...] = (None, "check_inside", "open_window", "call_admin")
+ACTIONS: tuple[str | None, ...] = (None, "check_inside", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
 WIZARD_STEPS = ("STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",

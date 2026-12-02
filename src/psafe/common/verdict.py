@@ -67,7 +67,6 @@ class WizardInfo:
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
     actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
-    window_hint: bool = False              # 연속 감지: 유리창을 내리고 재검사하라고 안내 (WARN_OCCUPIED, failures >= window_hint_after)
     zone: str | None = None                # 주차 구역 (PERMIT의 안내 문구용, 예: A1). 그 밖에는 None
     evidence_id: int | None = None         # 탐지 근거 사진의 검사 번호 (hub/evidence.py). 사진이 없으면 None
     evidence: tuple[str, ...] = ()         # 받은 사진 "노드/번호" (예: "A/0"). C의 Hub.tick이 채운다

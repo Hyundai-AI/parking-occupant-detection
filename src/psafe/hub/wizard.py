@@ -24,9 +24,6 @@
 노드 기동 (nodes_active): STANDBY에서는 False, 그 밖의 단계에서는 True. C가 Control로 매 주기 보내고,
 노드는 False 동안 추론을 쉰다 (모델은 메모리에 올려 둔 채). start로 깨어나 Q1을 읽는 동안 준비된다.
 
-연속 감지 안내: 실패가 window_hint_after회 이상인 WARN_OCCUPIED는 window_hint=True로 낸다
-(출력 FSM이 유리창 개방 안내를 덧붙인다).
-
 두 부분으로 나뉜다.
     Inspection  검사 1회. 현재 confirm_id에 대한 노드의 답(Report.confirm)만 본다 (SCENARIOS I3).
                 노드의 평소 상태(Report.state, count)는 쓰지 않는다: Q1 직전 프레임의 잔상 방지.
@@ -387,7 +384,6 @@ class WizardFSM:
             occupied_nodes=out.occupied_nodes if show_nodes else (),
             unknown_nodes=out.unknown_nodes if show_nodes else (),
             actions=tuple(a.value for a in _BUTTONS[step]),
-            window_hint=step == _S.WARN_OCCUPIED and self.failures >= self.cfg.window_hint_after,
             zone=self.cfg.parking_zone if step == _S.PERMIT else None,
         )
         return Verdict(kind, reason, live.nodes, self.confirm_id, now, wizard=info)

@@ -54,9 +54,6 @@ class WizardConfig:
     parking_step_s: float = 3.0        # 주차 안내(탐색 -> 진행 -> 완료) 문구 간격. 완료 문구 뒤 같은 시간이 지나면 대기로
     parking_zone: str = "A1"           # 주차 안내에 쓰는 구역 이름 (시연용 고정값)
     notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
-    # 연속 실패가 이 횟수 이상인 WARN_OCCUPIED에서 "유리창을 내리고 다시 검사" 안내 (선팅·반사 오탐 대응).
-    # max_retries 이상이면 안내 없이 바로 CALL_ADMIN이 된다
-    window_hint_after: int = 2
 
 
 @dataclass
@@ -106,10 +103,9 @@ def parse_hub_config(data: dict[str, Any]) -> HubAppConfig:
 
 
 def _check_wizard(w: WizardConfig) -> None:
-    for k in ("max_retries", "window_hint_after"):
-        v = getattr(w, k)
-        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
-            raise ConfigError(f"config.hub.wizard.{k}: must be an int >= 1")
+    v = w.max_retries
+    if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+        raise ConfigError("config.hub.wizard.max_retries: must be an int >= 1")
     if not isinstance(w.start_screen, bool):
         raise ConfigError("config.hub.wizard.start_screen: must be true or false")
     if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:

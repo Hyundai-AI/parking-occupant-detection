@@ -20,7 +20,7 @@
   const VERSION = 1;
   const STALE_MS = 1000;                         // 이보다 오래 소식이 없으면 빨간 표시
   const LEVEL_COLORS = { IDLE: "green", WARNING: "yellow", BLOCKED: "red", OFF: "off" };
-  const ACTIONS = [null, "check_inside", "open_window", "call_admin"];
+  const ACTIONS = [null, "check_inside", "call_admin"];
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
@@ -46,6 +46,7 @@
     home: { text: "처음으로", cls: "btn-gray" },
   };
   const WIZARD_LABEL_BY_STEP = {
+    WARN_UNKNOWN: { recheck: "예, 다시 확인합니다" },
     CALL_ADMIN: { home: "아니오, 처음으로" },
     ADMIN_WAIT: { home: "처음으로 (시연용)" },
   };
@@ -58,9 +59,8 @@
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
   const ACTION_LOOKS = {
-    check_inside: { icon: "i-car", title: "차량 내부 확인", message: "동승자나 잠든 사람이 남아 있지 않은지 뒷좌석까지 확인해 주세요." },
-    open_window: { icon: "i-window", title: "유리창 내리기", message: "유리창을 내려 주세요. 창을 내리면 차량 내부를 다시 확인합니다." },
-    call_admin: { icon: "i-phone", title: "관리자 확인 대기", message: "관리자가 확인한 뒤 안내해 드립니다. 차량 근처에서 기다려 주세요." },
+    check_inside: { icon: "i-car", title: "차량 내부 확인", message: "뒷좌석까지 확인해 주세요." },
+    call_admin: { icon: "i-phone", title: "관리자 확인 대기", message: "관리자가 확인한 뒤 안내합니다." },
   };
 
   // 화면이 스스로 띄우는 빨간 표시 (판정 Pi의 메시지가 없거나 믿을 수 없을 때)
@@ -158,9 +158,7 @@
   function wizardButtons(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return [];
     const w = cur.msg.wizard;
-    // 유리창 안내(display.action = open_window)일 때는 "확인했습니다"가 아니라 창을 내린 뒤 "다시 검사"
-    const over = Object.assign({}, WIZARD_LABEL_BY_STEP[w.step] || {},
-                               cur.msg.display.action === "open_window" ? { recheck: "예, 다시 확인합니다" } : {});
+    const over = WIZARD_LABEL_BY_STEP[w.step] || {};
     return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
       action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
     }));
@@ -563,7 +561,7 @@
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", s: "wizard_stay", w: "wizard_detecting",
                            e: "wizard_pass_q2", d: "wizard_q3", r: "wizard_permit", f: "wizard_cancelled",
-                           t: "wizard_warn_occupied", i: "wizard_warn_window", y: "wizard_warn_unknown",
+                           t: "wizard_warn_occupied", y: "wizard_warn_unknown",
                            u: "wizard_call_admin", o: "wizard_admin_wait" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {

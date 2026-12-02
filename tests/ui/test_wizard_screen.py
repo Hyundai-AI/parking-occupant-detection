@@ -143,7 +143,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 13
+    assert len(files) == 12
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -156,7 +156,7 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
       const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
     """)
-    assert out["ok"] == [None] * 13
+    assert out["ok"] == [None] * 12
     assert out["green_q1"] and out["permit_q2"] and out["bad_action"]
 
 
@@ -170,7 +170,7 @@ def test_js_buttons_follow_actions_and_hide_on_fault():
       out.fault = S.wizardButtons({{ kind: "fault", reason: "link_lost" }});
     """)
     assert out["q1"] == [["q1_yes", "예, 모두 내렸습니다"], ["q1_no", "아니오"]]
-    assert out["unknown"] == ["예, 다시 확인합니다", "아니오"]                  # 유리창 안내(open_window)
+    assert out["unknown"] == ["예, 다시 확인합니다", "아니오"]                  # 확인 불가 화면의 재검사 문구
     assert out["fault"] == []                                                    # 연결이 끊기면 버튼 없음 (I7)
 
 
@@ -264,10 +264,10 @@ def test_state_server_publishes_wizard_block_from_real_hub():
         server.close()
 
 
-# ---- 대기 화면 · 연속 감지 안내 (출력 FSM 문구) -------------------------------------
+# ---- 대기 화면 · 단계별 문구 (출력 FSM) ---------------------------------------------
 
-def _frame(step, kind, reason="r", failures=0, window_hint=False, zone=None):
-    w = WizardInfo(step, 3, step == WizardStep.PERMIT, failures, 3, reason, (), (), (), window_hint, zone)
+def _frame(step, kind, reason="r", failures=0, zone=None):
+    w = WizardInfo(step, 3, step == WizardStep.PERMIT, failures, 3, reason, (), (), (), zone=zone)
     v = Verdict(kind, reason, NODES, None, 0.0, wizard=w)
     return compose(OutputFsm().step(v, 0.0), v, 1, "t")
 
@@ -284,8 +284,8 @@ def test_texts_follow_ui_spec():
     d = t(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed")
     assert (d.title, d.message) == ("사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!")
     d = t(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=1)
-    assert (d.title, d.message) == ("사람이 감지되었습니다!", "내부를 확인하여 주십시오. 승강기 이용을 중단합니다.")
-    assert t(WizardStep.STAY, VerdictKind.CHECKING).message == "안전을 위해 승강기에 사람이 있으면 승강기를 이용할 수 없습니다!"
+    assert (d.title, d.message) == ("사람이 감지되었습니다!", "승강기 이용을 중단합니다.")
+    assert t(WizardStep.STAY, VerdictKind.CHECKING).message == "사람이 있으면 이용할 수 없습니다."
     assert t(WizardStep.Q3, VerdictKind.CHECKING).title == "정말 주차를 취소하시겠습니까?"
     assert t(WizardStep.CANCELLED, VerdictKind.CHECKING).title == "주차를 취소하였습니다"
     assert t(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted", failures=3).title == "SOS 관리자 호출하시겠습니까?"
@@ -301,12 +301,16 @@ def test_permit_phases_show_parking_texts(reason, title):
     assert m.display.title == title and m.signal.light == "green" and m.signal.permit
 
 
-def test_window_hint_changes_warn_occupied_look():
-    plain = _frame(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=1)
-    hint = _frame(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=2, window_hint=True)
-    assert plain.display.action == "check_inside"
-    assert hint.display.action == "open_window" and "유리창" in hint.display.message
-    assert hint.display.color == "red" and hint.voice.name == "occupied" and not hint.signal.permit
+def test_no_window_texts_and_short_messages():
+    # 유리창을 내리는 절차는 없앴다: 어느 단계에도 유리창 문구·open_window가 없고, 설명은 한 줄로 짧게
+    for step in WizardStep:
+        kind = (VerdictKind.OCCUPIED if step in (WizardStep.WARN_OCCUPIED, WizardStep.CALL_ADMIN) else
+                VerdictKind.EMPTY if step in (WizardStep.PASS_Q2, WizardStep.PERMIT) else VerdictKind.CHECKING)
+        d = _frame(step, kind, "person_B", failures=2).display
+        assert "유리창" not in d.title + d.message and d.action != "open_window"
+        assert len(d.message) <= 30, (step, d.message)
+    d = _frame(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout", failures=1).display
+    assert (d.color, d.action) == ("red", "check_inside")
 
 
 def test_admin_texts_never_claim_a_real_call():
@@ -320,7 +324,7 @@ def test_admin_texts_never_claim_a_real_call():
 def test_js_layouts_prompts_and_buttons():
     load = lambda n: json.loads((SCREEN / f"samples/{n}.json").read_text(encoding="utf-8"))
     names = ["wizard_standby", "wizard_q1", "wizard_detecting", "wizard_pass_q2", "wizard_warn_occupied",
-             "wizard_warn_window", "wizard_call_admin", "wizard_admin_wait", "wizard_q3", "wizard_stay"]
+             "wizard_warn_unknown", "wizard_call_admin", "wizard_admin_wait", "wizard_q3", "wizard_stay"]
     files = {n: load(n) for n in names}
     out = run_js(f"""
       const F = {json.dumps(files)};
@@ -343,7 +347,7 @@ def test_js_layouts_prompts_and_buttons():
     assert out["prompt"]["wizard_warn_occupied"] == "사람이 모두 내렸습니까?" and out["prompt"]["wizard_q1"] == ""
     b = out["buttons"]
     assert b["wizard_warn_occupied"] == ["예, 모두 내렸습니다", "아니오"]
-    assert b["wizard_warn_window"] == ["예, 다시 확인합니다", "아니오"]
+    assert b["wizard_warn_unknown"] == ["예, 다시 확인합니다", "아니오"]
     assert b["wizard_call_admin"] == ["예, 관리자를 호출합니다", "아니오, 처음으로"]
     assert b["wizard_admin_wait"] == ["처음으로 (시연용)"] and b["wizard_stay"] == ["처음으로"]
     assert b["wizard_q3"] == ["예, 취소합니다", "아니오, 다시 확인합니다"]

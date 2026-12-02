@@ -7,7 +7,7 @@
     "level": "WARNING",
     "color": "yellow",
     "title": "정말 주차를 취소하시겠습니까?",
-    "message": "'아니오'를 누르면 처음 질문부터 다시 확인합니다.",
+    "message": "'아니오'를 누르면 다시 확인합니다.",
     "action": null
   },
   "voice": {

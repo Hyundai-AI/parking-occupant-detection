@@ -187,7 +187,6 @@ data: {"v":1,"seq":1234,...}
 | 값 | 뜻 |
 |---|---|
 | `check_inside` | 차량 내부를 확인해 주세요 |
-| `open_window` | 유리창을 내려 주세요 |
 | `call_admin` | 관리자 확인 대기 안내 |
 | `null` | 요청 없음 |
 
@@ -219,12 +218,11 @@ data: {"v":1,"seq":1234,...}
 | `PERMIT` | `IDLE` / `green` | 빈 주차 공간을 탐색 중입니다 → {구역} 구역으로 주차 진행하겠습니다 → {구역} 구역에 주차를 완료하였습니다 | `null` | — | **`true`** |
 | `CANCELLED` | `WARNING` / `yellow` | 주차를 취소하였습니다 | `null` | — | `false` |
 | `WARN_OCCUPIED` | `BLOCKED` / `red` | 사람이 감지되었습니다! (+ 화면 질문 "사람이 모두 내렸습니까?") | `check_inside` | `occupied` | `false` |
-| `WARN_OCCUPIED` (연속 감지) | `BLOCKED` / `red` | 사람이 감지되었습니다! (문구에 유리창 개방 안내 추가) | `open_window` | `occupied` | `false` |
-| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
+| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 | `check_inside` | `unknown` | `false` |
 | `CALL_ADMIN` | `BLOCKED` / `red` | SOS 관리자 호출하시겠습니까? | `call_admin` | — | `false` |
 | `ADMIN_WAIT` | `BLOCKED` / `red` | 관리자 확인을 기다리고 있습니다 | `call_admin` | — | `false` |
 
-화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(시안 2026-12-02, 이미지 `web/screen/assets/hyundai_aic_logo.png`), `DETECTING`은 로고 + 로딩, 나머지는 상태 카드 + 버튼(사람 감지 뒤 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서는 근거 사진 포함). 버튼 위 질문(`PASS_Q2`·`WARN_*`)과 버튼 문구만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
+설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다(2026-12-02). 유리창 개방 안내·`open_window`는 없앴다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(시안 2026-12-02, 이미지 `web/screen/assets/hyundai_aic_logo.png`), `DETECTING`은 로고 + 로딩, 나머지는 상태 카드 + 버튼(사람 감지 뒤 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서는 근거 사진 포함). 버튼 위 질문(`PASS_Q2`·`WARN_*`)과 버튼 문구만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
 
 신호등 `off`는 위저드 `STANDBY`에서만 규격이 허용한다. GPIO LED는 세 색을 모두 끄고, ESP32는 `INIT + N`(허가 없음)으로 보낸다. D가 C의 메시지를 믿을 수 없으면 꺼 둔 상태에서도 빨강을 켠다.
 
@@ -257,7 +255,7 @@ data: {"v":1,"seq":1234,...}
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
 | `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
-| `wizard_*.json` (13개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_window` · `warn_unknown` · `call_admin` · `admin_wait`. 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t i y u o` |
+| `wizard_*.json` (12개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_unknown` · `call_admin` · `admin_wait`. 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t y u o` |
 
 ---
 
@@ -292,7 +290,7 @@ data: {"v":1,"seq":1234,...}
 | 상태 | 화면 동작 | 코드 |
 |---|---|---|
 | 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 검사 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
-| 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
+| 구현됨(PR #33) | 확인 불가 화면에서 다시 검사할지 묻습니다(유리창 개방 안내는 2026-12-02 삭제). 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
 | 구현됨 | 사람 감지·관리자 호출·관리자 대기 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 위저드 기준(질문·검사 중 / 사람 없음·주차 진행 / 사람 감지 / 확인할 수 없음·유리창 개방)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 구현 전 | 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E13 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거를 다시 확인하지 않습니다. Q2 대기·허가 중 재진입은 판정에 반영하지 않습니다. | DEC-013 |
