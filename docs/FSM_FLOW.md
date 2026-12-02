@@ -17,6 +17,35 @@
 | 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
 | 구현 전 | 차량 내부 가시성·근거 이미지 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별과 감지 이미지 경로는 남아 있다(SCENARIOS E10·E12·E14) |
 
+#### 위저드 상태 전이 (`hub/wizard.py` `WizardFSM`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Q1
+    Q1 --> Q1: 아니오
+    Q1 --> DETECTING: 예 (새 confirm_id 발급)
+    DETECTING --> PASS_Q2: 모든 노드 empty
+    DETECTING --> WARN_OCCUPIED: 한 노드라도 occupied
+    DETECTING --> WARN_UNKNOWN: fault 또는 응답 시간 초과
+    DETECTING --> CALL_ADMIN: 연속 실패 max_retries회
+    WARN_OCCUPIED --> DETECTING: 재검사
+    WARN_UNKNOWN --> DETECTING: 재검사
+    WARN_OCCUPIED --> Q1: 취소
+    WARN_UNKNOWN --> Q1: 취소
+    PASS_Q2 --> PERMIT: 예
+    PASS_Q2 --> Q1: 아니오 또는 input_timeout_s
+    PERMIT --> Q1: permit_hold_s 지남
+    CALL_ADMIN --> Q1: 관리자 초기화
+    note right of CALL_ADMIN
+        모든 상태에서 SOS를 누르면 여기로 온다
+    end note
+```
+
+- 버튼 입력은 `handle()`, 시간 경과와 검사 결과는 하트비트마다 `step()`이 처리한다. 화면 토큰이 바뀐 뒤 들어온 입력은 버린다.
+- 실패 횟수는 감지와 확인 불가를 함께 센다. 통과하거나 Q1로 돌아가면 0이 된다.
+- `PASS_Q2`·`PERMIT` 동안은 판정을 EMPTY로 고정한다. 이때 사람이 다시 보여도 반영하지 않는다(범위 밖, DEC-013).
+- 허가(`permit`)는 `PERMIT` 상태일 때만 참이다.
+
 `node/confirm.py`의 `ConfirmTracker.step()`은 요청을 받은 뒤 촬영한 프레임으로 검사한다. `Inspection.step()`은 `empty`를 받을 때만 근거 나이 상한을 적용하고, 받은 답을 노드별로 기억한다. 현장 C 설정의 잠정값은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(`PASS_Q2` 진입부터), `permit_hold_s: 10.0`(`PERMIT` 진입부터)이다. 검사 프레임과 통신 시간값은 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
 
 ---
