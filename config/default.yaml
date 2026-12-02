@@ -1,8 +1,8 @@
-# 파이프라인 설정 (DESIGN.md §9)
+# 로컬 파이프라인 시험 설정 (docs/ARCHITECTURE.md §3, docs/HW_BRINGUP.md).
 # 교체 가능한 부품: `name`으로 구현체를 고르고, `options`는 그 생성자로 전달된다.
 
 source:
-  name: dummy               # dummy | video | webcam (picamera2 예정)
+  name: dummy               # dummy, video, webcam, picamera2(CSI)
   options:
     scenario: scenarios/entry_normal.yaml
     width: 640
@@ -13,7 +13,7 @@ model:
   options: {}
 
 outputs:
-  - name: console           # console | viewer (신호등 ESP32 출력은 Pi C의 ui에서)
+  - name: console           # console 또는 viewer. ESP32 출력은 Pi D의 light sink에서 설정한다.
     options: {}
 
 fsm:

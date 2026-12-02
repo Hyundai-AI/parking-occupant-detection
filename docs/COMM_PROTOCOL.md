@@ -37,15 +37,15 @@
 | 구성 | 카메라 Pi(A·B·RGB) ↔ 판정 Pi C는 UDP, C → 출력 Pi D는 HTTP SSE, D → C 위저드 버튼은 HTTP POST (§9) |
 | 전송 | A·B·RGB ↔ C는 UDP, JSON 1개 = 데이터그램 1개, **최대 640 B**(`Report` 약 300 B). v2 메시지는 `bad_version`으로 거부한다. Pi 5대를 같은 커밋으로 함께 업데이트한다(DEC-012) |
 | 주기 | 노드 → C `Report` 200 ms, C → 노드 `Control` 200 ms. 판단이 안 바뀌어도 계속 보냄 (하트비트 겸용) |
-| `Report` | `node`, `boot`, `seq`, `state`(노드 FSM), `safe`, `count`, `reason`, `evidence_age_ms`, `confirm_id`, `confirm`, `echo_seq`, `echo_hold_ms`, `car_present`, `exit_total`, `enter_total`, `crc`. 누적 인원은 부팅 이후 단조 증가한다 |
-| `Control` | `node`, `boot`, `seq`, `confirm_id`, `crc` |
-| 무결성 | 마지막 필드 `crc` = 그 앞 바이트 전체의 CRC32. 깨지면 JSON 해석 전에 거부 |
-| 중복·재시작 | 같은 `boot`에서 `seq`가 이전 이하이면 무시. `boot`가 바뀌면 재시작, 지나간 `boot`는 무시 |
-| 시계 | 보드끼리 시각을 비교하지 않는다. C는 `echo_seq`·`echo_hold_ms`로 왕복 시간을 잰다. **근거 나이 = `evidence_age_ms`(노드가 잰 나이, 추론 시간 포함) + 왕복 시간(전달 시간 상한) + C가 받은 뒤 지난 시간** (`hub/aggregator.py` `_view`). 왕복 시간을 모르면 `<노드>_no_rtt` → 판단 불가 |
+| `Report` | `v: 3`, `type: "report"`, `node`, `boot`, `seq`, `state`(노드 FSM), `safe`, `count`, `reason`, `evidence_age_ms`, `confirm_id`, `confirm`, `echo_seq`, `echo_hold_ms`, `car_present`, `exit_total`, `enter_total`, `crc`. 누적 인원은 부팅 이후 단조 증가한다 |
+| `Control` | `v: 3`, `type: "control"`, `node`, `boot`, `seq`, `confirm_id`, `crc` |
+| 무결성 | `crc`는 마지막 필드다. `,"crc":` 직전까지의 바이트로 CRC32를 계산한다. 깨진 메시지는 JSON 해석 전에 거부한다 |
+| 중복·재시작 | 같은 `boot`에서는 더 큰 `seq`만 수용한다. `seq` 범위는 0~`2^53−1`이다. 노드별로 최근 이전 `boot` 8개를 기억해 거부한다 |
+| 시계 | 절대 시각은 보드끼리 비교하지 않는다. C는 `echo_seq`·`echo_hold_ms`로 RTT를 구한다. **근거 나이 = 노드가 보고한 `evidence_age_ms` + RTT + 수신 후 경과 시간**. 자동 재확인에서는 `CLEAR` 노드의 RTT와 근거 나이를 검사한다. 위저드에서는 현재 검사 번호의 `empty`를 수용할 때 검사한다 |
 | 자동 재확인 판정 | `config/hub_c.yaml` 기준. 사람 감지 → `OCCUPIED`가 우선하고, 무응답·오래된 근거·확인 실패는 `UNKNOWN`을 낸다. `node_timeout_ms: 500`, `max_evidence_age_ms: 1000`, `confirm_timeout_s: 3.0`. 현장 위저드의 설정과 판정은 §9.2 |
 | 검사 사이클 (DEC-012) | `CycleFSM` 사용 시 검사 진입 후 새 `confirm_id`로 얻은 `EMPTY`와 RGB 퇴장 인원 조건을 모두 충족해야 `CONFIRMED`로 간다. RGB의 `boot`가 바뀌면 카운터 기준선을 무효로 처리한다 |
-| 노드 쪽 무응답 | 카메라 Pi도 C를 감시한다. `link.node_timeout_ms`는 기본 노드 설정 500 ms, 현장 위저드 설정 2500 ms다. 무응답이면 재확인 요청을 버리고 `echo_seq`를 비운다 |
-| 사람 검출 유실 | 노드는 상태를 200 ms마다 반복하므로, 메시지 하나를 잃어도 `OCCUPIED`는 다음 보고에 그대로 실린다 |
+| 노드 쪽 무응답 | 마지막 유효 Control 수신 후 `link.node_timeout_ms`를 넘으면 `echo_seq`를 비우고 작업 스레드에 요청을 주지 않는다(로컬 500 ms, 현장 2500 ms). 작업 스레드가 이를 관찰하면 카운터를 초기화한다. 같은 `(boot, confirm_id)`로 복구하면 원래 요청 시각을 쓴다 |
+| 사람 검출 유실 | 하트비트는 매번 최신 상태를 보낸다. `OCCUPIED`가 유지되는 동안 다음 보고에도 실린다. 노드에서 확정한 `occupied` 검사 응답은 같은 요청에 대해 유지된다. 판단이 만료되면 송신 단계에서 `fault`로 보고할 수 있다 |
 
 ## 2. RGB 통신과 이전 정책안
 
@@ -63,7 +63,7 @@ RGB Pi는 Wi-Fi라서, 보고가 끊겼을 때 **"Pi가 죽었는지"와 "통신
 | # | 규칙 (제안) |
 | --- | --- |
 | M1 | MCU는 RGB Pi의 하트비트가 정해진 시간 동안 끊기면 "RGB 이상"을 C로 보낸다. MCU도 평소에 자기 상태를 주기적으로 보낸다 |
-| M2 | C는 MCU 통보를 **막는 쪽으로만** 쓴다. "RGB 이상"을 받으면 RGB를 판단 불가로 처리한다. 반대로 MCU가 "살아 있음"이라고 해도 RGB 보고가 없거나 오래됐으면 그대로 판단 불가다 (MCU 신호로 운행 허가가 나가는 경로를 만들지 않는다) |
+| M2 | C는 MCU 통보를 **막는 쪽으로만** 쓴다. "RGB 이상"을 받으면 RGB를 확인 불가로 처리한다. 반대로 MCU가 "살아 있음"이라고 해도 RGB 보고가 없거나 오래됐으면 그대로 확인 불가다 (MCU 신호로 운행 허가가 나가는 경로를 만들지 않는다) |
 | M3 | MCU 자체의 상태 메시지가 끊겨도 C는 이상으로 처리한다 (감시 장치의 고장도 감지) |
 | M4 | 화면 안내 후보: "카메라 장비 이상", "통신 불안정" |
 | M5 | MCU → C 메시지의 형식 후보는 UDP + JSON, `boot`·`seq`, CRC다(DEC-011). 메시지 종류와 버전은 메인 코드 담당과 협의한다 |
@@ -121,7 +121,7 @@ hub:
 | --- | --- |
 | W1 | **Wi-Fi로 연결한 Pi의 절전을 끈다(제안).** 재부팅 후에도 유지하려면 `sudo nmcli connection modify <Wi-Fi 연결 이름> 802-11-wireless.powersave 2`를 적용하고 재부팅한다. `iw dev wlan0 get power_save`로 `off`를 확인한다. 12월 1일 지연에 절전이 얼마나 영향을 줬는지는 M1에서 확인한다 |
 | W2 | **판정 메시지는 v3 상한(640 B) 안에서, 가능한 한 지금 크기(약 300 B)를 유지한다.** `comm_data`에서 Wi-Fi 꼬리 지연은 1 KB부터 커졌다. 필드를 추가할 때는 크기를 같이 확인한다 |
-| W3 | **무응답 기준은 "연속으로 몇 개까지 잃어도 되는가"로 정한다.** `node_timeout_ms` = `k` × 200 + `J`. `k` = 허용할 연속 유실 개수(제안 2), `J` = 지터 여유 = M1에서 잰 (수신 간격 p99.9 − 200 ms)를 50 ms 단위로 올림. 예: `k`=2, `J`=150 → 550 ms. **C(`hub.node_timeout_ms`)와 모든 노드(`link.node_timeout_ms`)를 같은 값으로 맞춘다.** 노드 쪽만 짧으면 노드가 먼저 C를 무응답으로 보고 재확인을 버려 `no_rtt`·`confirm_timeout`이 늘어난다 |
+| W3 | **연속 유실 기준:** 연속 `k`개가 유실되면 다음 정상 패킷까지 기본 공백은 (`k` + 1) × 200 ms다. 2개 유실이면 지터 없이 600 ms다. 이 공백에 실측 수신 지터와 판정 틱을 반영해 한도를 정한다. C의 `hub.node_timeout_ms`와 모든 노드의 `link.node_timeout_ms`를 맞춘다. 노드가 먼저 무응답을 보면 작업 스레드에 요청을 주지 않는다 |
 | W3a | **근거 나이 한도 점검:** `max_evidence_age_ms`(1000)는 정상 상태에서 생기는 최대 근거 나이보다 커야 한다. 정상 최대 = 노드가 보낼 때의 근거 나이 + 왕복 p99(`R`) + C가 받은 뒤 다음 판정까지 최대 200 ms. 노드 쪽 근거 나이는 보통 `max_frame_age_ms`(500) 안이지만, 하트비트가 같은 판단을 다시 보낼 때는 `max_decision_age_ms`(600) + 하트비트 주기까지 늘어 **최악 약 800 ms**다 (팀 EXPERIMENTS E-10). 계산: 보통 500 + 75 + 200 = 775, **최악 800 + 75 + 200 = 1075 > 1000.** 즉 지금 값으로도 Wi-Fi p99 지연이 겹치면 정상 상태에서 가끔 `*_stale`이 날 수 있다 → M1에서 `*_stale` 발생 빈도를 함께 보고, 잦으면 `R`을 줄이거나(W1·W5) 조원과 한도를 다시 정한다. **W3으로 `node_timeout_ms`를 늘려도 이 계산은 그대로**다 (끊긴 동안은 근거 나이가 아니라 무응답으로 먼저 막힌다) |
 | W3b | **요구사항과 숫자 맞추기:** 요구사항 R2의 허용 나이(제안 1.5초)와 코드의 `max_evidence_age_ms`(1.0초)가 다르다. 코드 값이 더 엄격하므로 요구사항 문서를 코드 값으로 고치거나, 확정 시 둘을 같이 바꾼다 (조원 합의) |
 | W4 | **가용성 기록:** C 로그에서 `*_timeout`·`*_no_rtt`·`*_stale`·`confirm_timeout` 발생 횟수를 시간당으로 센다. 목표는 요구사항 "안정성": **30분 연속 동작 중 R2(감시 이상) 오발생 0건.** 넘으면 W3 값을 다시 보거나 W5로 간다. 기준을 늘려서 가용성을 얻을 때는 안전 쪽 영향(끊김 감지가 늦어짐)을 함께 기록한다 |
@@ -262,7 +262,7 @@ hub:
 | 파일 (팀 레포) | 변경 | 근거 |
 | --- | --- | --- |
 | C 설정 (`config/hub_c*.yaml`) | 노드별 `role`·`required` 추가 검토. RGB 설정과 사이클용 노드 등록은 `main`에 있음 | 2.1 |
-| `src/psafe/common/config.py` | `role`·`required` 읽기, primary의 `required: false` 거부, C·노드 `node_timeout_ms` 불일치 경고 | 2.1, W3 |
+| `src/psafe/hub/config.py`, `src/psafe/node/config.py` | 제안 위치. C에서 `role`·`required`를 읽고 primary의 `required: false`를 거부하는 방안과 C·노드 간 `node_timeout_ms` 불일치 경고를 검토한다. 현재는 각 보드에서 자기 설정값을 검사한다 | 2.1, W3 |
 | `src/psafe/hub/aggregator.py` | `required: false` 분기, 노드별 마지막 유효 상태 기억(G4a), "외부 확인 불가" 표시 정보 | G4, G4a |
 | `src/psafe/hub/runner.py`, `src/psafe/node/link.py` | (S1 채택 시) 보낸 IP 확인 | 5절 |
 | `tests/hub/` | T1~T11 | 6.1 |
@@ -309,12 +309,12 @@ hub:
 
 ### 9.2 C ↔ 카메라 Pi 검사 근거 교환
 
-**구현됨(PR #33).** `hub/runner.py`의 `Hub.__init__()`은 위저드를 켤 때 `Aggregator`의 자동 확인을 끈다. `Hub.tick()`은 `WizardFSM._start_inspection()`이 발급한 새 `confirm_id`를 `Control`로 보낸다. 카메라의 `node/confirm.py` `ConfirmTracker.step()`은 해당 요청을 받은 뒤의 프레임을 사용한다.
+**구현됨(PR #33).** `hub/runner.py`의 `Hub.__init__()`은 위저드를 켤 때 `Aggregator`의 자동 재확인을 끈다. `Hub.tick()`은 `WizardFSM._start_inspection()`이 발급한 새 `confirm_id`를 `Control`로 보낸다. 카메라의 `node/confirm.py` `ConfirmTracker.step()`은 해당 요청을 받은 뒤의 프레임을 사용한다.
 
 | 구간 | 현장 설정과 처리 |
 |---|---|
 | 항상 | 노드 추론은 계속 돌며, `Report`·`Control`은 200 ms 주기다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
-| 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다 |
+| 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다 C는 답을 평가한 뒤 부족하면 시간 초과를 검사한다. 저장된 `empty`는 단절·재부팅만으로 무효화되지 않는다. |
 | 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. `PASS_Q2`에서 Q2 ‘예’ 입력은 `PERMIT`으로 전이한다. 재검사는 새 번호로 시작한다 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지. 실시간 보고는 `PASS_Q2`·`PERMIT`의 검사 결과를 바꾸지 않는다(DEC-013) |
 

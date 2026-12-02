@@ -1,16 +1,16 @@
 # 녹화 영상 + YOLO ONNX. 웹캠과 같은 파이프라인이며, 입력을 반복 재현할 수 있다.
-#   python -m psafe --config config/video_yolo.yaml
+# 입력 영상과 호환 ONNX를 준비한 뒤 python -m psafe --config config/video_yolo.yaml
 # runner.mode: sync + clock: fake  -> 모델이 허용하는 최대 속도로 실행, 결정적
 # runner.mode: threaded            -> 실시간, 실제 카메라와 동일
 
 source:
   name: video
-  options: { path: recordings/clip.mp4, loop: false }
+  options: { path: recordings/clip.mp4, loop: false }  # 예시 영상은 미포함. source.options.path에 실제 녹화 파일을 지정한다.
 
 model:
   name: yolo_onnx
   options:
-    weights: models/yolo11n_320.onnx
+    weights: models/yolo11n_320.onnx  # 기본 가중치는 미포함. model.options.weights에 호환 ONNX 경로를 지정한다.
 
 outputs:
   - name: console

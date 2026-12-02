@@ -23,18 +23,18 @@
 | Pi B | NoIR | 차량 내부 인원 감지 → C에 보고 | Wi-Fi | `config/field/node_b.yaml` |
 | Pi RGB | RGB | 외부·출입문 쪽 사람 감지 → C에 보고. 현장 위저드에서 필수 검사 노드로 참여. 역할 최종 확정은 팀 결정 | Wi-Fi | `config/field/node_rgb.yaml` |
 | Pi C | 없음 | 위저드 단계 관리, 검사 결과 종합, SSE 상태 제공 | Wi-Fi | `config/field/hub_c.yaml` |
-| Pi D | 없음 | C 상태를 화면·음성·신호등으로 출력하고 이용자 입력 전달 | 미정 | `config/output_d.yaml` |
+| Pi D | 없음 | C 상태를 화면·음성·신호등으로 출력하고 이용자 입력 전달 | 미정 | `deploy/pi_d/app_kiosk.py` |
 
-- **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7).
+- **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7). 현장 실행 전에 `config/field/`의 IP 자리표시자를 채웁니다. 루트 `config/`의 A·B·C 설정은 로컬 시험용입니다.
   ```
-  python -m psafe --config config/node_a.yaml    # Pi A
-  python -m psafe --config config/hub_c.yaml     # Pi C
-  python -m psafe --config config/output_d.yaml  # Pi D (보통은 deploy/pi_d/app_kiosk.py가 화면과 함께 띄움)
+  python -m psafe --config config/field/node_a.yaml    # Pi A (Pi B·RGB는 위 표의 설정 사용)
+  python -m psafe --config config/field/hub_c.yaml     # Pi C
+  python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080  # Pi D
   ```
 - 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v3, 최대 640 B**)를 주고받습니다. v2 메시지는 `bad_version`으로 거부되므로 5대를 같은 커밋으로 업데이트합니다(§7.2).
 - C → D는 HTTP(SSE)로 "보여 줄 상태"를 보냅니다(§5, [UI_SCREEN.md](UI_SCREEN.md)).
 - A·B·RGB·C는 같은 Wi-Fi에 연결합니다. D의 고정 설치 연결 방식은 미정입니다. D → C의 위저드 요청은 HTTP POST를 씁니다(§5).
-- 카메라 Pi와 C가 모두 무선이므로 **모든 보고가 Wi-Fi 구간을 지나고, 차 안 카메라(A·B) 보고도 예외가 아닙니다.** 보고 하나가 공유기를 거쳐 무선 구간을 두 번 지나므로 지연과 끊김이 더 커질 수 있습니다. [실험(EXP-012)](EXPERIMENTS.md)에서 Wi-Fi는 지연 기준을 통과하지 못했습니다(수신 공백 최대 약 400 ms, 무응답 기준 500 ms). 보고가 늦으면 안전한 쪽(판단 불가)으로 가지만, 너무 자주 그러면 빈 차도 막힙니다. 대응은 §9에서 정합니다.
+- 카메라 Pi와 C가 모두 무선이므로 **모든 보고가 Wi-Fi 구간을 지나고, 차 안 카메라(A·B) 보고도 예외가 아닙니다.** 보고 하나가 공유기를 거쳐 무선 구간을 두 번 지나므로 지연과 끊김이 더 커질 수 있습니다. [실험(EXP-012)](EXPERIMENTS.md)에서 Wi-Fi는 지연 기준을 통과하지 못했습니다(수신 공백 최대 약 400 ms, 무응답 기준 500 ms). 보고가 늦으면 안전한 쪽(확인 불가)으로 가지만, 너무 자주 그러면 빈 차도 막힙니다. 대응은 §9에서 정합니다.
 
 ---
 
@@ -43,7 +43,7 @@
 1. **막는 건 빠르게, 푸는 건 느리게.**
    검사 중 한 카메라라도 사람을 확인하면 차단합니다. 통과에는 모든 카메라의 유효한 빈 차량 응답이 필요합니다.
 2. **모르면 막는다.**
-   검사 중 카메라 고장이나 무응답이 있거나 유효한 빈 차량 응답을 받지 못하면 통과할 수 없습니다. 창문 국소 선팅·가림을 판단 불가로 처리할 가시성 기준은 구현 전입니다(SCENARIOS E10).
+   이 검사에서 유효한 빈 차량 응답을 아직 받은 적 없는 노드는 통과를 막습니다. C는 이미 저장한 답을 단절·재부팅만으로 지우지 않습니다. 따라서 새 답이 오기 전에 이전 `empty`가 통과에 쓰일 수 있습니다. 창문 국소 선팅·가림의 가시성 판별은 구현 전입니다(SCENARIOS E2·E4·E10).
 3. **각자 자기 일만 한다.**
    카메라 Pi는 결과를 보고하고 C가 판정합니다. D는 C의 상태를 출력하고 이용자 입력을 전달합니다.
 
@@ -74,7 +74,7 @@
 | `OCCUPIED` | 사람 있음 | 사람이 **1프레임만** 보여도 즉시 |
 | `VERIFYING` | 사람은 안 보이지만 확인 중 | 사람이 사라진 직후, 장애에서 복구된 직후 |
 | `CLEAR` | 내 카메라로는 비었음 | T초 동안, 최소 N프레임 연속으로 사람이 없을 때만 |
-| `FAULT` | 내 카메라로는 판단 불가 | 프레임 끊김, 화면 이상, 모델 오류 |
+| `FAULT` | 내 카메라로는 확인 불가 | 프레임 끊김, 화면 이상, 모델 오류 |
 
 `FAULT`에서 복구되면 바로 `CLEAR`로 가지 않고 `VERIFYING`부터 다시 시작합니다.
 
@@ -88,9 +88,9 @@
 
 아래는 `config/hub_c.yaml`의 A·B 자동 재확인 설정입니다. 현장 위저드는 같은 UDP 보고 경로에서 §6의 1회 검사 흐름을 사용합니다. C는 세 가지를 확인합니다.
 
-1. **연락이 끊긴 보드가 있나?** 카메라 Pi는 200 ms마다 보고합니다. **500 ms 동안 소식이 없으면** 그 보드는 무응답으로 처리합니다.
-2. **보고가 오래된 건 아닌가?** 근거가 **1초보다 오래됐으면** 믿지 않습니다.
-3. **"비었다"고 말하기 전에 한 번 더 확인했나? (재확인, CONFIRM)** C가 카메라 Pi들에게 재확인 요청을 보내면, 각 카메라 Pi는 **요청을 받은 뒤에 찍은 프레임만으로** 다시 확인해서 답합니다. **3초 안에** 모두 "비었음"이라고 답해야 EMPTY가 됩니다.
+1. **연락이 끊긴 보드가 있나?** 카메라 Pi는 200 ms마다 보고합니다. 마지막 보고 후 **500 ms를 넘기면** 그 보드를 무응답으로 처리합니다.
+2. **근거가 오래됐나?** 사람 감지를 먼저 봅니다. `CLEAR` 노드는 RTT와 근거 나이를 모두 알아야 하고, 근거 나이 상한은 1초입니다. 현장 위저드에서는 `empty`를 저장할 때만 RTT와 근거 나이를 검사합니다.
+3. **재확인(CONFIRM)은 끝났나?** 노드는 요청 뒤 찍은 프레임으로 답합니다. 요청 뒤 발생한 프레임 없는 장애도 `fault`로 보고합니다. C는 판정 틱에서 답을 먼저 평가하고, 유효 답이 부족한 채 3초를 넘기면 `confirm_timeout`으로 처리합니다.
 
 > 근거 나이는 노드가 보고한 나이, C에서 계산한 RTT, 수신 후 경과 시간을 더해 판단합니다. 보드 간 절대 시각은 비교하지 않습니다.
 
@@ -99,7 +99,7 @@
 | 판정 | 뜻 | 조건 |
 |---|---|---|
 | `OCCUPIED` | 사람 있음 | 어느 한 카메라라도 사람을 봄 (합산하지 않음) |
-| `UNKNOWN` | 판단 불가 | 어느 하나라도 무응답, 카메라 이상, 근거가 오래됨, 확인 실패 |
+| `UNKNOWN` | 확인 불가 | 어느 하나라도 무응답, 카메라 이상, 근거가 오래됨, 확인 실패 |
 | `CHECKING` | 확인 중 | 사람은 안 보이지만 아직 확정 전 |
 | `EMPTY` | 비었음 | 모두가 신선한 근거로 비었다고 하고, CONFIRM까지 통과 |
 
@@ -139,13 +139,13 @@
 ### 신호등을 ESP32로 거치는 이유
 Pi에 바로 연결하면, 프로그램이 죽었을 때 신호등이 **마지막 색(초록)으로 남을 수 있습니다.** ESP32는 D의 출력 프로그램에게서 **500 ms 동안 소식이 없으면 스스로 운행 불가 표시로 바꿉니다**(워치독). D의 출력 프로그램은 C의 상태가 끊기면 ESP32에 초록을 보내지 않으므로, C가 멈춰도 같은 결과가 됩니다.
 
-**기본 신호등은 Pi D GPIO LED입니다.** `config/output_d.yaml`의 `led` 출력은 프로그램 내 500 ms 감시와 실행기의 빨강 유지를 사용합니다. Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 차단되면 LED가 꺼질 수 있습니다(§10 W9). ESP32 구성은 `light` 출력과 별도 워치독을 사용합니다.
+**실기 기본 신호등은 Pi D GPIO LED입니다.** 키오스크 실행기가 `config/output_d.yaml`의 주소·출력을 Pi 설정으로 덮어씁니다. 원본은 루프백 주소에 `backend: mock`, `player: log`입니다. 별도 실행할 때는 C 주소, `backend: gpiozero`, `player: command`를 지정합니다. Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 끊기면 LED가 꺼질 수 있습니다(§10 W9). 선택 구성인 ESP32는 `light` 출력과 펌웨어 워치독을 사용합니다.
 
-### 관리자 확인 상태 (DEC-008·DEC-013)
+### 관리자 호출 상태 (DEC-008·DEC-013)
 
 | 상태 | 처리 |
 |---|---|
-| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `CALL_ADMIN`으로 전환합니다. 감지와 확인 불가를 함께 셉니다. `admin_reset`으로 Q1에 복귀합니다. |
+| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `CALL_ADMIN`으로 전환합니다. 감지와 확인 불가를 함께 셉니다. `admin_reset`으로 Q1에 복귀합니다. | 관리자 호출 조건 확정은 TODO입니다.
 | 구현 전 | 실제 관리자 알림, 수신 확인·이력 관리, 인증된 복구 절차는 후속 항목입니다. |
 
 ---
@@ -172,23 +172,23 @@ Pi에 바로 연결하면, 프로그램이 죽었을 때 신호등이 **마지�
 src/psafe/
 ├─ common/    모든 Pi 공통: 메시지 형식, 보드 간 통신(UDP), 시계, 설정, 판정 종류
 ├─ node/      Pi A·B·RGB: 영상 입력 → 카메라 상태 검사 → YOLO → 내 판단(FSM) → C로 보고
-├─ hub/       Pi C: 보고 받기 → 신선도 검사 → 종합 → 최종 판정
+├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차 · cycle 자동 사이클
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED 또는 ESP32)
-└─ tools/     개발·측정 도구: 벤치마크, 카메라·통신·Coral 점검, 화면 시험용 가짜 허브(fake_hub)
+└─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report
 firmware/esp32/   신호등 ESP32 펌웨어
-config/           보드별 설정 파일 (node_a.yaml, node_b.yaml, node_rgb.yaml, hub_c.yaml, output_d.yaml)
+config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·RGB·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
 deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
 scenarios/        자동 시험 시나리오
-tests/            자동 테스트 (common · node · hub · ui · 통합)
+tests/            자동 테스트 (common · node · hub · ui · tools)
 ```
 
 | 폴더 | 들어가는 것 | 도는 곳 |
 |---|---|---|
 | `common/` | 메시지 형식(Report·Control), UDP 전송, 시계, 설정 읽기, 판정 종류(EMPTY/OCCUPIED/CHECKING/UNKNOWN), 출력 틀(Output·VerdictOutput) | 5대 모두 |
-| `node/` | Source, Detector(ONNX, TFLite/Coral), Health, FSM, 재확인(CONFIRM) 응답, 보고 송신 | Pi A·B·RGB |
-| `hub/` | 노드 수신 관리, 신선도 검사, 종합(aggregator), 판정 주기 실행 | Pi C |
+| `node/` | Source, Detector(ONNX, TFLite/Coral), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B·RGB |
+| `hub/` | 노드 수신 관리, 신선도 검사, 종합(`aggregator.py`), 위저드(`wizard.py`), 자동 사이클(`cycle.py`), 판정 주기 실행 | Pi C |
 | `ui/` | 판정 콘솔, 출력 상태 서버 (Pi C) / 신호등(GPIO LED 또는 ESP32), 음성 (Pi D) | Pi C · D |
 
 ### 7.2 지켜야 할 규칙
@@ -212,7 +212,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 |---|---|---|---|
 | Pi A · B · RGB | `common` + `node` | `pip install -e ".[node]"` | `python -m psafe --config config/field/node_a.yaml` (A 예시. B·RGB는 §1의 해당 설정 사용) |
 | Coral을 꽂은 카메라 Pi | `common` + `node` | `pip install -e ".[node,tflite]" -c requirements/tpu-py312.txt` (Python 3.12) | 위와 같음 (설정에서 Coral 검출기 선택) |
-| Pi C | `common` + `hub` + `ui` | `pip install -e ".[hub,ui]"` | `python -m psafe --config config/field/hub_c.yaml` |
+| Pi C | `common` + `hub` + `ui` | `pip install -e ".[hub]"` | `python -m psafe --config config/field/hub_c.yaml` |
 | Pi D | `common` + `ui` | `pip install -e ".[ui]"` | `python3 deploy/pi_d/app_kiosk.py --server http://<C>:8080` (화면 + 음성·신호등 출력 프로그램을 함께 띄움) |
 | 개발 PC · CI | 전부 | `pip install -e ".[dev,node,hub,ui]"` | 테스트 · 시뮬레이션 |
 
@@ -251,7 +251,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 2b | `node` 실행부: 실행기, 보고 송신, 출력(콘솔·화면 표시), 실행 진입점, 설정 파일, 시나리오 | 완료 (누적 테스트 170개, 시나리오 9개, 실시간 테스트 9개). 출력 인터페이스는 Pi C와 함께 쓰므로 `common/output_api.py` |
 | 3 | `hub`: 수신 관리·신선도 검사·종합 규칙·판정 주기 실행 | 완료 (hub 테스트 29개, 누적 199개). 출력 틀 `VerdictOutput`을 `common/output_api.py`에 두어 hub가 ui를 import하지 않음 |
 | 4 | `ui`: 출력 규격(`contract`), 출력 FSM, 출력 상태 서버, 판정 콘솔 (C) / 출력 프로그램, 신호등 ESP32 프로토콜·시리얼, 음성 (D) + 테스트 | 완료 (`feature/ui`, ui 테스트 42개, 누적 241개 + 실시간 9개). ESP32 펌웨어 `firmware/esp32/` 포함 |
-| 5 | `sim` · `tools` + 통합 테스트 | 예정 |
+| 5 | 모의 입력·통합 시험, 추론 벤치마크와 출력 도구 | `fake_*`, `bench_yolo`, `make_voice`, `sync_report` 구현. 폴더는 §7.1 참조 |
 | 6~ | 실기 입력·출력과 검사 흐름 | picamera2, SSE v1, Pi D 실행기, DEC-012 사이클과 DEC-013 위저드(§5~6) |
 
 ---
@@ -271,7 +271,7 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | 0 | Wi-Fi 구간 대응 | 절전 끔 장시간 재측정. 현장 무응답 기준 2500 ms와 대기용 별도 기준 검토 |
 | 1 | RGB 역할과 판정 참여 | 현재 설정은 외부 사람 감지와 필수 검사 참여입니다. 외부 ROI·검출 성능을 확인한 뒤 팀에서 최종 역할을 결정합니다(SCENARIOS E15). |
 | 2 | RGB 보고 지연·단절 처리 | 위저드 검사 중 RGB의 응답이 제한 내 없으면 다른 노드의 감지가 없는 한 확인 불가입니다. MCU 감시 대상 확대는 검토 중입니다(DEC-011). |
-| 3 | 차량 내부 가시성 | 선팅·가림을 판단 불가로 보내는 `visibility_ok` 기준과 유리창 개방 후 재검사 조건 미확정 |
+| 3 | 차량 내부 가시성 | 선팅·가림을 확인 불가로 보내는 `visibility_ok` 기준과 유리창 개방 후 재검사 조건 미확정 |
 | 4 | 탐지와 재검사 시간 | 현장 설정의 검사 제한과 연속 실패 한도는 잠정값입니다. 실기 소요 시간과 오탐률을 측정합니다. [SCENARIOS.md §5~6](SCENARIOS.md#5-수치) |
 | 5 | Q2와 회차 종료 | 이용자 이탈 감지와 실제 설비 인계 시점은 팀 검토 항목입니다. |
 | 6 | 대기 중 추론·하트비트 | 구현 전. 현장 노드는 계속 추론하고 보고합니다. 저주기 대기와 활성 전환은 [COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-제안-항목과-구현-상태)을 봅니다. |
@@ -296,12 +296,12 @@ tests/            자동 테스트 (common · node · hub · ui · 통합)
 | W3 | D 고장을 C·관리자가 모름 | D 전체 정지와 출력 프로그램 장애의 영향이 다름 | D의 로컬 감시 범위는 §5·W9 참조 | DEC-011과 함께 D 생존 감시 검토 | 미정 (§9-13) |
 | W4 | C가 단일 장애점 | C 정지 시 판정·상태 송신 중단 | D가 상태 무수신을 감지해 빨강 표시 | C 기동 절차에서 시험 서비스와 실기 허브 구분(E-31) | 단절·재연결 관찰(EXP-016) |
 | W5 | 상태 서버·UDP 보고에 인증이 없음 | 내부망에서 상태 읽기·버튼 입력 가능. UDP 위조 가능성(E-26) | 버튼은 단계·token 확인을 적용하며 `sos`·`admin_reset`은 token을 생략할 수 있음 | POST 접근 제어와 UDP 검증 검토 | 미정 |
-| W6 | 음성이 화면보다 늦을 수 있음 | 풀리는 쪽 음성은 `voice_gap_s` 간격 적용(실기 설정 3초) | 더 엄격한 상태로 바뀌면 즉시 재생을 요청 | 실기 이용자 안내 확인 | 실제 재생 시각 (미확인) |
-| W7 | **현재 펌웨어는 신호등 노랑을 못 켠다** | ESP32 펌웨어가 허가(Y)/불가(N) 두 가지만 켠다. 노랑(확인 중·사람 있음)이 빨강처럼 보인다 | 노랑·빨강 모두 허가 없음이라 안전에는 영향 없음 | 펌웨어에서 STATE 코드로 색을 고르도록 수정 (CLEAR=초록, VERIFYING=노랑, FAULT=빨강). 전송 형식은 그대로 | 할 일 |
+| W6 | 음성이 화면보다 늦을 수 있음 | 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s` 간격 적용(현장 3초) | 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생 요청 | 실기 이용자 안내 확인 | 실제 재생 시각 (미확인) |
+| W7 | **선택 구성인 ESP32는 Y/N 두 출력만 사용** | 노랑(Q1·검사 중, 자동 모드는 확인 중·사람 있음)과 빨강은 N이다. 초록도 `PASS_Q2`처럼 허가가 없으면 `CLEAR+N`이다 | Y는 초록·허가가 모두 참일 때만 출력한다 | STATE에 따른 3색 출력은 후속 검토. 기본 GPIO LED는 3색 표시 | ESP32 3색 표시 미구현 |
 | W8 | 실기 출력의 검증 범위 | EXP-015에서 C→D SSE, GPIO 갱신·화면 DOM 변경, 음성 재생 시작을 로그로 확인. EXP-016의 DEC-012 `CONFIRMED` 도달 기록은 0회 | D의 수신·출력 로그 | 실제 점등·표시·재생 시각과 종단 지연 측정 | 로그 연동 확인, 물리 지연 (미확인) |
 | W9 | GPIO 직접 구동에 독립 워치독이 없음 | Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 차단되면 LED가 꺼질 수 있음 | 출력 프로그램 내부 감시, 실행기의 빨강 유지(§5) | 설비 연동 시 독립 워치독 구성 검토 | 팀 결정 필요 |
 | E-29 | 가짜 화면의 처리 부하 | 고해상도 가짜 화면과 실제 카메라의 근거 나이 p99가 819 ms와 410 ms. 입력·스레드 조건도 다름 | 저부하 가짜 화면으로 재시험 | 통신 시험과 실제 입력 시험의 조건을 구분 | 조치함 |
-| E-30 | 카메라 첫 시작 실패 | `fps capture 0`, `FAULT(no_frame)`. A에서는 종료 뒤 UDP 포트 점유도 관찰 | C가 판단 불가로 차단. 수동 노드 재시작으로 복구 | 커널 로그·포트 확인 후 재시작. 자동 복구 정책 검토 | 미조치 |
+| E-30 | 카메라 첫 시작 실패 | `fps capture 0`, `FAULT(no_frame)`. A에서는 종료 뒤 UDP 포트 점유도 관찰 | C가 확인 불가로 차단. 수동 노드 재시작으로 복구 | 커널 로그·포트 확인 후 재시작. 자동 복구 정책 검토 | 미조치 |
 | E-31 | C 시험 서비스 포트 충돌 | `exitguard-c.service`와 실기 허브가 UDP 5005·TCP 8080 사용 | 실기 전에 시험 서비스 중지 | 재부팅 후 비활성 상태 확인 | 재부팅 후 상태 (미확인) |
 | E-32 | Wi-Fi 지연이 여러 노드에 동시에 발생 | DEC-012 실기에서 유실 0에도 수신 간격 최대 887 ms, 세 노드에 `stale`·`timeout` | 위저드 검사 중 유효 응답이 부족하면 확인 불가 | 절전 끔 장시간 재측정 | 혼잡·절전의 개별 영향 (미확인) |
 | E-33 | DEC-012 RGB 퇴장 집계 누락 | 문 영역과 검출 박스 하단 중앙점이 어긋날 가능성. 오전 6회 중 순퇴장 집계 1회 | 교차검증 미충족 시 사이클 완료 차단 | 현장 위저드는 RGB를 사람 감지에 사용(§1) | 각 요인의 기여도 (미확인) |

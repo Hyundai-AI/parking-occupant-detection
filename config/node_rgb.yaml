@@ -34,7 +34,7 @@ exit_tracker:
   exit_line: 0.5                 # 출구선 위치 (0..1, 현장 설치 후 조정)
   exit_direction: 1              # 1: 좌표 증가 방향이 퇴장, -1: 감소 방향이 퇴장
   exit_hysteresis: 0.05          # 출구선 앞뒤 히스테리시스 반폭 (경계 흔들림 중복 카운트 방지)
-  require_car_origin: true       # 차량 영역(car_roi)에서 시작한 추적만 퇴장으로 카운트
+  require_car_origin: true       # 퇴장·재진입 집계에 exit_origin_roi 통과 이력을 확인한다. 미지정 시 car_roi를 쓴다.
   max_match_dist: 0.25
   track_ttl_s: 1.0
 

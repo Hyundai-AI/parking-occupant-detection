@@ -20,7 +20,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | 목표 | A·B·RGB 실제 카메라와 C·D를 모두 연결하고 Q1 검사부터 Q2 모의 허가, 경고·재검사, 고장 시연까지 확인 |
 | 추가 | 30분 무인 운용, 사각지대 격자 시험, 임계값 1차 조정 |
 
-**절대 기준 (어떤 단계에서도):** 사람이 구역 안에 있는데 **초록불·운행 허가가 나온 적이 0회**. 한 번이라도 나오면 그 자리에서 멈추고 기록한다 (§5 기록 양식).
+**위저드 미탐 기준:** 검사 대상에 사람이 있는데 `PASS_Q2`에 도달한 회차는 0회여야 한다(SCENARIOS F4). 한 번이라도 나오면 시험을 멈추고 §5에 기록한다. 신호등 색과 `signal.permit`은 각각 기록한다. 통과 후 재진입은 검사 범위 밖이며 별도 관찰로 남긴다.
 
 ---
 
@@ -37,13 +37,13 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
   - [ ] D의 C 주소는 실행 시 `--server`, 자동 실행 시 `PSAFE_SCREEN_URL`로 지정한다. 기본 신호등은 GPIO LED다
   - 설정 파일을 Pi에서 직접 고치면 `git pull`할 때 충돌이 난다 → 실기용 파일을 따로 만들어 저장소에 넣고, Pi에서는 고치지 않는다
 - [ ] DEC-012를 재현할 때만 `config/hub_c_cycle.yaml`과 `config/node_rgb.yaml`의 `exit_tracker`를 참고한다. 실제 영상에서 사이클을 재현하려면 차량·사람 검출 모델과 노드 주소를 확인한다.
-- [x] **모델 파일** A·B·RGB 현장 설정의 사람 전용 모델은 저장소 `yoloModels/`에 있다. 실행은 ExitGuard 폴더에서 한다(상대 경로).
-- [ ] **측정 도구**: `bench`, `camcheck`, `mcucheck`, `commbench`는 팀 저장소에 없다 (step5 sim-tools 전). 개인 저장소 복사본으로 가져가거나 step5를 먼저 넣는다
-  - `camcheck`도 cv2 기반이라 CSI 카메라에서는 `rpicam-hello` / `rpicam-vid`로 대신한다
+- [x] **모델 파일** A·B·RGB는 저장소 루트에서 `yoloModels/yolo26n_640_v1_person_256x640.onnx`를 읽는다. `upstream/main`(`35a1fe3`)에만 있는 `*_e2e.onnx` 두 파일은 현재 검출기·기본 ONNX 벤치마크와 호환되지 않는다. 출력은 `[1, 300, 6]`이며 검출기는 `[1, 4 + 클래스 수, 앵커 수]`를 요구한다. `bench_yolo`는 모델 검색 때 해상도로 끝나지 않는 `_e2e` 파일명도 거부한다.
+- [ ] **측정 도구** 팀 저장소의 추론 측정은 `psafe.tools.bench_yolo`를 쓴다. `psafe.tools.bench`, `camcheck`, `mcucheck`, `commbench` 모듈은 없다. 기존 통신·MCU·USB 카메라 절차에는 외부 도구가 필요하다.
+  - CSI 카메라 인식·녹화에는 `rpicam-hello`와 `rpicam-vid`를 쓴다.
 
 ### 1-2. 출력 장치 (D)
 
-> 2026-11-30 갱신: 화면(`web/screen/index.html`, PR #16)과 음성 파일(`assets/voice/`)이 저장소에 들어왔고, 신호등 기본값이 Pi D GPIO LED가 됐다 (`config/output_d.yaml`, [deploy/pi_d/README.md](../deploy/pi_d/README.md)).
+> 화면 파일(`web/screen/`)과 음성 파일 6개(`assets/voice/`)는 저장소에 포함돼 있다. Pi D 키오스크의 기본 신호등은 GPIO LED다. [Pi D 실행](../deploy/pi_d/README.md)
 
 - [ ] **신호등 (기본: GPIO LED)**: keyestudio 신호등을 Pi D GPIO에 배선 (빨강 GPIO17, 노랑 GPIO27, 초록 GPIO22 — [deploy/pi_d/README.md](../deploy/pi_d/README.md)). 빨강·노랑·초록 3색을 모두 확인한다
   - ESP32를 쓸 때만: 펌웨어 핀 `PIN_GREEN`, `PIN_RED`, `PIN_RELAY`가 `-1` (`psafe_gate.ino:29-31`) → GPIO 번호 입력 → 빌드·업로드. 펌웨어는 노랑을 지원하지 않는다 (E-27, 노랑이 빨강처럼 보임)
@@ -104,40 +104,35 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 ### 3-1. 네트워크만 (프로그램 없이)
 
-- [ ] C ↔ 각 Pi 통신 측정 (EXP-012와 같은 도구, 5 Hz, 60초)
-  ```
-  C:    python -m psafe.tools.commbench server --proto udp --bind 0.0.0.0:6000 --log srv_<노드>.csv
-  노드: python -m psafe.tools.commbench client --proto udp --server <C IP>:6000 --rate 5 --seconds 60 --log cli_<노드>.csv
-  분석: python -m psafe.tools.commbench analyze cli_<노드>.csv srv_<노드>.csv
-  ```
+- [ ] EXP-012과 같은 조건을 재현하려면 별도 `commbench` 도구를 준비한다(UDP 5 Hz, 60초). 팀 저장소의 [`comm_data/comm_bench`](../comm_data/comm_bench/README.md)는 연속 왕복 시험용이다.
 - [ ] A·B·RGB → C의 UDP 결과를 §4 M-1~M-3에 기록. C → D SSE는 별도 기록
 - [ ] Wi-Fi 절전 **켬/끔 두 번** 측정 (EXP-012 남은 항목 ⑤)
 
-> M-2의 500 ms는 이전 통신 시험의 비교값이다. 현장 위저드 설정의 노드 무응답 기준은 2500 ms이며, 검사 답변은 `confirm_timeout_s: 8.0` 안에 확인한다. EXP-016에서는 유실 없이도 당시 무응답 기준을 넘었다.
+> M-2의 500 ms는 이전 통신 시험의 비교값이다. 현장 위저드의 노드 무응답 기준은 2500 ms, 검사 제한은 `confirm_timeout_s: 8.0`이다. 판정 틱에서 답을 먼저 평가하고, 부족한 채 제한을 넘기면 확인 불가다. EXP-016에서는 유실 없이도 당시 무응답 기준을 넘었다.
 
 ### 3-2. C + D 출력 경로 (카메라 없이)
 
 카메라 없이 먼저 시험한다. 키로 출력 상태를 고르는 시험과 실제 위저드의 모의 노드 시험을 각각 실행할 수 있다.
 
 - [ ] 신호등은 `fake_states`와 D 실행기로 3색을 먼저 확인한다. 포트 충돌을 피하려면 위저드 시연 전에 시험 서버를 종료한다. [D 출력 시험](../deploy/pi_d/README.md)
-  - ESP32를 쓸 때만: `python -m psafe.tools.mcucheck --port /dev/ttyUSB0` → 7개 항목 통과
+  - ESP32를 쓰면 펌웨어 핀 설정과 Y/N·워치독을 확인한다(§1-2, F-6, M-15). 기존 `mcucheck` 절차에는 별도 도구가 필요하다.
 - [ ] D: 스피커 `aplay assets/voice/confirmed.wav` → 소리 남
 - [ ] C: 시험용 `exitguard-c.service`가 설치돼 있으면 `sudo systemctl disable --now exitguard-c.service`로 끈다. `sudo ss -ulnp`와 `sudo ss -tlnp`에서 UDP 5005·TCP 8080 점유를 확인한다. 점유가 남으면 해당 PID의 프로세스 또는 서비스를 확인해 종료한 뒤 허브를 시작한다(E-31).
-- [ ] C에서 `PYTHONPATH=src python3 -m psafe.tools.fake_wizard --bind 0.0.0.0`을 실행한다. A·B·RGB 보고는 모의 입력이며 C의 판정과 서버는 실제 코드다. [UI_SCREEN.md §6](UI_SCREEN.md#6-실행)
+- [ ] C에서 `PYTHONPATH=src python3 -m psafe.tools.fake_wizard --bind 0.0.0.0`을 실행한다. 모의 A·B·RGB와 C는 메모리 전송을 쓴다. 실제 C 판정·위저드·HTTP 서버와 D 출력을 시험한다. [UI_SCREEN.md §6](UI_SCREEN.md#6-실행)
 - [ ] C: 상태 서버 확인 — D(또는 노트북)에서 `curl -N http://<C IP>:8080/api/events` → 200 ms 주기의 SSE 상태
 - [ ] D에서 Q1 ‘예’를 눌러 C에 입력이 전달되고, 화면·신호등이 검사 결과에 따라 바뀌는지 확인한다. 실기 허브를 시작하기 전에 시험 서버를 종료한다.
-- [ ] D: 화면·음성·신호등 동시 실행 `DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080` → 출력 프로그램 로그 `state: ok`, GPIO LED 색과 화면이 판정과 같다 (ESP32 구성은 `--light esp32 --light-port /dev/ttyUSB0` + 로그 `ESP32 > GATE Y/N`, Chromium 키오스크로 따로 띄울 때는 `python -m psafe --config config/output_d.yaml` + `chromium --kiosk ...`)
+- [ ] D에서 `DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080` 실행 → `state: ok`, 흐름에 맞는 GPIO 색과 음성을 확인한다. ESP32는 `--light esp32 --light-port /dev/ttyUSB0`으로 선택한다. Chromium과 출력 프로그램을 따로 실행할 때는 먼저 `config/output_d.yaml`의 C 주소, `backend: gpiozero`, `player: command`를 지정한다. [별도 실행](UI_SCREEN.md#6-실행)
 - [ ] 음성이 상태가 바뀔 때만 1번 나온다 (반복·겹침 없음)
 
 ### 3-3. 카메라 1대 (A부터)
 
 - [ ] 카메라 인식: CSI `rpicam-hello --list-cameras` / USB `v4l2-ctl --list-devices`
-- [ ] 미리보기·녹화: CSI `rpicam-vid -t 10000 -o test.h264` / USB `camcheck`
+- [ ] 미리보기·녹화: CSI는 `rpicam-vid -t 10000 -o test.h264`. USB의 기존 `camcheck` 절차에는 외부 도구가 필요하다.
 - [ ] **녹화 파일을 모든 조건마다 남긴다** (빈 차, 앞좌석, 뒷좌석, 누운 자세, 조명 켬/끔). 실기 중에 못 끝낸 조정은 이 영상으로 노트북에서 계속한다
-- [ ] 추론 속도 `python -m psafe.tools.bench_yolo --model-dir yoloModels --threads 3` → M-4
+- [ ] 추론 속도(M-4): `python -m psafe.tools.bench_yolo --model-dir <호환 모델 폴더> --dataset <데이터셋 경로> --threads 3`. 기본 데이터셋 `yolo_v2`는 이 작업 트리에 없다. `images/<split>`과 대응 `labels/<split>`을 준비한다(기본 `test`). 모델 목록만 확인하려면 `--list-models`를 쓴다. M-4에는 현장 256×640 모델 결과를 기록한다. 현재 작업 트리의 `yoloModels/`에는 호환 모델 두 개가 있다.
 - [ ] 노드 단독 실행 (hub 없이, console 출력) → 사람이 들어가면 OCCUPIED, 나가면 약 3초 뒤 CLEAR
 - [ ] 첫 기동에서 노드 로그의 `fps capture`와 C 수신을 확인한다. `fps capture 0`·`FAULT(no_frame)`이면 §6-2의 카메라 첫 시작 실패 절차를 따른다(E-30).
-- [ ] 노드 → C 연결 → C 로그의 `rx`가 늘고, A의 `transit_ms`가 나온다 (`*_no_rtt`가 계속되면 §6 참고)
+- [ ] 노드 → C 연결 → C 로그의 `rx` 증가와 `evidence_age_ms`(콘솔의 `age`)를 확인한다. `NodeView.transit_ms`는 내부 값이며 기본 콘솔·SSE JSON에는 없다. RTT는 별도 수신 로그·CSV로 측정한다.
 
 ### 3-4. 카메라 3대 (B, RGB 추가)
 
@@ -150,7 +145,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | 상태 | 실기 확인 | 구현 기준 |
 |---|---|---|
 | 구현됨(PR #33) | `python -m psafe --config config/field/hub_c.yaml`으로 C를 시작한다. D에서 Q1 ‘예’ → 검사 → Q2 ‘예’로 진행한다. `PASS_Q2`는 초록·허가 없음, `PERMIT`만 모의 허가다 | `hub/runner.py`의 `Hub.tick()`, `hub/wizard.py`의 `WizardFSM.handle()`·`step()` |
-| 구현됨(PR #33) | 사람이 잡히면 감지 경고, 카메라 고장이나 무응답으로 검사가 끝나면 확인 불가 경고를 확인한다. 경고의 재검사, 취소, 연속 실패 후 관리자 확인도 시험한다 | `hub/wizard.py`의 `Inspection.step()`·`WizardFSM._finish_inspection()`, `web/screen/app.js`의 `renderWizard()` |
+| 구현됨(PR #33) | 사람이 잡히면 감지 경고, 카메라 고장이나 무응답으로 검사가 끝나면 확인 불가 경고를 확인한다. 경고의 재검사, 취소, 합산 연속 실패 한도에서의 관리자 호출도 시험한다 | `hub/wizard.py`의 `Inspection.step()`·`WizardFSM._finish_inspection()`, `web/screen/app.js`의 `renderWizard()` |
 | 구현 전 | 후속 항목은 근거 사진 전송, 실제 관리자 알림이다 | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E12~E14 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지 | DEC-013 |
 
@@ -160,12 +155,12 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 
 | # | 고장 | 기대 동작 | 기준 | 결과 |
 |---|---|---|---|---|
-| [ ] F-1 | 노드 A 프로그램 강제 종료 후 Q1 ‘예’ | 검사 안에 A 응답을 받지 못하고 다른 노드의 감지가 없으면 `WARN_UNKNOWN` → 빨강 | SCENARIOS M5 | |
-| [ ] F-2 | `DETECTING` 중 A Wi-Fi 끊기 → 복구 | 받은 확인 답은 유지한다. 제한 안에 유효한 답이 부족하면 확인 불가다. 복구 후 재검사에서 새 번호를 확인한다 | SCENARIOS E2·E5 | |
-| [ ] F-3 | 카메라 렌즈를 가린 뒤 검사 (손, 천) | 계속 가린 상태에서 초록이면 E-01 재현으로 기록한다. 가림의 전용 판별은 구현 전이다 | 절대 기준 | |
-| [ ] F-4 | C 허브 강제 종료 | D: 1초 안에 빨강 + `link_lost` 음성 1번 | M-14 | |
-| [ ] F-5 | D 출력 프로그램 강제 종료 | GPIO LED는 실행기의 빨강 유지, ESP32 구성은 500 ms 워치독 확인 | M-15(ESP32) | |
-| [ ] F-6 | ESP32 USB 뽑기 → 다시 꽂기 | 뽑으면 신호등 꺼짐(=허가 없음), 꽂으면 1초마다 재연결 시도 후 복구 | 로그 `reconnected` | |
+| [ ] F-1 | 노드 A 프로그램 강제 종료 후 Q1 ‘예’ | A가 답하지 않고 다른 노드에서도 사람이 감지되지 않으면 검사 시간 초과 뒤 확인 불가. 합산 연속 한도에 닿으면 관리자 호출 | SCENARIOS M5 | |
+| [ ] F-2 | 검사 중 A의 Wi-Fi 단절 또는 재부팅 | A가 답하기 전과 `empty`를 저장한 뒤를 각각 시험한다. C는 단절·재부팅만으로 저장된 답을 지우지 않는다. 이미 저장한 `empty`가 같은 검사에 쓰일 수 있다. 아직 받지 못한 답이 계속 부족하면 검사 시간 초과로 처리한다 | SCENARIOS E2·E4 | |
+| [ ] F-3 | 카메라 렌즈를 가린 뒤 검사 (손, 천) | 가린 상태에서 `PASS_Q2`에 도달하면 E-01로 기록한다. 검사 대상에 사람이 있었다면 미탐으로도 기록한다. `signal.permit`은 별도로 기록한다 | 미탐 기준 F4 (SCENARIOS) | |
+| [ ] F-4 | C 허브 강제 종료 | 마지막 유효 수신부터 1초 초과 뒤 화면·출력의 각 갱신 틱에 빨강. 출력 프로그램은 `link_lost`를 한 번 요청한다. 정상 종료의 `SHUTDOWN`은 별도로 기록한다 | M-14 | |
+| [ ] F-5 | D 출력 자식 프로세스 강제 종료 | 기본 GPIO 구성은 키오스크가 자식 종료를 확인한 뒤 빨강 유지를 시도한다. ESP32 구성은 전원을 유지한 채 입력 중단 후 N을 확인한다 | M-15(ESP32) | |
+| [ ] F-6 | ESP32 USB 뽑기 → 다시 꽂기 | ESP32 전원이 유지되면 500 ms 초과 무수신 후 N. 적색 점등은 `PIN_RED` 설정이 필요하다. USB가 전원도 공급하면 전원이 끊길 수 있다. D는 1초 간격으로 시리얼 재연결을 시도한다 | 로그 `reconnected` | |
 | [ ] F-7 | C 재시작 | 재연결 뒤 Q1부터 시작하고 이전 모의 허가는 해제됨 | SCENARIOS E6 | |
 | [ ] F-8 | IR 조명 끄고 검사 | 전체 밝기 기준 위반 시 `too_dark` FAULT를 확인한다. 검출 저하나 미탐은 별도 기록한다 | SCENARIOS E10 | |
 
@@ -181,18 +176,18 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | M-1 | UDP 왕복 시간 p99 | C의 실기 수신 로그·CSV | ≤ 50 ms | EXP-012 C1 | 54.8 ms / 50.0 ms | 52.7 ms / 42.3 ms | — / 48.8 ms | (미확인) |
 | M-2 | UDP 수신 간격 최대 | C의 실기 수신 로그·CSV | < 500 ms (이전 비교 기준) | EXP-012 C2 | 305.4 ms / 271.8 ms | 307.5 ms / 244.1 ms | — / 244.3 ms | (미확인) |
 | M-3 | UDP 유실률 | 같은 `boot` 내 `seq` 누락 | 기록 (잠정 ≤ 1 %) | E-19 | 0% / 0% | 0% / 0% | — / 0% | (미확인) |
-| M-4 | 추론 시간 p50 (320, 3스레드) | bench | ≤ 150 ms (유도) | EXP-005 (파이프라인 148 ms) | | | | — |
+| M-4 | 추론 시간 p50 (현장 256×640, 3스레드) | `psafe.tools.bench_yolo` | 기록. ≤ 150 ms는 이전 비교값 | EXP-005(별도 320 모델의 파이프라인 148 ms), EXP-014(현장 모델) | | | | — |
 | M-5 | 모델 fps (실시간 실행 중) | 노드 metrics 로그 | ≥ 6 fps (유도) | EXP-005 (6.6) | | | | — |
 | M-6 | `stale_frame` / `decision_stale` FAULT | 노드 로그, 10분 (잠정) | 0회 | E-08, `max_frame_age_ms` 500 | | | | — |
 | M-7 | 온도 (30분 연속 후) | `vcgencmd measure_temp` | < 75 °C (잠정), `get_throttled` 새 비트 없음 | E-09 (80 °C에서 제한 시작) | | | | |
-| M-8 | 빈 장면 밝기 / 프레임 차이 | camcheck 또는 노드 health 로그 | 기록 → `min_brightness`, `freeze_diff_threshold` 재설정 | EXP-004 | | | | — |
+| M-8 | 빈 장면 밝기 / 프레임 차이 | 노드 health 로그. `camcheck` 사용 시 외부 도구 필요 | 기록 → `min_brightness`, `freeze_diff_threshold` 재설정 | EXP-004 | | | | — |
 | M-9 | 빈 차에서 오탐 (OCCUPIED) | 10분 빈 장면 (잠정) | 0회 (잠정) | 가용성 | | | | — |
 | M-10 | 사람 등장 → 차단 출력 | 휴대폰 영상 | ≤ 1.0 s (잠정) | EXP-009 0.25 s + 추론 시간 | | | | |
 | M-11 | 사람 퇴장 → 초록 | 휴대폰 영상 | 기록 (참고: ≈ `clear_time_s` 3 s + 확인. 시뮬 4.5 s) | EXP-009 | | | | |
 | M-12 | 노드 종료·Wi-Fi 단절 → 빨강 | 휴대폰 영상 / C 로그 | ≤ 0.6 s (C 판정, 유도), ≤ 1.0 s (신호등, 잠정) | EXP-009 0.52 s | | | | |
-| M-13 | 복구 후 늦게 도착한 메시지 | C 로그 / commbench | 0개 | EXP-012 C3 | | | | |
-| M-14 | C 종료 → D 빨강 | 휴대폰 영상 | ≤ 1.2 s (유도) | `stale_ms` 1000 + 하트비트 200 | — | — | — | |
-| M-15 | D 종료 → ESP32 빨강 | 휴대폰 영상 | ≤ 0.6 s (유도) | EXP-006, 워치독 500 ms | — | — | — | |
+| M-13 | 복구 후 늦게 도착한 메시지 | C 수신 기록 또는 별도 `commbench` 측정 | 0개 | EXP-012 C3 | | | | |
+| M-14 | C 강제 종료 → D 빨강 | 영상과 D 수신·출력 기록 | ≤ 1.2 s (유도, 실측 목표) | 마지막 유효 수신부터 `stale_ms` 1000 초과, 화면·출력 갱신 틱 | — | — | — | |
+| M-15 | D 출력 종료 → ESP32 N (별도 전원 유지) | 영상·허가 출력. 적색은 핀 설정 후 확인 | ≤ 0.6 s (유도) | EXP-006, 펌웨어 워치독 500 ms | — | — | — | |
 | M-16 | 30분 무인 운용 중 `*_timeout`, `confirm_timeout` 횟수 | C 로그 | 기록 → 임계값 재결정 | E-19, E-23, E-24 | | | | |
 | M-17 | 좌석·자세별 검출 | 격자 위치마다 사람을 두고 A·B·RGB 검출 여부 | 표로 기록. 셋 다 못 보는 곳 = E-22 | E-22 | | | | |
 
@@ -225,9 +220,9 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
   - D: `state: ok / link_lost / connecting / bad_message`, `rx {...}`
   - D (ESP32): `ESP32 > GATE Y seq=.. (last sent: Y)`: 보낸 판정과 실제 신호등 상태가 같은지
   - 노드: FSM 상태 변화, FAULT 이유 (`stale_frame`, `frozen_frame`, `too_dark` 등)
-- 끝나면 `logs/`, 녹화 영상, §4 표를 노트북으로 모은다 → EXPERIMENTS.md에 **EXP-013**으로 기록
+- 끝나면 `logs/`, 녹화 영상, §4 표를 노트북으로 모은다 → EXPERIMENTS.md에 **다음 번호(EXP-017부터)**으로 기록
 
-**이상 동작 기록 양식** (특히 절대 기준 위반)
+**이상 동작 기록 양식** (특히 미탐 기준 위반)
 
 ```
 시각:
@@ -262,7 +257,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | `*_no_rtt`가 계속됨 | C → 노드 방향이 안 감 (노드 `bind`가 127.0.0.1, `hub.nodes[].address`가 틀림) | 노드에서 `ss -ulnp`, `tcpdump udp port <노드 포트>` | 노드 bind `0.0.0.0`, C의 노드 주소 수정 |
 | `rejected` 숫자가 늘어남 | Pi마다 코드 버전이 다름 (프로토콜·CRC 불일치), 노드 이름이 설정과 다름 | 5대 `git log -1`, C 로그의 rejected 이유 | 같은 커밋으로 맞춤, `link.node` 이름 확인 |
 | 자동 재확인에서 UNKNOWN ↔ 정상이 반복됨 | Wi-Fi 공백이 해당 설정의 `node_timeout_ms`를 넘음 | §3-1 M-2, C 로그 | 절전 끔·유선의 효과부터 확인. 현장 위저드의 결과 고정은 SCENARIOS I6 참조 |
-| 검사 중 `confirm_timeout` | 제한 안에 확인 답변 부족 | C 로그의 단계와 노드별 무응답, §4 M-2·M-3 | 네트워크를 먼저 확인하고 현장 `confirm_timeout_s`는 실측 후 재검토 |
+| 검사 중 `confirm_timeout` | 답이 부족한 판정 틱에서 검사 제한 초과 | C 로그의 단계와 노드별 무응답, §4 M-2·M-3 | 네트워크를 먼저 확인하고 현장 `confirm_timeout_s`는 실측 후 재검토 |
 | 시작 시 `Address already in use` | C 시험용 `exitguard-c.service` 또는 이전 허브·노드가 남음(E-30·31) | `sudo ss -ulnp`, `sudo ss -tlnp`, C에서 `systemctl status exitguard-c.service` | 시험 서비스면 §3-2대로 끈다. 다른 점유는 소유 PID를 확인해 종료한 뒤 재시작 |
 
 **출력 (C 상태 서버 · D)**
@@ -271,9 +266,9 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 |---|---|---|---|
 | D가 계속 `state: connecting` | `state_server.bind`가 127.0.0.1, D의 `server` 주소 틀림 | D에서 `curl -N http://<C IP>:8080/api/events` | bind `0.0.0.0:8080`, 주소 수정 |
 | D가 `bad_message` | C와 D의 코드 버전이 다름 (계약 v1 불일치) | 두 Pi `git log -1` | 같은 커밋으로 |
-| Chromium 빈 화면 / 404 | `web/screen/index.html` 없음 | `curl http://<C IP>:8080/` | 팀원 화면 파일 받기. 그 전에는 curl SSE로 대신 확인 |
+| Chromium 빈 화면 / 404 | 배포 경로·정적 파일 설정 오류 | `curl http://<C IP>:8080/`, `static_dir` 확인 | 팀 저장소에 포함된 `web/screen/`이 C 배포 경로에 있는지 확인 |
 | `serial port ... could not be opened` | 포트 이름 다름 (`ttyUSB0` / `ttyACM0`), 권한, 충전 전용 케이블 | `ls -l /dev/serial/by-id/`, `groups` (dialout 있는지), `dmesg \| tail` | 포트 이름 수정 (by-id 경로를 쓰면 바뀌지 않음), `sudo usermod -aG dialout $USER` 후 재로그인, 케이블 교체 |
-| 판정은 EMPTY인데 신호등이 안 켜짐 | 펌웨어 핀이 `-1` | ESP32 로그 `GATE Y`가 나오는지 | 나오면 핀·배선 문제 → 핀 번호 넣고 재업로드 |
+| ESP32에서 `EMPTY`인데 초록이 꺼짐 | `PASS_Q2` 등 허가 없음 또는 펌웨어 핀 미설정(`-1`) | SSE `signal.permit`과 로그 `GATE Y/N` 확인 | `CLEAR+N`은 초록 허가 출력이 꺼지는 상태다. `GATE Y`인데 꺼져 있으면 핀·배선 확인 후 재업로드 |
 | 포트 열 때 1초쯤 빨강 | ESP32가 DTR/RTS로 리셋됨 | 로그 `ESP32 > BOOT` | 정상 동작 (안전 쪽) |
 | 소리가 안 남 | 파일 없음, 출력 장치가 HDMI로 잡힘, 볼륨 0 | D 로그 `voice file missing`, `aplay -l`, `alsamixer` | 파일 이름 확인, 출력 장치 선택, `command` 옵션에 `-D <장치>` 추가 |
 | 음성이 겹치거나 계속 반복 | `voice_gap_s`, `voice_repeat_s` 설정 | C 로그의 voice seq | 설정 조정 |
@@ -291,7 +286,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | 가만히 있는 장면에서 `frozen_frame` | 임계값이 이 카메라에 안 맞음 (E-02) | 빈 장면 health 로그의 diff 값 | `freeze_diff_threshold`를 측정값 아래로, `freeze_frames: 15` |
 | `too_dark` | IR 조명 꺼짐·방향, `min_brightness` | health 로그 bright 값 | 조명 확인, 측정값으로 재설정 |
 | 사람이 있는데 검출 안 됨 (NoIR 흑백) | 모델이 IR 영상에 약함, conf 너무 높음, ROI 밖 | 녹화 영상을 노트북 viewer로 재생 | `conf_threshold`·`person_conf_low` 조정은 기록만 하고, 파인튜닝 데이터로 영상 보관 |
-| 렌즈를 가렸는데 초록 | E-01 (미해결 1순위) | — | **절대 기준 위반으로 기록**. 시연 전 해결 과제 |
+| 렌즈를 가렸는데 `PASS_Q2` | E-01 (미해결 1순위) | 화면 단계와 `signal.permit` 확인 | E-01로 기록. 검사 대상에 사람이 있었다면 미탐으로 기록 |
 
 **Pi 공통**
 
@@ -324,7 +319,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | # | 항목 | 정한 값 | 종류 | 왜 이 값인가 | 확정 방법 |
 |---|---|---|---|---|---|
 | 1 | M-3 유실률 | ≤ 1 % | 잠정 | 근거 없음. 보고 200 ms 간격에서 1 %면 20초에 1개 정도라 `*_timeout`(연속 유실 필요)으로 이어지기 어렵다고 봄 | M-16의 `*_timeout` 횟수와 같이 보고 결정 (E-19) |
-| 2 | M-4 추론 p50 | ≤ 150 ms | 유도 | EXP-005 파이프라인 실측 148 ms를 그대로 상한으로 씀 | 실제 카메라 부하에서 다시 측정 |
+| 2 | M-4 추론 p50 | ≤ 150 ms (이전 비교값) | 유도 | EXP-005의 320 모델 파이프라인 148 ms에서 정한 값. 256×640의 추론 단독 기준은 미확정 | `bench_yolo`로 현장 모델을 측정 |
 | 3 | M-5 모델 fps | ≥ 6 fps | 유도 | EXP-005 실측 6.6 fps에서 내림 | 〃 |
 | 4 | M-6 측정 시간 | 10분 | 잠정 | 근거 없음. 실기 시간 안에서 할 수 있는 길이 | 30분 무인 운용(M-16)으로 대체 가능 |
 | 5 | M-7 온도 | 30분 후 < 75 °C | 잠정 | Pi 4는 80 °C에서 클럭 제한이 시작되므로 5 °C 여유를 둠. 30분은 EXP-011 무인 운용 시간에 맞춤 | 장시간 정상상태 온도 측정 (E-09) |
@@ -332,7 +327,7 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 | 7 | M-10 사람 등장 → 빨강 | ≤ 1.0 s | 잠정 | EXP-009 판정 0.25 s + 추론·전송·ESP32 몫을 대략 더함. 계산 근거 없음 | 실측 분포를 보고 팀 결정 |
 | 8 | M-12 C 판정 | ≤ 0.6 s | 유도 | EXP-009 실측 0.52 s에서 올림 | 실측 |
 | 9 | M-12 신호등 | ≤ 1.0 s | 잠정 | C 판정 0.6 s + C→D→ESP32 경로 여유. 계산 근거 없음 | 실측 |
-| 10 | M-14 C 종료 → D 빨강 | ≤ 1.2 s | 유도 | `stale_ms` 1000 + D 하트비트 200 (설계상 최악값) | 실측 |
+| 10 | M-14 C 강제 종료 → D 빨강 | ≤ 1.2 s | 유도 | 마지막 유효 수신 후 1000 ms 초과와 D 갱신 여유를 포함한 실측 목표 | 화면·신호등을 각각 실측. 정상 종료는 별도 기록 |
 | 11 | M-15 D 종료 → ESP32 빨강 | ≤ 0.6 s | 유도 | 워치독 500 ms + 100 ms 여유 (EXP-006은 "약 0.5초"만 기록) | 실측 |
 
 ### 8-2. 설정·구성
@@ -341,8 +336,8 @@ Pi 5대(A·B·RGB 카메라, C 판정, D 출력)를 실제 장비에 연결할 �
 |---|---|---|---|---|
 | 12 | RGB 노드 UDP 포트 | 5008 | `config/field/node_rgb.yaml` 및 실기 허브 설정 | 실기 기동 전 확인 |
 | 13 | C·D 연결 방식 | 유선 권장 | EXP-012 Wi-Fi C1 불통과, D는 C 메시지가 1초 끊기면 빨강 | 팀 (장비·배치 제약) |
-| 14 | 1차 실기 신호등 | 빨강/초록만 확인 | 펌웨어가 노랑을 지원하지 않음 (E-27) | 팀 (3색 펌웨어 일정) |
-| 15 | 음성 파일 | 녹음 없으면 임시 소리로 이름만 맞춤 | 출력 경로 확인이 목적 | 화면·음성 담당 |
+| 14 | 1차 실기 신호등 | 기본 GPIO LED는 3색 확인. ESP32 선택 시 Y/N 확인 | ESP32 펌웨어의 2상태 출력(E-27) | 팀 |
+| 15 | 음성 파일 | 저장소의 WAV 6개로 재생 확인 | §1-2, UI_SCREEN §6 | 화면·음성 담당 |
 
 ### 8-3. 진행 방식
 

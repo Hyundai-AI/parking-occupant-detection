@@ -16,12 +16,12 @@ hub:
   heartbeat_ms: 200
   node_timeout_ms: 2500            # 잠정 (기존 500). RTT 약 800 ms + 지터
   max_evidence_age_ms: 3000        # 잠정 (기존 1000). 'empty' 답을 받을 때의 근거 나이 상한
-  confirm_timeout_s: 8.0           # 잠정 (기존 3.0). 10장 x 약 0.33 s + 통신 약 0.8 s + 여유
+  confirm_timeout_s: 8.0           # 잠정. 답을 먼저 평가하고, 부족한 판정 틱에서 8초를 넘기면 시간 초과.
   metrics_interval_s: 5
   wizard:
     enabled: true
-    max_retries: 3                 # 잠정. 최초 포함 연속 실패 3회째에 관리자 호출 (= 재검사 2회)
-    input_timeout_s: 30.0          # 잠정. PASS_Q2(주차하시겠습니까?)에서 입력이 없으면 Q1으로
+    max_retries: 3                 # 잠정. 감지·확인 불가 합산 연속 3회(재검사 2회) 또는 SOS에서 관리자 호출. 조건 확정은 TODO.
+    input_timeout_s: 30.0          # 잠정. 틱에서 입력 먼저 처리. 계속 PASS_Q2이면 진입 후 30초에 만료.
     permit_hold_s: 10.0            # 잠정. 입고 허가 유지 시간
 
 outputs:

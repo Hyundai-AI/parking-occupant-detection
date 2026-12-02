@@ -3,7 +3,7 @@
 # 화면은 이 프로그램이 아니라 Chromium이 C에 직접 접속한다:
 #   chromium --kiosk --noerrdialogs --disable-infobars http://<C 주소>:8080/
 #
-# PC 한 대에서 시험: hub_c.yaml과 함께 실행 (C 주소 127.0.0.1). 실기: server를 C의 IP로.
+# 원본은 PC 루프백 시험용이다. 별도 실기 실행 시 C 주소, backend: gpiozero, player: command를 지정한다.
 
 output_client:
   server: http://127.0.0.1:8080

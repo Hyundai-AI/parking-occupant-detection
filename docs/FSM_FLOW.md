@@ -10,9 +10,9 @@
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
 | 구현됨(PR #33) | 시작·재검사 | 시작 화면은 Q1. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 Q1 ‘예’ 또는 경고 화면의 재검사에서 이전 결과를 비우고 새 `confirm_id`를 발급한다. Q1 ‘아니오’는 Q1에 머문다 |
-| 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm`만 본다. 하나라도 `occupied`면 먼저 감지로 확정한다. 모든 노드가 답했는데 `fault`가 있거나 제한 내 응답이 부족하면 확인 불가다. 세 노드가 모두 유효한 `empty`면 통과한다 |
-| 구현됨(PR #33) | 실패·취소·SOS | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 세고, 최초 검사를 포함한 연속 실패가 한도에 닿으면 `CALL_ADMIN`으로 간다. `handle()`은 경고의 취소나 관리자 초기화에서 Q1으로 복귀시키고, SOS에서 관리자 확인 상태로 전환한다 |
-| 구현됨(PR #33) | 결과 고정·허가 | `WizardFSM.step()`·`handle()`은 검사 완료 때 `confirm_id`를 해제한 뒤 결과를 유지한다. `PASS_Q2`의 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’·입력 시간 초과·허가 유지 시간 종료는 Q1으로 복귀한다. `common/verdict.py`의 `Verdict.safe`와 `ui/output_fsm.py`의 `OutputFsm.step()`이 모의 허가를 제한한다 |
+| 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 사람 감지가 우선이다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`면 통과다. 판정 틱에서 답을 먼저 평가하고, 답이 부족한 채 제한을 넘기면 확인 불가다 |
+| 구현됨(PR #33) | 실패·취소·SOS | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 세고, 최초 검사를 포함한 연속 실패가 한도에 닿으면 `CALL_ADMIN`으로 간다. `handle()`은 경고의 취소나 관리자 초기화에서 Q1으로 복귀시키고, SOS에서 관리자 호출 상태(`CALL_ADMIN`)로 전환한다 |
+| 구현됨(PR #33) | 결과 고정·허가 | 검사 완료 때 `confirm_id`를 해제하고 결과를 유지한다. Q2 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’와 허가 유지 시간 종료는 Q1으로 복귀한다. 매 틱에서 입력을 먼저 처리하고, 계속 Q2 대기 중이면 입력 만료 시 Q1으로 돌아간다 |
 | 범위 밖(팀 결정) | Q2 근거 재검증·재진입 감지 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 근거를 다시 확인하지 않는다(DEC-013) |
 | 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
 | 구현 전 | 차량 내부 가시성·근거 이미지 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별과 감지 이미지 경로는 남아 있다(SCENARIOS E10·E12·E14) |
@@ -33,7 +33,7 @@ stateDiagram-v2
     WARN_OCCUPIED --> Q1: 취소
     WARN_UNKNOWN --> Q1: 취소
     PASS_Q2 --> PERMIT: 예
-    PASS_Q2 --> Q1: 아니오 또는 input_timeout_s
+    PASS_Q2 --> Q1: 아니오 또는 입력 처리 후 Q2 대기 만료
     PERMIT --> Q1: permit_hold_s 지남
     CALL_ADMIN --> Q1: 관리자 초기화
     note right of CALL_ADMIN
@@ -41,12 +41,32 @@ stateDiagram-v2
     end note
 ```
 
-- 버튼 입력은 `handle()`, 시간 경과와 검사 결과는 하트비트마다 `step()`이 처리한다. 화면 토큰이 바뀐 뒤 들어온 입력은 버린다.
+- 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 검사 결과와 시간 경과를 본다. 화면 토큰이 바뀐 뒤 도착한 입력은 버린다.
 - 실패 횟수는 감지와 확인 불가를 함께 센다. 통과하거나 Q1로 돌아가면 0이 된다.
 - `PASS_Q2`·`PERMIT` 동안은 판정을 EMPTY로 고정한다. 이때 사람이 다시 보여도 반영하지 않는다(범위 밖, DEC-013).
 - 허가(`permit`)는 `PERMIT` 상태일 때만 참이다.
 
-`node/confirm.py`의 `ConfirmTracker.step()`은 요청을 받은 뒤 촬영한 프레임으로 검사한다. `Inspection.step()`은 `empty`를 받을 때만 근거 나이 상한을 적용하고, 받은 답을 노드별로 기억한다. 현장 C 설정의 잠정값은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(`PASS_Q2` 진입부터), `permit_hold_s: 10.0`(`PERMIT` 진입부터)이다. 검사 프레임과 통신 시간값은 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
+#### 위저드 용어표
+
+문서는 아래 이름을 쓴다. 코드 이름은 `common/verdict.py`의 `WizardStep`, 화면 제목은 `ui/output_fsm.py`, 버튼 문구는 `web/screen/app.js`에서 온다. 버튼 열은 위저드 패널 기준이다. 상단 SOS는 별도 버튼이다.
+
+| 코드 | 문서 용어 | 색 | 화면 제목 | 버튼 |
+|---|---|---|---|---|
+| `Q1` | Q1 (시작 화면) | 노랑 | 사람이 모두 내렸습니까? | 예, 모두 내렸습니다 / 아니오 |
+| `DETECTING` | 검사 중 | 노랑 | 차량 내부를 확인하고 있습니다 | (없음) |
+| `PASS_Q2` | 통과 (Q2) | 초록, 허가 없음 | 사람이 감지되지 않았습니다 | 예, 주차합니다 / 아니오 |
+| `PERMIT` | 입고 허가 | 초록, 모의 허가 | 입고를 시작합니다 | (없음) |
+| `WARN_OCCUPIED` | 사람 감지 | 빨강 | 차량 안에서 무언가 감지되었습니다 | 확인했습니다 · 다시 검사 / 취소 |
+| `WARN_UNKNOWN` | 확인 불가 | 빨강 | 차량 내부를 확인할 수 없습니다 | 다시 검사 / 취소 |
+| `CALL_ADMIN` | 관리자 호출 | 빨강 | 관리자의 확인이 필요합니다 | 관리자 초기화 |
+
+- **검사·재검사**는 위저드의 검사 1회를 말한다. **재확인**은 위저드를 끈 자동 모드(`config/hub_c.yaml`)의 `confirm_id` 확인에만 쓴다. 메커니즘(`confirm_id`, `Report.confirm`)은 같다.
+- `IDLE`·`CONFIRMED`는 위저드를 끈 이전 모드의 출력 상태다(§2). `display.level`의 `IDLE`은 초록 표시 단계 이름이다. 위저드에는 대기 단계가 없고 Q1에서 시작한다.
+- 관리자 호출 조건(현재 구현: 사람 감지·확인 불가 합산 연속 `max_retries`회, 또는 SOS)은 TODO(미확정)다.
+
+`node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 받을 때만 RTT와 근거 나이 상한을 확인한다. C가 저장한 답은 검사 중 단절·재부팅·뒤늦은 `pending`·오래된 `empty`만으로 지워지지 않는다. 같은 검사에서 이전 `empty`가 통과에 쓰일 수 있다.
+
+현장 잠정값은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(`PASS_Q2` 진입부터), `permit_hold_s: 10.0`(`PERMIT` 진입부터)이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
 
 ---
 
@@ -60,7 +80,7 @@ stateDiagram-v2
 
 상태 기계는 2개가 아니라 **사슬처럼 이어진 여러 개**다. 앞 고리의 출력이 다음 고리의 입력이 되고, 모든 고리가 같은 원칙을 지킨다.
 
-> **막는 쪽(사람 있음·판단 불가)으로는 즉시, 푸는 쪽(비었음)으로는 확인을 거쳐 천천히.**
+> **막는 쪽(사람 있음·확인 불가)으로는 즉시, 푸는 쪽(비었음)으로는 확인을 거쳐 천천히.**
 > 어느 고리든 의심스러우면(끊김·오래됨·규격 위반) 막는 쪽으로 간다.
 
 ```
@@ -84,18 +104,18 @@ stateDiagram-v2
 
 | # | 이름 | 어디서 | 코드 | 상태 | 하는 일 |
 |---|---|---|---|---|---|
-| ① | 카메라 상태 검사 | A·B | `node/health.py:16` `HealthMonitor.check` | (정상 / 사유) + 멈춤 연속 수 | 너무 어두움·밝음·화면 정지·빈 프레임이면 고장 사유를 낸다 |
+| ① | 카메라 상태 검사 | A·B | `node/health.py:42` `HealthMonitor.check` | (정상 / 사유) + 멈춤 연속 수 | 너무 어두움·밝음·화면 정지·빈 프레임이면 고장 사유를 낸다 |
 | ② | **카메라 판단 FSM** | A·B | `node/fsm.py:33` `SafetyFSM` | INIT · OCCUPIED · VERIFYING · CLEAR · FAULT | 프레임마다 "내 카메라로는 사람이 있나" |
-| ②' | 재확인 응답 | A·B | `node/confirm.py:43` `ConfirmTracker` | (없음) · pending · empty · occupied · fault | C가 재확인을 요청하면 **요청 뒤에 찍은 프레임만으로** 다시 확인해 답한다 |
-| — | 판단 만료 | A·B | `node/runners.py:45` `expire_decision`, `:96` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
+| ②' | 재확인 응답 | A·B | `node/confirm.py:43` `ConfirmTracker` | (없음) · pending · empty · occupied · fault | C가 재확인을 요청하면 요청 뒤 찍은 프레임으로 재확인한다. 요청 뒤 판단한 프레임 없는 장애도 `fault`로 답한다 |
+| — | 판단 만료 | A·B | `node/pipeline.py:43` `expire_decision`, `:84` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
 | — | 수신 신선도 | A·B·C | `common/peer.py:45` `PeerTracker` | 응답 / 무응답 (500 ms) · boot·seq | 상대가 살아 있는지, 메시지가 순서대로인지. 재시작(boot 변경)도 여기서 구분 |
-| ③ | **판정 (안전 코어)** | C | `hub/aggregator.py:36` `Aggregator.step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 "지금 사람이 없는가" 최종 안전 판정. 재확인 번호 발급·폐기 |
-| ③' | **상위 사이클 FSM** (선택, DEC-012) | C | `hub/cycle.py:52` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
-| ④ | **출력 FSM** | C | `ui/output_fsm.py:122` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
+| ③ | **판정 (안전 코어)** | C | `hub/aggregator.py:47` `Aggregator`, `:75` `step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 "지금 사람이 없는가" 최종 안전 판정. 재확인 번호 발급·폐기 |
+| ③' | **상위 사이클 FSM** (선택, DEC-012) | C | `hub/cycle.py:89` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
+| ④ | **출력 FSM** | C | `ui/output_fsm.py:167` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
 | ⑤ | 화면 수신 | D (화면 실행기가 띄운 웹 화면) | `web/screen/app.js` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
-| ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 신호등·음성. 1초 무수신이면 빨강 + "확인할 수 없습니다" 1번 |
-| ⑦ | 신호등 | D | **기본: GPIO LED** `ui/gpio_led.py:58` `LedSink` (+ `deploy/pi_d/output_runner.py:93` `RedHold`) · 선택: ESP32 `ui/sinks.py:14` `signal_decision` → `firmware/esp32/psafe_gate/psafe_gate.ino:39` | 빨강 · 노랑 · 초록 (한 색만) | 갱신이 500 ms 멈추면 빨강. 출력 프로그램이 죽어 있는 동안은 실행기가 빨강을 잡아 둔다. ESP32를 쓰면 펌웨어 워치독이 500 ms 뒤 N |
-| ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `app.js:144` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
+| ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
+| ⑦ | 신호등 | D | **기본: GPIO LED** `ui/gpio_led.py:58` `LedSink` (+ `deploy/pi_d/output_runner.py:93` `RedHold`) · 선택: ESP32 `ui/sinks.py:14` `signal_decision` → `firmware/esp32/psafe_gate/psafe_gate.ino` | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다. 별도 전원이 유지되는 ESP32는 500 ms 초과 무수신 시 N |
+| ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:196` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
 DEC-012의 RGB 추적기(`node/exit_tracker.py`)는 카운터를 보고한다. C는 카운터의 기준선 대비 변화를 사용하고 RGB 재부팅으로 `boot`가 바뀌면 이전 기준선은 무효다. 현장 위저드의 RGB는 `exit_tracker` 없이 외부 사람을 감지하며 모든 검사에 참여한다. 역할 최종 확정은 팀 결정이다. [RGB 현장 설정](../config/field/node_rgb.yaml)
 
@@ -108,10 +128,10 @@ DEC-012의 RGB 추적기(`node/exit_tracker.py`)는 카운터를 보고한다. C
 | ① 상태 검사 | → | ② 카메라 FSM | 고장 사유 (없으면 None) | 프레임마다 | — (같은 프로세스) |
 | ② 카메라 FSM | → | ②' 재확인 응답 | 판단(Decision): 상태·사람 수·촬영 시각 | 프레임마다 | — |
 | ②·②' | → | ③ 판정 | **Report**: 상태, 사람 수, 근거 나이, confirm_id에 대한 답, 왕복 시간용 echo | 200 ms | 500 ms 무응답 → 그 카메라 `timeout` → **UNKNOWN** |
-| ③ 판정 | → | ②' 재확인 응답 | **Control**: 현재 confirm_id (없으면 null) | 200 ms | 500 ms 무응답 → 카메라 쪽 요청 폐기 → 답 없음 → C에서 EMPTY 불가 |
+| ③ 판정 | → | ②' 재확인 응답 | **Control**: 현재 confirm_id (없으면 null) | 200 ms | 무수신 500 ms 초과 시 작업 스레드에 요청을 주지 않는다. 작업 스레드가 이를 관찰하면 응답·카운터를 초기화한다. 같은 `(boot, confirm_id)`로 복구하면 원래 요청 시각을 쓴다 |
 | ③ 판정 | → | ④ 출력 FSM | **Verdict**: 종류, 사유, 카메라별 상태 | 200 ms (같은 프로세스) | — |
 | ④ 출력 FSM | → | ⑤·⑥ | **상태 JSON v1**: display, voice, signal(light·permit), verdict, nodes | 200 ms, 바뀌지 않아도 보냄 | 1초 무수신 → D가 스스로 **빨강** |
-| ⑥ 출력 프로그램 | → | ⑦ 신호등 | GPIO LED: `signal.light` 색 그대로 · ESP32: 5바이트 패킷 (STATE, SAFE) | 200 ms | 500 ms 갱신 없음 → **빨강** (ESP32는 N) |
+| ⑥ 출력 프로그램 | → | ⑦ 신호등 | GPIO LED: `signal.light` 색 그대로 · ESP32: 5바이트 패킷 (STATE, SAFE) | 200 ms | 500 ms 초과 무갱신 → 다음 감시 틱에서 **빨강** (전원 유지 ESP32는 500 ms 초과 무수신 시 N) |
 
 판정 ③과 출력 ④는 `hub/runner.py`의 `Hub.tick()`에서 이어진다. 위저드가 비활성인 경우
 `Aggregator.step()` → (`CycleFSM.step()`, 활성 시) → `StateServer.show(verdict)` → `OutputFsm.step(verdict)` → JSON → SSE 순서로 부른다.
@@ -185,18 +205,18 @@ stateDiagram-v2
 
 ```
  C가 새 confirm_id를 보냄 → pending ──요청 뒤 프레임 10장 연속 깨끗함──→ empty
-                              │                                         │
-                              ├── 사람 ──→ occupied (이 번호 동안 고정) ◀─┤ 사람
-                              └── 이상 ──→ fault    (이 번호 동안 고정) ◀─┘ 이상
- C 무응답 500 ms → 요청 폐기 (답 없음)
+                              │
+                              ├── 사람 ──→ occupied
+                              └── 이상 ──→ fault
+ 최종 응답은 같은 요청에서 고정된다. 작업 스레드가 요청 없음(None)을 보면 초기화한다.
 ```
 
-- **요청을 받기 전에 찍은 프레임은 근거로 쓰지 않는다.** "아까 CLEAR였다"를 재사용하지 않고 새로 본다.
+- `empty`·`occupied`는 요청을 받은 뒤 찍은 프레임으로 판단한다. 요청 뒤 판단한 프레임 없는 장애도 `fault`로 답한다.
 - 설정: `config/node_a.yaml` `link.confirm_frames: 10`.
 
 #### ③ 판정 (`hub/aggregator.py`) — 위에서부터 먼저 맞는 것
 
-"판정 표" 열의 ①~⑥은 시험 도구 `tools/fake_nodes.py`와 deploy/pi_d/README가 쓰는 번호다.
+"판정 표" 열의 ①~⑥은 시험 도구 `tools/fake_nodes.py`가 쓰는 번호다.
 
 
 | 순서 | 판정 표 | 조건 | 판정 | confirm_id |
@@ -207,18 +227,18 @@ stateDiagram-v2
 | 4 | ④ | 모두 CLEAR + 신선 → confirm_id가 없으면 **새로 발급** | | 유지 |
 | 4a | ⑥ | 어느 카메라든 재확인 답이 fault | UNKNOWN (`confirm_fault_A`) | 버림 |
 | 4b | ⑤ | 모든 카메라가 이 번호에 empty | **EMPTY** (`confirmed`) | 유지 |
-| 4c | ⑥ | 발급 후 3초 넘게 다 모이지 않음 | UNKNOWN (`confirm_timeout`) | 버림 → **다음 주기에 새로 발급** |
+| 4c | ⑥ | 유효한 답이 부족한 판정 틱에서 발급 후 3초 초과 | UNKNOWN (`confirm_timeout`) | 버림 → **다음 주기에 새로 발급** |
 | 4d | ④ | 그 밖 | CHECKING (`confirming`) | 유지 |
 
 - confirm_id는 조건이 한 번이라도 깨지면 버린다 → 다시 EMPTY가 되려면 처음부터 새 재확인.
-- EMPTY가 된 뒤에도 카메라는 같은 번호에 대해 계속 확인한다. 사람이 보이면 그 번호의 답이 occupied로 바뀌어 즉시 OCCUPIED.
+- 노드의 재확인 답은 같은 요청에서 고정된다. 이후 사람 감지는 최신 `count`·`state`로 반영한다. 판단이 만료되면 노드는 송신 단계에서 해당 답을 `fault`로 보고한다.
 - 설정: `config/hub_c.yaml` `node_timeout_ms: 500`, `max_evidence_age_ms: 1000`, `confirm_timeout_s: 3.0`.
 
 #### ④ 출력 FSM (`ui/output_fsm.py`)
 
 - 상태 결정은 위 대응표 그대로다. 자체로 갖는 것은 두 가지뿐이다:
   - OCCUPIED가 `occupied_block_s` 이상 이어지면 OCCUPIED_BLOCKED (기본·실기 설정은 끔)
-  - 음성 타이밍: 더 엄격해지면 즉시, 풀어지거나 같은 수준으로 바뀌면 마지막 음성에서 3초(`voice_gap_s`) 뒤
+  - 음성 타이밍은 음성이 지정된 상태에 적용한다. 더 엄격해지면 즉시 요청하고, 풀리거나 같은 수준으로 바뀌면 마지막 음성에서 3초(`voice_gap_s`) 간격을 둔다.
 - 사이클을 끈 설정에서는 사람 감지 이력과 `confirmed_hold_s`로 IDLE / CONFIRMED를 나눈다.
 - 허가는 `EMPTY` + `IDLE` 또는 `CONFIRMED`인 초록 출력 상태 + 사이클 조건(활성 시 `cycle.permit_allowed`)을 모두 확인한다(`step()`).
 
@@ -226,10 +246,11 @@ stateDiagram-v2
 
 | 무엇이 멈추나 | 누가 잡나 | 얼마 만에 | 결과 |
 |---|---|---|---|
-| C가 멈춤 / C–D 연결 끊김 | ⑤ 화면 JS, ⑥ 출력 프로그램 | 1초 | 화면 빨강, 신호등 빨강, "확인할 수 없습니다" 1번 |
-| D 출력 프로그램이 멈추거나 죽음 | ⑦ LED 내부 감시 · 실행기 `RedHold` (ESP32 구성이면 펌웨어 워치독) | 0.5초 | 신호등 빨강. **Pi D 자체가 멈추면 GPIO는 마지막 색이 남을 수 있다** (ARCHITECTURE §10 W9) |
-| 화면 JS가 얼거나 그리기 예외 | ⑧ 키오스크 감시 · CSS 덮개 | 1.5~3초 | 빨간 대체 화면 → 다시 불러오기 |
-| 규격 위반 메시지 (초록인데 EMPTY 아님 등) | ⑤·⑥ (`contract.py`와 같은 규칙) | 즉시 | 빨강 |
+| C가 멈춤 / C–D 연결 끊김 | ⑤ 화면 JS, ⑥ 출력 프로그램 | 마지막 유효 수신 후 1초 초과, 각 갱신 틱 | 화면·신호등 빨강, `link_lost` 음성 요청 1회 |
+| D 출력 갱신 중단 / 출력 자식 종료 | ⑦ LED 내부 감시 / 실행기 `RedHold` | 갱신 중단은 500 ms 초과를 100 ms마다 확인. 자식 종료는 실행기가 500 ms마다 확인 | 내부 감시는 빨강을 요청한다. 자식 종료 시 실행기가 빨강 유지를 시도한다. Pi D 전체가 멈추면 마지막 색이 남을 수 있다(ARCHITECTURE §10 W9) |
+| ESP32 입력 중단 (전원 유지) | 펌웨어 워치독 | 500 ms 초과 | N. 적색 점등에는 핀 설정 필요 |
+| 화면 JS가 얼거나 그리기 예외 | ⑧ 키오스크 감시 · CSS 덮개 | CSS 1.5초. 키오스크는 1초마다 점검해 그리기 2초 초과 또는 JS 응답 3초 초과를 감지(증상별 약 2~4초) | 빨간 대체 화면 → 다시 불러오기 |
+| 규격 위반 메시지 (초록인데 EMPTY 아님 등) | ⑤·⑥ (`contract.py`와 같은 규칙) | 즉시 | 빨강, 출력 프로그램은 `link_lost` 음성을 1회 요청. 재연결 뒤 같은 음성이 다시 나올 수 있음 |
 
 ---
 
@@ -250,8 +271,8 @@ EXP-016에서 `INSPECTING` 진입을 관찰했다. 오전 6회와 오후 시연�
 
 | # | 무엇 | 왜 문제인가 | 근거 | 제안 | 우선 |
 |---|---|---|---|---|---|
-| 5-1 | **재확인 시간 초과 때 화면이 0.2초 빨강으로 깜빡이고 "확인할 수 없습니다" 음성이 3초마다 반복** | ③ 4c: 시간 초과 → UNKNOWN 한 주기 → 다음 주기에 새 번호로 다시 CHECKING. ④는 더 엄격해질 때 음성을 즉시 내므로 매번 "확인할 수 없습니다". 원인이 안 풀리면 약 3.2초 주기로 반복 | [EXPERIMENTS.md](EXPERIMENTS.md) **E-23** (EXP-010, 유실 20%에서 관찰, 미측정), `hub/aggregator.py:97-99`, `tests/hub/test_aggregator.py` `test_confirm_timeout_and_retry` (UNKNOWN 다음 주기 CHECKING을 확인하는 테스트). 출력 FSM과 이어 붙인 시뮬레이션에서 3.2초·6.4초에 빨강 1주기씩 확인 | 첫 시간 초과는 CHECKING 유지 + 새 번호로 재시도(사유 `confirm_retry`), **연속 2~3번 실패하면 UNKNOWN**. 노랑·빨강 모두 허가 없음이라 안전은 같다 | 높음 |
-| 5-2 | 재확인 시간 | 요청 뒤 촬영한 프레임과 보고·판정·통신 시간이 필요 | EXP-014의 B 단독 재확인 2.2초는 이전 시험 기록. 현장 위저드 설정은 `confirm_frames: 10`, `confirm_timeout_s: 8.0` | A·B·RGB 동시 시험에서 소요 시간 측정(SCENARIOS F2) | 높음 |
+| 5-1 | **재확인 시간 초과 때 화면이 0.2초 빨강으로 깜빡이고 "확인할 수 없습니다" 음성이 3초마다 반복** | ③ 4c: 시간 초과 → UNKNOWN 한 주기 → 다음 주기에 새 번호로 다시 CHECKING. ④는 더 엄격해질 때 음성을 즉시 내므로 매번 "확인할 수 없습니다". 원인이 안 풀리면 약 3.2초 주기로 반복 | [EXPERIMENTS.md](EXPERIMENTS.md) **E-23** (EXP-010, 유실 20%에서 관찰, 미측정), `hub/aggregator.py:112-114`, `tests/hub/test_aggregator.py` `test_confirm_timeout_and_retry` (UNKNOWN 다음 주기 CHECKING을 확인하는 테스트). 출력 FSM과 이어 붙인 시뮬레이션에서 3.2초·6.4초에 빨강 1주기씩 확인 | 첫 시간 초과는 CHECKING 유지 + 새 번호로 재시도(사유 `confirm_retry`), **연속 2~3번 실패하면 UNKNOWN**. 노랑·빨강 모두 허가 없음이라 안전은 같다 | 높음 |
+| 5-2 | 검사 소요 시간 | 요청 뒤 촬영한 프레임과 보고·판정·통신 시간이 필요 | EXP-014의 B 단독 재확인 2.2초는 이전 시험 기록. 현장 위저드 설정은 `confirm_frames: 10`, `confirm_timeout_s: 8.0` | A·B·RGB 동시 시험에서 소요 시간 측정(SCENARIOS F2) | 높음 |
 | 5-3 | RGB 역할과 표시 | 현장 위저드의 RGB는 필수 검사 노드다. 화면에서 감지 노드와 확인 불가 노드를 구분한다 | `config/field/hub_c.yaml`, `web/screen/app.js`의 `wizardInfoText()` | 외부 화면 앞을 ROI에서 제외하고 역할·성능 확인(SCENARIOS E15) | 실기 검증 필요 |
 | 5-4 | 선팅으로 사람이 안 보이면 초록이 될 수 있음 | 전체 밝기 검사는 창문 영역 가시성을 보장하지 못함 | `node/health.py`, SCENARIOS E10 | 실제 차량의 선팅·가림으로 가시성 기준 검증 | 최우선 |
 | 5-5 | DEC-012 교차검증이 실기에서 완료되지 않음 | RGB 퇴장 집계 누락 또는 불일치로 검사 대기·차단(§4) | EXP-016, E-33 | 현재 위저드의 현장 시험은 [SCENARIOS.md §6](SCENARIOS.md#6-현장-시험-지표) 참조 | 실기 검증 필요 |
@@ -261,7 +282,7 @@ EXP-016에서 `INSPECTING` 진입을 관찰했다. 오전 6회와 오후 시연�
 #### 확인한 구현 규칙
 
 - **허가 검사** — C의 `OutputFsm.step()`이 `Verdict.safe`와 출력 상태로 `signal.permit`을 정한다. D의 `contract.py`·`app.js`는 초록·`EMPTY` 조건에 더해 위저드 허가가 `PERMIT`인지 검사한다.
-- **재시작 구분** — 카메라·C 모두 boot ID로 재시작을 구분하고, confirm_id·Control seq는 부팅마다 임의 값에서 시작해 재시작 전 답을 새 답으로 오인하지 않는다. seq 상한은 2^53이라 넘칠 일이 없다.
+- **재시작 구분** — UDP는 `boot`로 상대 재시작을 구분한다. 노드별 최근 이전 `boot` 8개를 거부한다. UDP `seq` 범위는 0~`2^53−1`이다. C의 Control `seq`와 최초 `confirm_id`는 임의 값으로 시작한다.
 - **멈춘 worker** — 보고 직전 `expire_decision`이 600 ms 넘은 판단을 FAULT로 바꾸고, 재확인 답도 fault로 바꾼다.
 - **시계 차이** — 보드끼리 시각을 비교하지 않는다. 근거 나이 = 카메라가 잰 나이 + 왕복 시간 + C가 받은 뒤 지난 시간 (모두 각자 시계의 길이).
 
