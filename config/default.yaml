@@ -1,4 +1,4 @@
-# 로컬 파이프라인 시험 설정 (docs/ARCHITECTURE.md §3, docs/HW_BRINGUP.md).
+# 로컬 파이프라인 시험 설정 (docs/ARCHITECTURE.md §3).
 # 교체 가능한 부품: `name`으로 구현체를 고르고, `options`는 그 생성자로 전달된다.
 
 source:

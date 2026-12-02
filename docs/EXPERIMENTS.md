@@ -556,7 +556,7 @@ PC(EXP-001, 320) 8 ms 대비 RPi 4스레드 104 ms로 약 13배 느리다. (EXP-
 
 ### EXP-011 · 다중 보드 실기 (M7, 일부 측정)
 
-**전제** · Pi 5대 실기 설정과 IP 계획은 [HW_BRINGUP.md](HW_BRINGUP.md)를 따른다.
+**전제** · Pi 5대 실기 설정은 `config/field/`, IP는 [COMM_PROTOCOL.md §6.2](COMM_PROTOCOL.md#62-실측-실제-pi)를 따른다.
 
 > 2026-12-01 갱신 · 2026-11-30부터 A·B도 무선(Wi-Fi)이다. **A·B·RGB·C는 Wi-Fi, 출력 Pi D의 연결 방식은 미정**이다(DEC-005). Wi-Fi가 기본 측정 조건이다. 단시간 실기 결과는 EXP-013~016에 기록했다.
 
@@ -565,7 +565,7 @@ PC(EXP-001, 320) 8 ms 대비 RPi 4스레드 104 ms로 약 13배 느리다. (EXP-
 | 실제 유실률·지연·왕복 시간 분포 | C 수신 집계와 별도 수신 기록·CSV로 10분 이상 측정한다. `transit_ms`는 내부 값이며 기본 콘솔·SSE에는 없다. Wi-Fi 절전 켬·끔과 유선을 비교한다 | E-19, E-25, E-32 |
 | 임계값 확정 | 현장 잠정값 `node_timeout_ms` 2500, `max_evidence_age_ms` 3000, `confirm_timeout_s` 8.0, `confirm_frames` 10을 실측으로 검토한다. Q2 대기 30초와 허가 유지 10초는 이용자 동선·입고 시간으로 검토한다 | E-19, E-23, SCENARIOS §5 |
 | 검사 시간 초과·끊김 빈도 | 30분 무인 운용 중 `confirm_timeout`, `*_timeout` 횟수 | E-23, E-24 |
-| 링크 단절, 노드·C 강제 종료 | HW_BRINGUP §3-6에 따라 C 판정과 D 출력의 변화를 기록. ESP32를 사용할 때는 워치독도 확인 | ARCHITECTURE §10 |
+| 링크 단절, 노드·C 강제 종료 | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E2·E4·E6에 따라 C 판정과 D 출력의 변화를 기록. ESP32를 사용할 때는 워치독도 확인 | ARCHITECTURE §10 |
 | 공통 사각지대 | 격자 위치·좌석·자세별로 A·B·RGB 검출 여부와 `PASS_Q2` 도달 여부를 기록 | E-22, E-04 |
 | 실제 추론 중 감지 → 차단 시간 | 256×640 모델로 검사 중 사람 등장부터 D의 사람 감지 화면·신호등까지 기록한다. 한 영상에 사람과 D 출력을 함께 찍는다 | E-28 |
 

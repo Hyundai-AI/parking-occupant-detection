@@ -1,5 +1,5 @@
 # 로컬 다중 보드 시험: 더미 카메라 노드 A. 통신 흐름은 docs/ARCHITECTURE.md를 본다.
-# 실기는 config/field/node_a.yaml과 docs/HW_BRINGUP.md를 사용한다.
+# 실기는 config/field/node_a.yaml을 사용한다.
 
 source:
   name: dummy

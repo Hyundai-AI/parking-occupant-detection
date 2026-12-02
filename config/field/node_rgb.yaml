@@ -2,8 +2,8 @@
 #   ExitGuard 폴더에서 실행:  python -m psafe --config config/field/node_rgb.yaml
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
-#   link.hub C_IP -> C의 IP (docs/HW_BRINGUP.md §1-5),  fsm.roi (설치 후 화면을 보고)
-#   evidence.url  C_IP -> C의 IP (안 채우면 사진 업로드만 실패하고 판정은 그대로)
+#   link.hub C_IP -> C의 IP (docs/COMM_PROTOCOL.md §6.2),  fsm.roi (설치 후 화면을 보고)
+#   evidence.url  C_IP -> C의 IP (안 채우면 시작할 때 "evidence.url: must be an IP"로 멈춘다)
 #
 # ⚠️ roi: 이용자가 외부 화면(Pi D) 앞에 서 있는 자리가 RGB 화면에 들어오면 Q1 '예'를 누를 때마다 사람으로 잡혀
 #    빨간 경고가 된다. 설치 후 roi에서 화면 앞 자리를 반드시 빼야 한다.

@@ -129,7 +129,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 
 ## 부팅 시 자동 실행
 
-`start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 12-01 실기 IP 계획의 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [실기 IP 계획표](../../docs/HW_BRINGUP.md#1-5-ip-계획표-12-01-실기-기준)
+`start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 12-01 실기 IP 계획의 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [실기 IP](../../docs/COMM_PROTOCOL.md#62-실측-실제-pi)
 
 Pi D의 저장소 루트에서 실행합니다.
 

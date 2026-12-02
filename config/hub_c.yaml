@@ -1,5 +1,5 @@
 # 로컬 다중 보드 시험: A·B 자동 재확인 허브 C (docs/ARCHITECTURE.md §4).
-# 현장 위저드는 config/field/hub_c.yaml과 docs/HW_BRINGUP.md를 사용한다.
+# 현장 위저드는 config/field/hub_c.yaml을 사용한다.
 
 hub:
   node: C
