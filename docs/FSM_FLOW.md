@@ -1,6 +1,6 @@
 # 검사 회차와 상태 기계(FSM)
 
-- 갱신: 2026-12-01
+- 갱신: 2026-12-02
 - 관련: [DECISIONS.md](../DECISIONS.md) DEC-007·008·012·013, [UI_SCREEN.md](UI_SCREEN.md), [COMM_PROTOCOL.md](COMM_PROTOCOL.md)
 
 ## 사용자 확인 기반 검사 회차 (DEC-013)
