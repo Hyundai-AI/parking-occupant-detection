@@ -64,10 +64,12 @@ ALL_EMPTY = {n: "empty" for n in NODES}
 # ---- Inspection (검사 1회) ------------------------------------------------------
 
 def test_inspection_waits_until_every_node_answers():
+    # Hub는 매 틱 모든 노드의 최신 보고를 넘긴다 (빠진 노드 = 무응답). A·B는 계속 empty를 보고한다
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
-    assert i.step(answers(1.0, A="empty", B="empty"), 1.0) is None
-    assert i.step(answers(1.2, RGB="pending"), 1.2) is None
-    out = i.step(answers(1.4, RGB="empty"), 1.4)
+    ab = answers(1.0, A="empty", B="empty")
+    assert i.step(ab, 1.0) is None
+    assert i.step({**ab, **answers(1.2, RGB="pending")}, 1.2) is None
+    out = i.step({**ab, **answers(1.4, RGB="empty")}, 1.4)
     assert (out.kind, out.reason) == (K.EMPTY, "confirmed")
 
 
@@ -81,12 +83,94 @@ def test_i3_old_confirm_and_plain_state_are_ignored():
 
 
 def test_inspection_remembers_answers_across_link_blips():
-    # A가 empty라고 답한 뒤 통신이 끊겨도(최신 보고 None) 받은 답은 유지된다 (P4 대응)
+    # node_timeout보다 짧은 끊김: tracker는 마지막 보고를 그대로 준다 -> 받은 empty는 유지된다 (P4 대응)
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    a = answers(1.0, A="empty")
+    i.step(a, 1.0)
+    assert i.step(a, 1.5) is None                                    # 새 보고 없음 (같은 보고)
+    out = i.step({**a, **answers(2.0, B="empty", RGB="empty")}, 2.0)
+    assert out.kind == K.EMPTY
+
+
+def test_e2_silent_node_loses_empty():
+    # node_timeout을 넘겨 무응답(None)이 되면 저장한 empty를 버린다: 끊긴 동안 사람이 보였을 수 있다
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     i.step(answers(1.0, A="empty"), 1.0)
-    assert i.step({"A": None}, 1.5) is None
-    out = i.step(answers(2.0, B="empty", RGB="empty"), 2.0)
+    assert i.step({"A": None}, 3.6) is None
+    assert i.step(answers(4.0, B="empty", RGB="empty"), 4.0) is None   # A 답이 없으므로 통과하지 않는다
+    out = i.step(answers(TIMEOUT + 0.1, B="empty", RGB="empty"), TIMEOUT + 0.1)
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("A",))
+
+
+def test_e2_silent_node_can_answer_again():
+    # 다시 연결되어 새 empty를 보내면 받는다 (노드는 요청을 새로 받은 뒤 프레임으로 다시 확인한다)
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="empty"), 1.0)
+    i.step({"A": None}, 3.6)
+    out = i.step(answers(5.0, A="empty", B="empty", RGB="empty"), 5.0)
     assert out.kind == K.EMPTY
+
+
+def test_e4_rebooted_node_loses_empty():
+    # 재부팅(boot 변경) 뒤 같은 confirm_id에 pending -> 예전 empty를 쓰지 않는다 (지적 1 재현)
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="empty"), 1.0)
+    rebooted = Report("A", "bA-new", 1, State.INIT, False, 0, "r", None, CID, "pending")
+    latest = {"A": Received(rebooted, 2.0, 0.0), **answers(2.0, B="empty", RGB="empty")}
+    assert i.step(latest, 2.0) is None
+
+
+def test_e4_rebooted_node_with_new_boot_empty_still_needs_fresh_answer():
+    # 다른 boot의 empty는 새로 받은 답으로 본다 (근거 나이 검사를 다시 거친다)
+    i = Inspection(("A", "B"), CID, 0.0, TIMEOUT, max_evidence_age_ms=3000)
+    assert i.step({"A": _aged("A", "empty", 1.0, 0.1)}, 1.0) is None
+    b = _aged("B", "empty", 2.0, 0.1)
+    r = Report("A", "bA-new", 1, State.CLEAR, True, 0, "r", 100, CID, "empty")
+    assert i.step({"A": Received(r, 2.0, None), "B": b}, 2.0) is None   # 새 boot + 왕복 시간 모름 -> 받지 않음
+    out = i.step({"A": Received(r, 2.2, 0.1), "B": b}, 2.2)
+    assert out.kind == K.EMPTY
+
+
+def test_fault_not_overwritten_by_empty_after_recovery():
+    # Gemini R2-2: fault를 저장한 노드가 재부팅·복구 뒤 empty를 보내도 이 검사는 확인 불가로 끝난다
+    i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
+    assert i.step(answers(1.0, A="fault"), 1.0) is None                     # B 답 대기
+    recovered = Report("A", "bA-new", 1, State.CLEAR, True, 0, "r", 100, CID, "empty")
+    latest = {"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="empty")}
+    out = i.step(latest, 1.5)
+    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")
+
+
+def test_fault_can_still_become_occupied():
+    # 막는 쪽으로는 바뀔 수 있다: fault 뒤 같은 노드가 사람을 보면 사람 감지
+    i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="fault"), 1.0)
+    out = i.step(answers(1.2, A="occupied"), 1.2)
+    assert out.kind == K.OCCUPIED
+
+
+def test_pending_after_empty_drops_answer():
+    # C 무응답으로 노드가 요청을 버렸다가 다시 받으면 pending으로 돌아간다 -> 새 empty를 기다린다
+    i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="empty"), 1.0)
+    assert i.step(answers(1.2, A="pending", B="empty"), 1.2) is None
+
+
+def test_no_new_empty_after_timeout():
+    # 제한 시간을 처음 넘긴 틱에 도착한 empty로 통과하지 않는다 (지적 2-1)
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="empty", B="empty"), 1.0)
+    late = answers(TIMEOUT + 0.1, A="empty", B="empty", RGB="empty")
+    out = i.step(late, TIMEOUT + 0.1)
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("RGB",))
+
+
+def test_occupied_still_accepted_after_timeout():
+    # 막는 쪽 답은 마감 틱에도 받는다: 시간 초과보다 사람 감지가 정확한 안내
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    i.step(answers(1.0, A="empty", B="empty"), 1.0)
+    out = i.step(answers(TIMEOUT + 0.1, A="empty", B="empty", RGB="occupied"), TIMEOUT + 0.1)
+    assert (out.kind, out.occupied_nodes) == (K.OCCUPIED, ("RGB",))
 
 
 def test_i5_occupied_over_fault():
@@ -199,6 +283,25 @@ def test_m7_input_timeout():
     assert w.step == S.PASS_Q2
     w.tick(dt=1.5)
     assert w.step == S.Q1
+
+
+def test_m7_q2_yes_at_deadline_is_ignored():
+    # 마감 시각에 도착한 q2_yes: Hub.tick은 입력을 step()보다 먼저 처리하지만 PERMIT으로 가지 않는다 (지적 2-2)
+    w = W(input_timeout_s=30.0)
+    w.press("q1_yes")
+    w.answer(**ALL_EMPTY)
+    token, entered = w.fsm.token, w.t
+    assert not w.fsm.handle("q2_yes", token, entered + 30.0)
+    assert w.fsm.current == S.Q1
+    assert not w.fsm.step(LIVE, {}, entered + 30.0).wizard.permit
+
+
+def test_m7_q2_yes_just_before_deadline_is_accepted():
+    w = W(input_timeout_s=30.0)
+    w.press("q1_yes")
+    w.answer(**ALL_EMPTY)
+    assert w.fsm.handle("q2_yes", w.fsm.token, w.t + 29.9)
+    assert w.fsm.current == S.PERMIT
 
 
 def test_m8_cancel_resets_failures():
@@ -344,10 +447,10 @@ def test_occupied_and_fault_accepted_regardless_of_age(answer, kind):
 
 
 def test_accepted_empty_not_revoked_by_age():
-    # 받은 뒤에는 나이로 다시 무효로 만들지 않는다 (P4 재발 방지)
+    # 받은 뒤에는 나이로 다시 무효로 만들지 않는다 (P4 재발 방지): 노드가 살아 있고 같은 boot로 empty를 유지하는 한
     i = Inspection(("A", "B"), CID, 0.0, TIMEOUT, max_evidence_age_ms=3000)
     i.step({"A": _aged("A", "empty", 1.0, 0.1)}, 1.0)
-    out = i.step({"A": None, "B": _aged("B", "empty", 6.0, 0.1)}, 6.0)
+    out = i.step({"A": _aged("A", "empty", 6.0, 4.5), "B": _aged("B", "empty", 6.0, 0.1)}, 6.0)  # A 새 보고는 4.6 s
     assert out.kind == K.EMPTY
 
 
