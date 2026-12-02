@@ -40,6 +40,39 @@ def process_frame(c: Components, pkt: FramePacket) -> tuple[Decision, FrameDetec
     return c.fsm.step(dets, c.clock.now(), fault), dets
 
 
+STANDBY_REASON = "standby"
+
+
+class ActivityGate:
+    """C의 휴면·기동 지시(Control.active)를 worker 루프에 적용한다 (프로토콜 v4).
+
+    휴면 중: 프레임은 계속 받아 버리지만(카메라는 켜 둠) 검출기를 돌리지 않고, INIT/standby(N)를 낸다.
+    깨어날 때: FSM·카메라 상태 검사를 처음부터 다시 시작한다 (쉬는 동안 본 것이 없으므로).
+    모델은 부팅 때 올려 둔 그대로다: 깨어난 뒤 첫 프레임부터 바로 추론한다.
+    링크가 없거나 C가 무응답이면 늘 깨어 있다."""
+
+    def __init__(self) -> None:
+        self.awake = True
+        self.rested = 0            # 휴면으로 건너뛴 worker 회차
+
+    def check(self, c: Components) -> bool:
+        awake = c.link is None or c.link.active(c.clock.now())
+        if awake and not self.awake:
+            c.fsm.reset()
+            c.health.reset()
+            log.info("woke up (C: active) -> detection restarts from INIT")
+        elif not awake and self.awake:
+            log.info("resting (C: standby) -> inference paused")
+        self.awake = awake
+        if not awake:
+            self.rested += 1
+        return awake
+
+    @staticmethod
+    def rest_decision(c: Components) -> Decision:
+        return unsafe(State.INIT, STANDBY_REASON, c.clock.now())
+
+
 def expire_decision(d: Decision, now: float, max_age_s: float) -> Decision | None:
     """하트비트가 보내려는 판단이 만료됐으면 N 판단을, 아니면 None을 반환한다.
 

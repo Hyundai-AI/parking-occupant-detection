@@ -15,9 +15,10 @@ def signal_decision(signal: Signal, now: float) -> Decision:
     """신호등 상태 -> ESP32 프로토콜 v1 (STATE, SAFE). 전송 형식은 바꾸지 않는다.
         green + 허가 -> CLEAR + Y    green(허가 없음) -> CLEAR + N
         yellow       -> VERIFYING + N
+        off          -> INIT + N        (위저드 대기 화면. 펌웨어에는 '허가 없음'으로 보인다)
         red          -> FAULT + N
     지금 펌웨어는 Y/N만 켠다 (노랑은 빨강처럼 보인다). 3색은 펌웨어가 STATE로 색을 고르면 된다."""
-    state = {"green": State.CLEAR, "yellow": State.VERIFYING}.get(signal.light, State.FAULT)
+    state = {"green": State.CLEAR, "yellow": State.VERIFYING, "off": State.INIT}.get(signal.light, State.FAULT)
     safe = signal.permit and state == State.CLEAR
     return Decision(safe, state, f"light_{signal.light}", -1, now, now)
 

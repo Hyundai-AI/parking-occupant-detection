@@ -49,9 +49,11 @@ class WizardConfig:
     # False면 예전처럼 Q1이 시작·복귀 지점이다 (Q1 무조작 시간 초과 없음)
     start_screen: bool = True
     max_retries: int = 3               # 최초 검사 포함 연속 실패 횟수가 이 값이 되면 CALL_ADMIN (= 재검사 2회)
-    # 무조작 시간 초과 (버튼 입력 시각 기준). PASS_Q2 -> 대기, 그리고 start_screen이면 Q1 -> 대기
+    # 무조작 시간 초과 (버튼 입력 시각 기준). Q1(start_screen일 때) · STAY · PASS_Q2 · Q3 -> 대기
     input_timeout_s: float = 30.0
-    permit_hold_s: float = 10.0        # PERMIT 유지 시간. 지나면 대기로
+    parking_step_s: float = 3.0        # 주차 안내(탐색 -> 진행 -> 완료) 문구 간격. 완료 문구 뒤 같은 시간이 지나면 대기로
+    parking_zone: str = "A1"           # 주차 안내에 쓰는 구역 이름 (시연용 고정값)
+    notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
     # 연속 실패가 이 횟수 이상인 WARN_OCCUPIED에서 "유리창을 내리고 다시 검사" 안내 (선팅·반사 오탐 대응).
     # max_retries 이상이면 안내 없이 바로 CALL_ADMIN이 된다
     window_hint_after: int = 2
@@ -110,7 +112,9 @@ def _check_wizard(w: WizardConfig) -> None:
             raise ConfigError(f"config.hub.wizard.{k}: must be an int >= 1")
     if not isinstance(w.start_screen, bool):
         raise ConfigError("config.hub.wizard.start_screen: must be true or false")
-    for k in ("input_timeout_s", "permit_hold_s"):
+    if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:
+        raise ConfigError("config.hub.wizard.parking_zone: must be a short text (1..8 chars), e.g. A1")
+    for k in ("input_timeout_s", "parking_step_s", "notice_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
 

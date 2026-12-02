@@ -23,8 +23,10 @@ hub:
     start_screen: true             # 대기 화면(STANDBY, "화면을 눌러 시작") 사용. false면 Q1이 시작 화면
     max_retries: 3                 # 잠정. 최초 포함 연속 실패 3회째에 관리자 호출 (= 재검사 2회)
     window_hint_after: 2           # 잠정. 연속 실패 2회째 감지 화면부터 "유리창을 내리고 다시 검사" 안내
-    input_timeout_s: 30.0          # 잠정. Q1·PASS_Q2에서 입력이 없으면 대기 화면으로
-    permit_hold_s: 10.0            # 잠정. 입고 허가 유지 시간. 지나면 대기 화면으로
+    input_timeout_s: 30.0          # 잠정. Q1·STAY·PASS_Q2·Q3에서 입력이 없으면 대기 화면으로
+    parking_step_s: 3.0            # 주차 안내 문구 간격 (탐색 -> A1 진행 -> 완료 -> 대기)
+    parking_zone: A1               # 시연용 주차 구역 이름
+    notice_s: 3.0                  # "주차를 취소하였습니다" 표시 시간
 
 outputs:
   - name: console

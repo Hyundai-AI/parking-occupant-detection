@@ -6,8 +6,8 @@
   "display": {
     "level": "BLOCKED",
     "color": "red",
-    "title": "관리자의 확인이 필요합니다",
-    "message": "검사를 통과하지 못했습니다. 유리창을 내린 채로 차량 근처에서 기다려 주세요. 급하면 오른쪽 위 SOS 버튼을 눌러 주세요.",
+    "title": "SOS 관리자 호출하시겠습니까?",
+    "message": "3회 확인을 통과하지 못했습니다. 승강기 이용을 중단합니다.",
     "action": "call_admin"
   },
   "voice": {
@@ -62,7 +62,8 @@
     "max_retries": 3,
     "reason": "retries_exhausted",
     "actions": [
-      "admin_reset"
+      "sos_yes",
+      "home"
     ],
     "occupied_nodes": [
       "B"

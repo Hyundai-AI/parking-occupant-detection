@@ -69,7 +69,7 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 처음 켤 때, 재연결 직후 현재 상태 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. JS는 `EventSource`로 연결 |
-| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `cancel` `sos` `admin_reset`. 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
+| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `q3_yes` `q3_no` `sos_yes` `home` `sos` `admin_reset`(관리 도구, token 없이 어디서든 처음으로). 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
 | `POST /api/sos` | JSON | 관리자 호출 (§5). 위저드가 켜져 있으면 `wizard/sos`와 같음, 아니면 501 |
 
 ### SSE를 쓰는 이유
@@ -208,17 +208,23 @@ data: {"v":1,"seq":1234,...}
 
 | `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|
-| `STANDBY` | `WARNING` / `yellow` | 화면을 눌러 시작해 주세요 (버튼 `start`. 화면 빈 곳을 눌러도 `start`) | `null` | — | `false` |
+| `STANDBY` | **`OFF` / `off`** (신호등 끔) | 기계식 주차장 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
 | `Q1` | `WARNING` / `yellow` | 사람이 모두 내렸습니까? | `null` | — (새 녹음 필요) | `false` |
-| `DETECTING` | `WARNING` / `yellow` | 차량 내부를 확인하고 있습니다 | `null` | `checking` | `false` |
-| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 (주차하시겠습니까?) | `null` | `confirmed` | `false` |
-| `PERMIT` | `IDLE` / `green` | 입고를 시작합니다 | `null` | — | **`true`** |
-| `WARN_OCCUPIED` | `BLOCKED` / `red` | 차량 안에서 무언가 감지되었습니다 | `check_inside` | `occupied` | `false` |
-| `WARN_OCCUPIED` (연속 감지) | `BLOCKED` / `red` | 계속 감지되고 있습니다 (유리창을 내리고 다시 검사) | `open_window` | `occupied` | `false` |
-| `WARN_UNKNOWN` | `BLOCKED` / `red` | 차량 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
-| `CALL_ADMIN` | `BLOCKED` / `red` | 관리자의 확인이 필요합니다 | `call_admin` | — | `false` |
+| `STAY` | `WARNING` / `yellow` | 승강기를 이용할 수 없습니다 (사람이 있으면 이용할 수 없음) | `null` | — | `false` |
+| `DETECTING` | `WARNING` / `yellow` | 승강기 내부의 인원을 파악하고 있습니다 (로고 + 로딩 배치) | `null` | `checking` | `false` |
+| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다! (+ 화면 질문 "주차하시겠습니까?") | `null` | `confirmed` | `false` |
+| `Q3` | `WARNING` / `yellow` | 정말 주차를 취소하시겠습니까? | `null` | — | `false` |
+| `PERMIT` | `IDLE` / `green` | 빈 주차 공간을 탐색 중입니다 → {구역} 구역으로 주차 진행하겠습니다 → {구역} 구역에 주차를 완료하였습니다 | `null` | — | **`true`** |
+| `CANCELLED` | `WARNING` / `yellow` | 주차를 취소하였습니다 | `null` | — | `false` |
+| `WARN_OCCUPIED` | `BLOCKED` / `red` | 사람이 감지되었습니다! (+ 화면 질문 "사람이 모두 내렸습니까?") | `check_inside` | `occupied` | `false` |
+| `WARN_OCCUPIED` (연속 감지) | `BLOCKED` / `red` | 사람이 감지되었습니다! (문구에 유리창 개방 안내 추가) | `open_window` | `occupied` | `false` |
+| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
+| `CALL_ADMIN` | `BLOCKED` / `red` | SOS 관리자 호출하시겠습니까? | `call_admin` | — | `false` |
+| `ADMIN_WAIT` | `BLOCKED` / `red` | 관리자 확인을 기다리고 있습니다 | `call_admin` | — | `false` |
 
-`CALL_ADMIN`이 재검사 한도 도달(`reason: retries_exhausted`)이면 문구에 "유리창을 내린 채로 기다리고, 급하면 SOS"가 들어가고 화면은 SOS 버튼을 깜빡여 강조한다. 연속 감지 여부는 C가 정해 `display`(문구·`action`)로만 내려보낸다 (규격 필드 추가 없음).
+화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(시안 2026-12-02, 이미지 `web/screen/assets/hyundai_aic_logo.png`), `DETECTING`은 로고 + 로딩, 나머지는 상태 카드 + 버튼. 버튼 위 질문(`PASS_Q2`·`WARN_*`)과 버튼 문구만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
+
+신호등 `off`는 위저드 `STANDBY`에서만 규격이 허용한다. GPIO LED는 세 색을 모두 끄고, ESP32는 `INIT + N`(허가 없음)으로 보낸다. D가 C의 메시지를 믿을 수 없으면 꺼 둔 상태에서도 빨강을 켠다.
 
 규칙
 
@@ -250,7 +256,7 @@ data: {"v":1,"seq":1234,...}
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
 | `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
-| `wizard_*.json` (7개) | 터치 위저드 단계별 화면: `q1` · `detecting` · `pass_q2` · `permit` · `warn_occupied` · `warn_unknown` · `call_admin`. 시연 모드(`?demo=1`)에서 키 `q w e r t y u` |
+| `wizard_*.json` (13개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_window` · `warn_unknown` · `call_admin` · `admin_wait`. 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t i y u o` |
 
 ---
 

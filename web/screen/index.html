@@ -43,6 +43,15 @@
       </div>
     </section>
 
+    <!-- 검사 중(DETECTING): 로고 + 로딩 -->
+    <section id="card-loading" class="card card-loading" hidden>
+      <img class="loading-logo" src="assets/hyundai_aic_logo.png" alt="HYUNDAI AI INSIGHT CAMPUS">
+      <div class="spinner" aria-hidden="true"></div>
+      <div class="loading-label">LOADING</div>
+      <h1 id="loading-title" class="loading-title"></h1>
+      <p id="loading-message" class="loading-message"></p>
+    </section>
+
     <section id="card-action" class="card card-action" hidden>
       <svg id="action-icon" class="ic-big"><use href="#i-car"/></svg>
       <div class="action-text">
@@ -55,6 +64,7 @@
 
   <!-- 터치 위저드 (상태 JSON의 wizard 블록이 있을 때만). 버튼은 wizard.actions대로 app.js가 만든다 -->
   <section id="wizard" class="wizard" hidden>
+    <div id="wizard-prompt" class="wizard-prompt"></div>
     <div id="wizard-info" class="wizard-info"></div>
     <div id="wizard-buttons" class="wizard-buttons"></div>
     <div id="wizard-notice" class="wizard-notice" hidden></div>
@@ -73,9 +83,34 @@
     <div id="clock" class="clock">--:--:--</div>
   </footer>
 
+  <!-- 대기 화면(위저드 STANDBY): 로고 + "기계식 주차장". 아무 곳이나 누르면 시작 (신호등은 꺼짐) -->
+  <section id="idle-view" class="idle-view" hidden>
+   <div class="idle-card">
+    <div class="idle-top">
+      <div id="idle-pill" class="idle-pill"><span class="idle-dot"></span><span id="idle-pill-text">TOWER SYSTEM READY</span></div>
+      <div class="idle-clockbox">
+        <svg class="ic"><use href="#i-clock"/></svg>
+        <span id="idle-clock" class="idle-clock">--:--:--</span>
+        <span class="idle-sep"></span>
+        <span id="idle-health" class="idle-health"><svg class="ic"><use href="#i-badge"/></svg><span id="idle-health-text">정상 가동 중</span></span>
+      </div>
+    </div>
+    <div class="idle-center">
+      <img class="idle-logo" src="assets/hyundai_aic_logo.png" alt="HYUNDAI AI INSIGHT CAMPUS">
+      <div id="idle-title" class="idle-title">기계식 주차장</div>
+      <div class="idle-sub">SMART TOWER PARKING SOLUTION</div>
+    </div>
+    <div class="idle-hint">
+      <div id="idle-hint-text" class="idle-hint-ko">화면을 터치하면 센서 탐색 및 주차가 시작됩니다</div>
+      <div class="idle-hint-en">TOUCH ANYWHERE TO START SENSOR SEARCH</div>
+    </div>
+    <div class="idle-site">BAY 01 · TOWER A</div>
+   </div>
+  </section>
+
   <div id="demo-bar" class="demo-bar" hidden>
     시연 모드 (판정 Pi 연결 없음) · 1 시작 2 대기 3 확인 완료 4 확인 중 5 사람 있음 6 판단 불가 7 RGB 끊김 · 0 수신 중단
-    · 위저드 a 대기 q 질문 w 검사 e 주차? r 허가 t 감지 i 연속 감지 y 확인불가 u 관리자
+    · 위저드 a 대기 q 질문 s 이용불가 w 검사 e 주차? d 취소? r 주차진행 f 취소됨 t 감지 i 연속감지 y 확인불가 u SOS? o 관리자대기
   </div>
 
   <!-- 도움말 -->
@@ -84,20 +119,20 @@
       <div class="modal-head"><svg class="ic"><use href="#i-help"/></svg>이용 안내</div>
       <div class="help-grid">
         <div class="help-item hi-yellow">
-          <div class="help-h">노란 화면 · 확인 중 / 사람 있음</div>
-          <p>차량 안에 사람이 남아 있는지 확인하고 있습니다. 동승자나 잠든 사람이 없는지 차량 내부를 확인해 주세요.</p>
+          <div class="help-h">노란 화면 · 질문 / 확인 중</div>
+          <p>차량 안에 사람이 남아 있는지 묻거나 확인하고 있습니다. 동승자나 잠든 사람이 없는지 차량 내부를 확인해 주세요.</p>
         </div>
         <div class="help-item hi-blue">
           <div class="help-h">유리창 개방 요청</div>
           <p>짙은 선팅 등으로 내부가 보이지 않으면 유리창을 내려 달라는 안내가 나옵니다. 창을 내리면 다시 확인합니다.</p>
         </div>
         <div class="help-item hi-red">
-          <div class="help-h">빨간 화면 · 확인할 수 없음</div>
-          <p>카메라나 통신에 문제가 있어 확인할 수 없는 상태입니다. 잠시 기다려도 바뀌지 않으면 SOS 버튼으로 관리자를 호출해 주세요.</p>
+          <div class="help-h">빨간 화면 · 사람 감지 / 확인할 수 없음</div>
+          <p>사람이 감지되었거나 카메라·통신 문제로 확인할 수 없습니다. 승강기를 이용할 수 없습니다. 바뀌지 않으면 SOS 버튼으로 관리자를 호출해 주세요.</p>
         </div>
         <div class="help-item hi-green">
-          <div class="help-h">초록 화면 · 대기 중 / 확인 완료</div>
-          <p>승하차장 안에 사람이 없다는 뜻입니다. "대기 중"은 차량이 들어오기 전, "확인이 끝났습니다"는 사람이 모두 내리고 나간 뒤입니다. 주차 설비의 운행은 관리 시스템이 따로 제어합니다.</p>
+          <div class="help-h">초록 화면 · 사람 없음 / 주차 진행</div>
+          <p>차량 안에서 사람이 감지되지 않았다는 뜻입니다. '주차하시겠습니까?'에 '예'를 누르면 주차를 진행합니다. 주차 설비의 운행은 관리 시스템이 따로 제어합니다.</p>
         </div>
       </div>
       <button id="btn-help-close" class="btn btn-wide btn-blue" type="button">닫기</button>
@@ -143,6 +178,8 @@
   <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 16v-3.5l2-5h12l2 5V16M3 16h18v3h-3v-1.5H6V19H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.5" cy="13.5" r="1.2" fill="currentColor"/><circle cx="16.5" cy="13.5" r="1.2" fill="currentColor"/><path d="M7.5 7.5L9 11h6l1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
   <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v10M8.5 13.5L12 17l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5.2l3.4 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-badge" viewBox="0 0 24 24"><path d="M12 2.5l2.3 1.7 2.9-.1.9 2.7 2.3 1.7-.9 2.7.9 2.7-2.3 1.7-.9 2.7-2.9-.1L12 21.5l-2.3-1.7-2.9.1-.9-2.7-2.3-1.7.9-2.7-.9-2.7 2.3-1.7.9-2.7 2.9.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.3 12.2l2.5 2.5 4.9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.2 9.2a2.9 2.9 0 1 1 3.9 2.7c-.7.3-1.1.9-1.1 1.6v.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.2" fill="currentColor"/></symbol>
 </svg>
 

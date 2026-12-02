@@ -5,7 +5,8 @@
     worker     request(now)로 현재 요청을 읽어 ConfirmTracker에 넘긴다         (읽기만)
     heartbeat  send_report(...)로 200 ms마다 Report 송신
 
-C가 무응답이면 request()가 None을 돌려주고, ConfirmTracker는 초기화된다. 이 노드의
+C가 무응답이면 request()가 None을 돌려주고, ConfirmTracker는 초기화된다. active()는 C가 보낸
+휴면·기동 지시다 (Control.active, v4): C가 무응답이면 True (노드는 스스로 판단을 계속한다). 이 노드의
 자체 출력(ESP32 등)은 C와 상관없이 그대로 동작한다.
 """
 
@@ -86,6 +87,12 @@ class NodeLink:
             if (latest.msg.boot, latest.msg.confirm_id) != self._req.key:
                 return None                              # 방어: 정상이라면 poll()에서 맞춰진다
             return self._req
+
+    def active(self, now: float) -> bool:
+        """worker용: 카메라 추론을 돌려야 하는가. C가 살아 있고 휴면(active=false)을 지시할 때만 False."""
+        with self._lock:
+            latest = self._tracker.latest(self.hub_node, now)
+            return latest is None or latest.msg.active
 
     def hub_alive(self, now: float) -> bool:
         with self._lock:

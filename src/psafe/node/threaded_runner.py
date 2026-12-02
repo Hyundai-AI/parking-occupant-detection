@@ -12,6 +12,7 @@ from psafe.common.clock import FakeClock
 from psafe.common.packets import Decision, FramePacket, State, unsafe
 from psafe.node.app import Components
 from psafe.node.pipeline import (
+    ActivityGate,
     DecisionBoard,
     RunResult,
     expire_decision,
@@ -57,6 +58,7 @@ class ThreadedRunner:
 
         self.frame_slot: LatestSlot[FramePacket] = LatestSlot()
         self.board = DecisionBoard()
+        self.gate = ActivityGate()
         self.result = RunResult()
         self._stop = threading.Event()
         self._source_done = threading.Event()
@@ -187,7 +189,11 @@ class ThreadedRunner:
             pkt = self.frame_slot.get(timeout=self.frame_timeout_s)
             if self._stop.is_set():
                 return
-            if pkt is None:
+            if not self.gate.check(c):
+                # 휴면 (C 대기 화면): 추론하지 않는다. 프레임은 슬롯에서 버려진다
+                decision = self.gate.rest_decision(c)
+                self.board.publish(decision, step_confirm(c, decision), step_exit_tracker(c, None))
+            elif pkt is None:
                 decision = c.fsm.on_no_frame(c.clock.now())
                 self.board.publish(decision, step_confirm(c, decision), step_exit_tracker(c, None))
                 r.timeouts += 1

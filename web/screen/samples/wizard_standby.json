@@ -4,10 +4,10 @@
   "sent_at": "2026-12-03T14:03:21.120+09:00",
   "state": "STANDBY",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "화면을 눌러 시작해 주세요",
-    "message": "입고 전에 차량 안에 남은 사람이 없는지 확인합니다.",
+    "level": "OFF",
+    "color": "off",
+    "title": "기계식 주차장",
+    "message": "화면을 터치하면 센서 탐색 및 주차가 시작됩니다.",
     "action": null
   },
   "voice": {
@@ -15,7 +15,7 @@
     "seq": 0
   },
   "signal": {
-    "light": "yellow",
+    "light": "off",
     "permit": false
   },
   "verdict": {
@@ -27,33 +27,33 @@
       "name": "A",
       "role": "interior",
       "alive": true,
-      "state": "CLEAR",
+      "state": "INIT",
       "count": 0,
-      "reason": "clear",
-      "evidence_age_ms": 200.0
+      "reason": "standby",
+      "evidence_age_ms": null
     },
     {
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "CLEAR",
+      "state": "INIT",
       "count": 0,
-      "reason": "clear",
-      "evidence_age_ms": 200.0
+      "reason": "standby",
+      "evidence_age_ms": null
     },
     {
       "name": "RGB",
       "role": "exterior",
       "alive": true,
-      "state": "CLEAR",
+      "state": "INIT",
       "count": 0,
-      "reason": "clear",
-      "evidence_age_ms": 340.0
+      "reason": "standby",
+      "evidence_age_ms": null
     }
   ],
   "estimate": {
-    "interior": 0,
-    "exterior": 0
+    "interior": null,
+    "exterior": null
   },
   "wizard": {
     "step": "STANDBY",

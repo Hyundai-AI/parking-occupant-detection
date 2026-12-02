@@ -10,6 +10,8 @@
 // 터치 위저드(msg.wizard, docs/SCENARIOS.md): 화면은 C가 보낸 wizard.actions의 버튼만 그리고, 누르면
 // 그때 화면에 있던 wizard.token과 함께 POST /api/wizard/<action>로 보낸다. 단계를 바꾸는 것은 C뿐이다:
 // 화면은 응답을 보고 스스로 단계를 바꾸지 않고, 바뀐 상태가 /api/events로 돌아와야 다시 그린다.
+// 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면(아무 곳이나 눌러 시작), DETECTING = 로고 + 로딩,
+// 그 밖 = 상태 카드 + 버튼. 문구는 모두 C의 display 블록 그대로다 (버튼 위 질문 문구만 화면에 둔다).
 
 (function () {
   "use strict";
@@ -17,28 +19,41 @@
   // ---- 규격 상수 (contract.py와 같아야 한다) ---------------------------------
   const VERSION = 1;
   const STALE_MS = 1000;                         // 이보다 오래 소식이 없으면 빨간 표시
-  const LEVEL_COLORS = { IDLE: "green", WARNING: "yellow", BLOCKED: "red" };
+  const LEVEL_COLORS = { IDLE: "green", WARNING: "yellow", BLOCKED: "red", OFF: "off" };
   const ACTIONS = [null, "check_inside", "open_window", "call_admin"];
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
-  const SEVERITY = { green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["STANDBY", "Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"];
-  const WIZARD_ACTIONS = ["start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset"];
+  const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
+  const WIZARD_STEPS = ["STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
+                        "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"];
+  const WIZARD_ACTIONS = ["start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "q3_yes", "q3_no",
+                          "sos_yes", "home", "sos", "admin_reset"];
   const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
+  const WIZARD_OFF = ["STANDBY"];
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
   const WIZARD_LABELS = {
     start: { text: "시작하기", cls: "btn-go" },
     q1_yes: { text: "예, 모두 내렸습니다", cls: "btn-go" },
     q1_no: { text: "아니오", cls: "btn-gray" },
+    recheck: { text: "예, 모두 내렸습니다", cls: "btn-go" },       // 경고 화면의 "사람이 모두 내렸습니까?" -> 다시 검사
     q2_yes: { text: "예, 주차합니다", cls: "btn-go" },
     q2_no: { text: "아니오", cls: "btn-gray" },
-    recheck: { text: "확인했습니다 · 다시 검사", cls: "btn-go" },
-    cancel: { text: "취소", cls: "btn-gray" },
-    admin_reset: { text: "관리자 초기화", cls: "btn-ghost btn-small" },
+    q3_yes: { text: "예, 취소합니다", cls: "btn-gray" },
+    q3_no: { text: "아니오, 다시 확인합니다", cls: "btn-go" },
+    sos_yes: { text: "예, 관리자를 호출합니다", cls: "btn-red" },
+    home: { text: "처음으로", cls: "btn-gray" },
   };
-  // WARN_UNKNOWN에서는 사람을 확인한 것이 아니라 창을 내린 뒤 다시 검사하는 것이므로 문구만 바꾼다
-  const WIZARD_LABEL_BY_STEP = { WARN_UNKNOWN: { recheck: "다시 검사" } };
+  const WIZARD_LABEL_BY_STEP = {
+    CALL_ADMIN: { home: "아니오, 처음으로" },
+    ADMIN_WAIT: { home: "처음으로 (시연용)" },
+  };
+  // 버튼 위 질문 (제목이 이미 질문인 단계는 비운다)
+  const WIZARD_PROMPTS = {
+    PASS_Q2: "주차하시겠습니까?",
+    WARN_OCCUPIED: "사람이 모두 내렸습니까?",
+    WARN_UNKNOWN: "사람이 모두 내렸습니까?",
+  };
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
   const ACTION_LOOKS = {
@@ -86,6 +101,7 @@
       if (s.light === "green" && !WIZARD_GREEN.includes(w.step)) return "green only in wizard PASS_Q2/PERMIT";
       if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
     }
+    if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
     return null;
   }
 
@@ -141,7 +157,7 @@
     const w = cur.msg.wizard;
     // 유리창 안내(display.action = open_window)일 때는 "확인했습니다"가 아니라 창을 내린 뒤 "다시 검사"
     const over = Object.assign({}, WIZARD_LABEL_BY_STEP[w.step] || {},
-                               cur.msg.display.action === "open_window" ? { recheck: "다시 검사" } : {});
+                               cur.msg.display.action === "open_window" ? { recheck: "예, 다시 확인합니다" } : {});
     return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
       action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
     }));
@@ -182,8 +198,30 @@
     return w.step === "STANDBY" && w.actions.includes("start") ? w.token : null;
   }
 
+  // 화면 배치: "idle"(로고 대기) | "loading"(검사 중) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
+  function layoutOf(cur) {
+    const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
+    if (!w) return "card";
+    if (w.step === "STANDBY") return "idle";
+    if (w.step === "DETECTING") return "loading";
+    return "card";
+  }
+
+  // 대기 화면의 시스템 상태 표시: 카메라 노드가 모두 응답하는지 (휴면 중에도 보고는 계속 온다)
+  function idleHealth(msg) {
+    const dead = (msg.nodes || []).filter((n) => !n.alive).map((n) => n.name);
+    return dead.length
+      ? { ok: false, pill: "CAMERA CHECK NEEDED", text: "카메라 점검 필요 (" + dead.join(", ") + " 무응답)" }
+      : { ok: true, pill: "TOWER SYSTEM READY", text: "정상 가동 중" };
+  }
+
+  function wizardPrompt(cur) {
+    if (!cur || cur.kind !== "message" || !cur.msg.wizard) return "";
+    return WIZARD_PROMPTS[cur.msg.wizard.step] || "";
+  }
+
   const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, startTapToken,
-                STALE_MS, VERSION, SOS_TIMEOUT_MS };
+                layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -248,7 +286,7 @@
       color = "red"; icon = "i-blocked"; tag = f.tag; title = "확인할 수 없습니다"; message = f.message; action = null;
     } else {
       const d = cur.msg.display;
-      color = d.color; icon = { green: "i-idle", yellow: "i-warning", red: "i-blocked" }[color];
+      color = d.color; icon = { green: "i-idle", yellow: "i-warning", red: "i-blocked", off: "i-idle" }[color];
       tag = ""; title = d.title; message = d.message; action = d.action;
     }
 
@@ -284,9 +322,32 @@
     }
     $("live-text").textContent = live;
 
+    renderLayout(cur, title, message);
     renderWizard(cur);
     if (DEBUG) renderNodes(cur.kind === "message" ? cur.msg : null);
     beat();                                          // 끝까지 그렸을 때만 (중간에 예외가 나면 beat 없음)
+  }
+
+  // ---- 배치: 대기 화면 / 로딩 / 카드 ------------------------------------------------
+  function renderLayout(cur, title, message) {
+    const layout = layoutOf(cur);
+    $("idle-view").hidden = layout !== "idle";
+    $("card-loading").hidden = layout !== "loading";
+    $("card-status").hidden = layout === "loading";
+    if (layout === "loading") {
+      $("card-action").hidden = true;
+      $("loading-title").textContent = title;
+      $("loading-message").textContent = message;
+    }
+    if (layout === "idle") {
+      const h = idleHealth(cur.msg);
+      $("idle-title").textContent = title;           // C의 display.title ("기계식 주차장")
+      $("idle-hint-text").textContent = message.replace(/[.。]$/, "");
+      $("idle-pill").classList.toggle("warn", !h.ok);
+      $("idle-pill-text").textContent = h.pill;
+      $("idle-health").classList.toggle("warn", !h.ok);
+      $("idle-health-text").textContent = h.text;
+    }
   }
 
   // ---- 위저드 패널 -------------------------------------------------------------
@@ -295,7 +356,7 @@
   const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
 
   function wizardInfoText(w) {
-    if (w.step === "DETECTING") return "확인 중";
+    if (w.step === "DETECTING") return `확인 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
     const parts = [];
     if (w.occupied_nodes && w.occupied_nodes.length) parts.push("감지: " + w.occupied_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
     if (w.unknown_nodes && w.unknown_nodes.length) parts.push("확인 불가: " + w.unknown_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
@@ -308,14 +369,15 @@
     // 관리자 확인 단계에서는 SOS 버튼을 눈에 띄게 (재검사 한도 도달 시 SOS로 유도)
     $("btn-sos").classList.toggle("sos-hint", !!w && w.step === "CALL_ADMIN");
     const buttons = wizardButtons(cur);
-    const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w)].join("|") : "none";
+    const prompt = wizardPrompt(cur);
+    const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w), prompt, buttons.map((b) => b.text).join(",")].join("|") : "none";
     if (key === wizKey) return;
     wizKey = key;
     hideWizardNotice();                              // 화면이 바뀌면 이전 단계의 "전송하지 못했습니다"는 지운다
-    $("wizard").hidden = !w;
+    $("wizard").hidden = !w || w.step === "STANDBY";   // 대기 화면은 화면 전체가 시작 버튼
     if (!w) return;
+    $("wizard-prompt").textContent = prompt;
     $("wizard-info").textContent = wizardInfoText(w);
-    $("wizard-info").classList.toggle("busy", w.step === "DETECTING");
     const row = $("wizard-buttons");
     row.textContent = "";
     for (const b of buttons) {
@@ -408,9 +470,10 @@
 
   // ---- 시연 모드: samples/ JSON을 200 ms마다 보내는 것처럼 흉내 ------------------
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
-  const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", w: "wizard_detecting", e: "wizard_pass_q2", r: "wizard_permit",
-                           t: "wizard_warn_occupied", i: "wizard_warn_window",
-                           y: "wizard_warn_unknown", u: "wizard_call_admin" };
+  const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", s: "wizard_stay", w: "wizard_detecting",
+                           e: "wizard_pass_q2", d: "wizard_q3", r: "wizard_permit", f: "wizard_cancelled",
+                           t: "wizard_warn_occupied", i: "wizard_warn_window", y: "wizard_warn_unknown",
+                           u: "wizard_call_admin", o: "wizard_admin_wait" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
@@ -479,7 +542,11 @@
   }
 
   // ---- 시계 · 주기 -----------------------------------------------------------
-  function tickClock() { $("clock").textContent = new Date().toTimeString().slice(0, 8); }
+  function tickClock() {
+    const t = new Date().toTimeString().slice(0, 8);
+    $("clock").textContent = t;
+    $("idle-clock").textContent = t;
+  }
   setInterval(tickClock, 1000); tickClock();
   setInterval(render, 100);                          // 1초 끊김 감시 포함
   render();

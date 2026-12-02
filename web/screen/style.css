@@ -22,6 +22,7 @@ html, body {
 #root.lv-green  { --c: #10b981; --c-soft: rgba(16, 185, 129, 0.14); --c-line: rgba(16, 185, 129, 0.65); background: #06140f; }
 #root.lv-yellow { --c: #f59e0b; --c-soft: rgba(245, 158, 11, 0.14); --c-line: rgba(245, 158, 11, 0.65); background: #141006; }
 #root.lv-red    { --c: #ef4444; --c-soft: rgba(239, 68, 68, 0.14);  --c-line: rgba(239, 68, 68, 0.65);  background: #160a0c; }
+#root.lv-off    { --c: #94a3b8; --c-soft: rgba(148, 163, 184, 0.10); --c-line: rgba(148, 163, 184, 0.45); background: #f8fafc; }
 
 svg.ic { width: 22px; height: 22px; flex: none; }
 svg.ic-big { width: 92px; height: 92px; flex: none; color: var(--c); }
@@ -73,6 +74,8 @@ svg.ic-red { color: #ef4444; }
 /* ---- 터치 위저드 (큰 버튼, DEC-006) ---- */
 .wizard { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
 .wizard[hidden], .wizard-notice[hidden] { display: none; }
+.wizard-prompt { font-size: 30px; font-weight: 900; color: #fff; text-align: center; }
+.wizard-prompt:empty { display: none; }
 .wizard-info { min-height: 22px; font-size: 18px; font-weight: 700; color: #e5e7eb; text-align: center; }
 .wizard-info:empty { display: none; }
 .wizard-info.busy::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: wiz-dots 1.2s steps(4) infinite; }
@@ -83,6 +86,7 @@ svg.ic-red { color: #ef4444; }
 .btn-wiz:disabled { opacity: 0.45; }
 .btn-go { background: #2563eb; border-color: #60a5fa; }
 .btn-small { flex: 0 0 auto; min-height: 48px; font-size: 16px; font-weight: 700; }
+.btn-wiz.btn-red { background: #dc2626; border-color: #f87171; }
 .wizard-notice { font-size: 18px; font-weight: 800; color: #fecaca; background: #7f1d1d; border-radius: 12px; padding: 8px 14px; text-align: center; }
 
 /* ---- 카메라별 상태 (debug) ---- */
@@ -141,3 +145,47 @@ svg.ic-red { color: #ef4444; }
 .hi-blue   { border-left-color: #3b82f6; } .hi-blue .help-h   { color: #60a5fa; }
 .hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
 .hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
+
+/* ---- 검사 중 (DETECTING): 로고 + 로딩 ---- */
+.card-loading { flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
+.card-loading[hidden] { display: none; }
+.loading-logo { height: 46px; border-radius: 6px; }
+.spinner {
+  width: 64px; height: 64px; border-radius: 50%; margin-top: 6px;
+  border: 7px solid rgba(255, 255, 255, 0.15); border-top-color: var(--c);
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-label { font-size: 14px; font-weight: 800; letter-spacing: 4px; color: var(--c); }
+.loading-label::after { content: ""; display: inline-block; width: 1.4em; text-align: left; animation: wiz-dots 1.2s steps(4) infinite; }
+.loading-title { margin: 4px 0 0; font-size: 34px; font-weight: 900; color: #fff; line-height: 1.25; }
+.loading-message { margin: 0; font-size: 22px; color: #e5e7eb; }
+
+/* ---- 대기 화면 (STANDBY): 시안 2026-12-02. 모달(10)·멈춤 덮개(30) 아래, 나머지 위 ---- */
+.idle-view { position: absolute; inset: 0; z-index: 5; background: #f8fafc; padding: 22px 26px; cursor: pointer; }
+.idle-card {
+  position: relative; width: 100%; height: 100%; border-radius: 14px;
+  background: radial-gradient(ellipse 300px 190px at 50% 50%, #33445a 0%, #2d3748 70%);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28);
+  display: flex; flex-direction: column; align-items: center; color: #e2e8f0;
+}
+.idle-view[hidden] { display: none; }
+.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 22px 22px 0; }
+.idle-pill { display: flex; align-items: center; gap: 10px; background: #4a5568; border-radius: 12px; padding: 7px 16px; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; }
+.idle-dot { width: 11px; height: 11px; border-radius: 50%; background: #4ade80; }
+.idle-pill.warn .idle-dot { background: #fbbf24; }
+.idle-clockbox { display: flex; align-items: center; gap: 10px; background: #3b4759; border-radius: 6px; padding: 9px 16px; }
+.idle-clockbox svg.ic { color: #cbd5e1; width: 20px; height: 20px; }
+.idle-clock { font-family: monospace; font-size: 22px; font-weight: 800; color: #f1f5f9; }
+.idle-sep { width: 1px; height: 20px; background: #64748b; }
+.idle-health { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 800; color: #4ade80; }
+.idle-health svg.ic { width: 20px; height: 20px; }
+.idle-health.warn { color: #fbbf24; }
+.idle-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.idle-logo { width: 400px; border-radius: 2px; }
+.idle-title { font-size: 40px; font-weight: 900; color: #f8fafc; letter-spacing: 2px; margin-top: 6px; }
+.idle-sub { font-size: 14px; font-weight: 700; letter-spacing: 2.5px; color: #94a3b8; }
+.idle-hint { background: #3f4a5c; border-radius: 10px; padding: 12px 34px; text-align: center; margin-bottom: 20px; }
+.idle-hint-ko { font-size: 22px; font-weight: 900; color: #f8fafc; }
+.idle-hint-en { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fcd34d; margin-top: 4px; }
+.idle-site { position: absolute; left: 30px; bottom: 22px; font-size: 13px; font-weight: 700; color: #94a3b8; }

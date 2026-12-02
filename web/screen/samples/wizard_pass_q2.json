@@ -6,8 +6,8 @@
   "display": {
     "level": "IDLE",
     "color": "green",
-    "title": "사람이 감지되지 않았습니다",
-    "message": "주차하시겠습니까?",
+    "title": "사람이 감지되지 않았습니다!",
+    "message": "승강기 이용이 가능합니다!",
     "action": null
   },
   "voice": {

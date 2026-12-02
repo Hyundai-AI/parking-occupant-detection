@@ -9,6 +9,7 @@ from psafe.common.packets import Decision, State, unsafe
 from psafe.node.app import Components
 from psafe.node.exit_tracker import ExitStatus
 from psafe.node.pipeline import (
+    ActivityGate,
     RunResult,
     expired_confirm,
     notify_frame,
@@ -34,6 +35,7 @@ class SyncRunner:
         self.c = c
         self.max_frames = max_frames
         self.frame_timeout_s = c.cfg.fsm.max_frame_age_ms / 1000.0
+        self.gate = ActivityGate()
 
     def run(self) -> RunResult:
         c, result = self.c, RunResult()
@@ -47,6 +49,10 @@ class SyncRunner:
                 if c.link is not None:
                     while c.link.poll(0):         # 지금까지 도착한 Control을 모두 반영
                         pass
+                if not self.gate.check(c):        # 휴면 (C 대기 화면): 추론 없이 INIT/standby
+                    self._emit(self.gate.rest_decision(c), result, exit_status=step_exit_tracker(c, None))
+                    last_t = c.clock.now()
+                    continue
                 # 직전 프레임/판단 이후 간격이 크면 -> worker라면 시간 초과가 났을 것.
                 while pkt.timestamp - last_t > self.frame_timeout_s:
                     last_t += self.frame_timeout_s

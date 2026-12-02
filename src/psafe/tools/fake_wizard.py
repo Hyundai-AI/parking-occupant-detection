@@ -63,6 +63,10 @@ class WizardNodeSim:
             return None
         c = self.last_control
         cid = None if c is None else c.confirm_id
+        if c is not None and not c.active:                     # C 대기 화면: 실제 노드처럼 추론을 쉰다
+            self.seq += 1
+            return Report(self.name, "sim-" + self.name, self.seq, State.INIT, False, 0, "standby", None,
+                          None, None, c.seq, 0)
         state, count, reason, age = {
             "clear": (State.CLEAR, 0, "clear", 300),
             "slow": (State.CLEAR, 0, "clear", 300),
@@ -103,7 +107,7 @@ def hub_config(bind: str, static_dir: str) -> dict:
             "node": "C", "bind": f"{HUB_ADDR[0]}:{HUB_ADDR[1]}",
             "nodes": [{"name": n, "address": f"{a[0]}:{a[1]}"} for n, a in NODE_ADDRS.items()],
             "heartbeat_ms": 200, "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-            "wizard": {"enabled": True, "max_retries": 3, "input_timeout_s": 30.0, "permit_hold_s": 10.0},
+            "wizard": {"enabled": True, "max_retries": 3, "input_timeout_s": 30.0},
         },
         "outputs": [{"name": "console", "options": {}},
                     {"name": "state_server", "options": {"bind": bind, "static_dir": static_dir}}],

@@ -94,8 +94,10 @@ def test_wizard_disables_auto_confirm_and_sends_its_own_confirm_id():
     v = b.tick()
     # 모든 노드가 CLEAR여도 C는 스스로 확인 요청을 보내지 않는다 (대기 화면 -> Q1에서도 마찬가지)
     assert v.wizard.step == S.STANDBY and v.kind == K.CHECKING and b.ctl["A"].confirm_id is None
+    assert not b.ctl["A"].active and not b.ctl["B"].active                  # 대기 화면: 노드 휴면 지시
     accepted, v = b.press("start")
     assert accepted and v.wizard.step == S.Q1 and b.ctl["A"].confirm_id is None
+    assert b.ctl["A"].active and b.ctl["B"].active                          # 화면 터치를 받은 tick에 노드 기동
     accepted, v = b.press("q1_yes")
     assert accepted and v.wizard.step == S.DETECTING
     assert b.ctl["A"].confirm_id == CID and b.ctl["B"].confirm_id == CID   # q1_yes를 받은 tick에 바로 나간다
@@ -211,8 +213,10 @@ def test_http_wizard_bool_token_ignored(served):
 
 def test_http_sos_goes_to_wizard(served):
     hub, server = served
+    assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": False})   # 대기 화면에는 SOS가 없다
+    _post(server.port, "/api/wizard/start", json.dumps({"token": hub.wizard.token}).encode())
     assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": True})
-    assert hub.wizard.current == S.CALL_ADMIN
+    assert hub.wizard.current == S.ADMIN_WAIT
 
 
 def test_http_wizard_disabled_is_404():
@@ -284,7 +288,8 @@ def test_http_missing_token_rejected(served, body):
 
 def test_http_sos_and_admin_reset_need_no_token(served):
     hub, server = served
+    _post(server.port, "/api/wizard/start", json.dumps({"token": hub.wizard.token}).encode())
     assert _post(server.port, "/api/wizard/sos", b"{}") == (200, {"accepted": True})
-    assert hub.wizard.current == S.CALL_ADMIN
+    assert hub.wizard.current == S.ADMIN_WAIT
     assert _post(server.port, "/api/wizard/admin_reset", b"{}") == (200, {"accepted": True})
     assert hub.wizard.current == S.STANDBY

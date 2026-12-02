@@ -4,6 +4,7 @@
     heartbeat  heartbeat_ms마다: Aggregator.step -> Verdict -> 모든 VerdictOutput.show
                + 각 노드에 Control 송신 (판정에 쓴 confirm_id)
                위저드가 켜져 있으면: 쌓인 버튼 입력 처리 -> WizardFSM.step -> 위저드의 confirm_id 송신
+               (+ active: 대기 화면이면 false = 노드 휴면, 이용자가 시작하면 true = 노드 기동)
     main       감독: 스레드 생존, Ctrl+C, 출력의 poll(), 지표 로그
 
 종료할 때는 출력에 UNKNOWN(shutdown)을, 노드에는 confirm_id 없는 Control을 보낸다.
@@ -165,15 +166,16 @@ class Hub:
         if self.wizard is not None:
             self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
-            confirm_id = self.wizard.confirm_id
+            confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
         else:
+            active = True                            # 위저드가 없으면 노드는 늘 판단한다
             if self.cycle is not None:
                 verdict = self.cycle.step(verdict, latest, now)
                 if self.cycle.take_confirm_reset():
                     self.aggregator.invalidate_confirm()
             confirm_id = self.aggregator.confirm_id
         self.show_all(verdict)
-        self.send_control(confirm_id)
+        self.send_control(confirm_id, active)
         return verdict
 
     def show_all(self, verdict: Verdict) -> None:
@@ -195,14 +197,14 @@ class Hub:
         rtt = (now - sent_at) - r.echo_hold_ms / 1000.0
         return max(0.0, rtt)
 
-    def send_control(self, confirm_id: int | None) -> None:
+    def send_control(self, confirm_id: int | None, active: bool = True) -> None:
         with self._lock:
             self._seq = (self._seq + 1) % (MAX_SEQ + 1)
             seq = self._seq
             self._sent[seq] = self.clock.now()
             while len(self._sent) > SENT_HISTORY:
                 self._sent.popitem(last=False)
-        data = encode(Control(self.node, self.boot, seq, confirm_id))
+        data = encode(Control(self.node, self.boot, seq, confirm_id, active))
         for addr in self.peers.values():
             self.transport.send(data, addr)
 

@@ -12,8 +12,9 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 안전 규칙은 해석할 때도 검사한다(from_json). 어긋난 메시지는 ContractError가 되고, D는 그것을
 "받지 못한 것"과 같이 빨간 표시로 처리한다:
     - 초록(IDLE)은 판정이 EMPTY일 때만, 운행 허가(permit)는 EMPTY이고 초록일 때만
-    - 화면 level과 color, 신호등 light는 서로 맞아야 한다 (IDLE=green, WARNING=yellow, BLOCKED=red)
+    - 화면 level과 color, 신호등 light는 서로 맞아야 한다 (IDLE=green, WARNING=yellow, BLOCKED=red, OFF=off)
     - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 PASS_Q2·PERMIT에서만, 허가는 PERMIT에서만
+    - 신호등 끔(off)은 위저드 대기 화면(STANDBY)에서만. 끔은 허가가 아니다 (permit=false)
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
 """
@@ -24,13 +25,16 @@ from typing import Any
 
 VERSION = 1
 
-LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED": "red"}
+LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED": "red", "OFF": "off"}
 ACTIONS: tuple[str | None, ...] = (None, "check_inside", "open_window", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
-WIZARD_STEPS = ("STANDBY", "Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")
-WIZARD_ACTIONS = ("start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset")
+WIZARD_STEPS = ("STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
+                "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT")
+WIZARD_ACTIONS = ("start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "q3_yes", "q3_no",
+                  "sos_yes", "home", "sos", "admin_reset")
 WIZARD_GREEN = ("PASS_Q2", "PERMIT")
+WIZARD_OFF = ("STANDBY",)
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).
 FAILSAFE_VOICE = "link_lost"
@@ -57,7 +61,7 @@ class Voice:
 
 @dataclass(frozen=True, slots=True)
 class Signal:
-    light: str            # green | yellow | red
+    light: str            # green | yellow | red | off (위저드 대기 화면에서만)
     permit: bool          # 운행 허가 (모의 운행 제한 신호). EMPTY + green일 때만 True
 
 
@@ -141,6 +145,8 @@ def check(m: StateMessage) -> None:
             raise ContractError(f"green is only allowed in wizard steps {WIZARD_GREEN}, got {w.step}")
         if s.permit and w.step != "PERMIT":
             raise ContractError("signal.permit is only allowed in wizard step PERMIT")
+    if s.light == "off" and (w is None or w.step not in WIZARD_OFF):
+        raise ContractError(f"light off is only allowed in wizard steps {WIZARD_OFF}")
 
 
 # ---- JSON ------------------------------------------------------------------

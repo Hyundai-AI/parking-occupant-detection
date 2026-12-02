@@ -36,7 +36,7 @@
 | 전송 | A·B·RGB ↔ C는 UDP, JSON 1개 = 데이터그램 1개, **최대 640 B**(`Report` 약 300 B). v2 메시지는 `bad_version`으로 거부한다. Pi 5대를 같은 커밋으로 함께 업데이트한다(DEC-012) |
 | 주기 | 노드 → C `Report` 200 ms, C → 노드 `Control` 200 ms. 판단이 안 바뀌어도 계속 보냄 (하트비트 겸용) |
 | `Report` | `node`, `boot`, `seq`, `state`(노드 FSM), `safe`, `count`, `reason`, `evidence_age_ms`, `confirm_id`, `confirm`, `echo_seq`, `echo_hold_ms`, `car_present`, `exit_total`, `enter_total`, `crc`. 누적 인원은 부팅 이후 단조 증가한다 |
-| `Control` | `node`, `boot`, `seq`, `confirm_id`, `crc` |
+| `Control` | `node`, `boot`, `seq`, `confirm_id`, `active`, `crc`. **v4 (2026-12-02):** `active`(bool) = 카메라 추론을 돌릴지. C는 위저드 대기 화면 동안 `false`, 이용자가 화면을 누르면 `true`. 노드는 `false` 동안 추론을 쉬고 `INIT`/`standby`로 보고하며, C가 무응답이면 `true`로 본다. `confirm_id`는 `active=true`일 때만. v3 메시지는 `bad_version`으로 거부되므로 Pi 5대를 함께 업데이트한다 |
 | 무결성 | 마지막 필드 `crc` = 그 앞 바이트 전체의 CRC32. 깨지면 JSON 해석 전에 거부 |
 | 중복·재시작 | 같은 `boot`에서 `seq`가 이전 이하이면 무시. `boot`가 바뀌면 재시작, 지나간 `boot`는 무시 |
 | 시계 | 보드끼리 시각을 비교하지 않는다. C는 `echo_seq`·`echo_hold_ms`로 왕복 시간을 잰다. **근거 나이 = `evidence_age_ms`(노드가 잰 나이, 추론 시간 포함) + 왕복 시간(전달 시간 상한) + C가 받은 뒤 지난 시간** (`hub/aggregator.py` `_view`). 왕복 시간을 모르면 `<노드>_no_rtt` → 판단 불가 |

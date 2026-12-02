@@ -209,6 +209,7 @@ def test_compose_estimate_uses_max_per_role_and_none_when_unknown():
 def test_signal_to_esp32_packet():
     assert (lambda d: (d.state, d.safe))(signal_decision(Signal("green", True), 0)) == (State.CLEAR, True)
     assert (lambda d: (d.state, d.safe))(signal_decision(Signal("green", False), 0)) == (State.CLEAR, False)
+    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("off", False), 0)) == (State.INIT, False)   # 대기: 허가 없음
     assert (lambda d: (d.state, d.safe))(signal_decision(Signal("yellow", False), 0)) == (State.VERIFYING, False)
     assert (lambda d: (d.state, d.safe))(signal_decision(Signal("red", True), 0)) == (State.FAULT, False)
 

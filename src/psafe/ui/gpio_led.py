@@ -9,11 +9,12 @@
           active_high: true          # LED가 GPIO -> 저항 -> LED -> GND 이면 true
           watchdog_ms: 500
 
-D는 판정하지 않는다. C가 보낸 signal.light(green/yellow/red)를 그대로 켜고, 믿을 수 없으면 빨강이다:
+D는 판정하지 않는다. C가 보낸 signal.light(green/yellow/red/off)를 그대로 켜고, 믿을 수 없으면 빨강이다:
+    * off(위저드 대기 화면에서만 contract가 허용) -> 세 색 모두 끔
     * msg 없음(연결 중·1초 끊김·규격 위반·종료) -> 빨강          (client.py가 msg=None으로 알려 줌)
     * render가 watchdog_ms 넘게 안 불림(출력 프로그램 멈춤) -> 빨강   (ESP32 워치독을 대신하는 내부 감시)
     * 종료(Ctrl+C, 실행기 종료) -> 빨강을 켠 채로 끝냄
-    * 항상 한 색만 켠다. 초록은 signal.light가 green일 때만 (contract가 EMPTY일 때만 green을 허용)
+    * 많아야 한 색만 켠다. 초록은 signal.light가 green일 때만 (contract가 EMPTY일 때만 green을 허용)
 
 ESP32와 다른 점 (알려진 약점): 프로세스가 강제로 죽으면(kill -9, 전원) 마지막 핀 상태가 남을 수 있다.
 ESP32는 별도 칩의 워치독이 500 ms 뒤 빨강으로 바꿨지만, 같은 Pi의 GPIO는 그 보호가 없다. 실행기
@@ -32,6 +33,7 @@ from psafe.ui.contract import StateMessage
 log = logging.getLogger("psafe.ui.gpio_led")
 
 COLORS = ("red", "yellow", "green")
+OFF = "off"                                        # 모두 끔 (대기 화면)
 DEFAULT_PINS = {"red": 17, "yellow": 27, "green": 22}
 
 
@@ -101,7 +103,7 @@ class LedSink(StateSink):
 
     def render(self, msg: StateMessage | None, reason: str) -> None:
         signal = FAILSAFE_SIGNAL if msg is None else msg.signal
-        light = signal.light if signal.light in COLORS else "red"
+        light = signal.light if signal.light in COLORS or signal.light == OFF else "red"
         permit = bool(signal.permit) and light == "green"
         self._last_render = self.clock.now()
         self._show(light, permit, reason)
@@ -128,7 +130,8 @@ class LedSink(StateSink):
             for c in COLORS:
                 if c != light:
                     self.leds[c].off()
-            self.leds[light].on()
+            if light != OFF:
+                self.leds[light].on()
             if self.permit is not None and permit:
                 self.permit.on()
             log.info("LED %s%s (%s)", light, " +허가" if permit else "", reason)

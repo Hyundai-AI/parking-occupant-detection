@@ -35,6 +35,11 @@ class SafetyFSM:
         self.cfg = cfg
         self.roi = Roi(cfg.roi)
         self.max_age_s = cfg.max_frame_age_ms / 1000.0
+        self.reset()
+
+    def reset(self) -> None:
+        """처음(INIT)부터 다시. 휴면에서 깨어날 때 쓴다: 쉬는 동안의 공백을 frame_gap으로 보지 않고,
+        이전에 본 장면을 믿지 않고 비어 있음 확인을 처음부터 다시 한다."""
         self.state = State.INIT
         self._last_seq = -1
         self._last_ts = float("-inf")

@@ -39,14 +39,18 @@ class CycleInfo:
 class WizardStep(str, Enum):
     """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
     # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
-    STANDBY = "STANDBY"                # "화면을 눌러 시작해 주세요" (노랑, 허가 없음). start -> Q1
-    Q1 = "Q1"                          # "사람이 다 나갔습니까?" (노랑)
-    DETECTING = "DETECTING"            # Q1 예 이후 새 프레임으로 검사 중 (노랑)
-    PASS_Q2 = "PASS_Q2"                # 모든 카메라 empty -> "주차하시겠습니까?" (초록, 허가 없음)
-    PERMIT = "PERMIT"                  # Q2 예 -> 입고 허가 (초록, 허가)
-    WARN_OCCUPIED = "WARN_OCCUPIED"    # 한 대라도 감지 -> 확인 후 재검사 (빨강)
-    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) (빨강)
-    CALL_ADMIN = "CALL_ADMIN"          # 연속 실패 한도 도달 또는 SOS (빨강)
+    STANDBY = "STANDBY"                # 로고 + "기계식 주차장" (LED 끔, 허가 없음, 노드 휴면). start -> Q1
+    Q1 = "Q1"                          # "사람이 모두 내렸습니까?" (노랑)
+    STAY = "STAY"                      # Q1 아니오: "사람이 있으면 이용할 수 없습니다" + 처음으로 (노랑)
+    DETECTING = "DETECTING"            # Q1 예 이후 새 프레임으로 검사 중 (노랑, 로딩 화면)
+    PASS_Q2 = "PASS_Q2"                # 모든 카메라 empty -> "사람이 감지되지 않았습니다 / 주차하시겠습니까?" (초록, 허가 없음)
+    Q3 = "Q3"                          # Q2 아니오: "정말 주차를 취소하시겠습니까?" (노랑)
+    PERMIT = "PERMIT"                  # Q2 예 -> 주차 진행 안내 3단계 (초록, 허가)
+    CANCELLED = "CANCELLED"            # Q3 예: "주차를 취소하였습니다" -> 잠시 뒤 대기 (노랑)
+    WARN_OCCUPIED = "WARN_OCCUPIED"    # 한 대라도 감지 -> "사람이 감지되었습니다" + Q1 다시 (빨강)
+    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) + Q1 다시 (빨강)
+    CALL_ADMIN = "CALL_ADMIN"          # 연속 실패 한도 도달: "SOS 관리자 호출하시겠습니까?" (빨강)
+    ADMIN_WAIT = "ADMIN_WAIT"          # 관리자 확인 대기 (SOS 버튼 또는 호출 '예') + 시연용 처음으로 (빨강)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,11 +62,13 @@ class WizardInfo:
     permit: bool                       # PERMIT에서만 True
     failures: int                      # 최초 검사 포함 연속 실패 횟수 (PASS_Q2·취소·리셋에서 0)
     max_retries: int                   # failures가 이 값에 닿으면 CALL_ADMIN
-    reason: str                        # 예: standby, q1, inspecting, confirmed, person_A, confirm_timeout, retries_exhausted, sos
+    reason: str                        # 예: standby, q1, not_ready, inspecting, confirmed, person_A, confirm_timeout,
+                                       #     cancel_ask, cancelled, parking_search/go/done, retries_exhausted, admin_called, sos
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
     actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
     window_hint: bool = False              # 연속 감지: 유리창을 내리고 재검사하라고 안내 (WARN_OCCUPIED, failures >= window_hint_after)
+    zone: str | None = None                # 주차 구역 (PERMIT의 안내 문구용, 예: A1). 그 밖에는 None
 
 
 @dataclass(frozen=True, slots=True)
