@@ -4,7 +4,7 @@
     python -m psafe.tools.fake_wizard --wifi field    (현장 Wi-Fi 지연 흉내: 한 방향 0.3~0.6초, 왕복 약 0.8초)
     브라우저: http://127.0.0.1:8080/     Pi D: python3 deploy/pi_d/app_kiosk.py --server http://<이 PC IP>:8080
 
-화면의 버튼으로 Q1·Q2를 진행하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
+화면을 눌러 시작(대기 화면 -> Q1)한 뒤 버튼으로 Q1·Q2를 진행하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
 노드는 UDP 보고(Report)만 흉내 내고, 나머지는 실기와 같은 코드가 돈다:
 
     [키] 가짜 노드 -> 모의 네트워크(지연) -> 실제 Hub(수신·왕복 시간·Aggregator·WizardFSM)

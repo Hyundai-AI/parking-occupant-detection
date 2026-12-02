@@ -30,12 +30,14 @@ LIVE = Verdict(K.CHECKING, "no_request", tuple(NodeView(n, True, State.CLEAR, 0,
 
 
 class W:
-    """WizardFSM + 시각을 들고 다니는 작은 도우미."""
+    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 start를 눌러 Q1에서 시작한다."""
 
-    def __init__(self, **cfg):
+    def __init__(self, standby=False, **cfg):
         self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **cfg), TIMEOUT, first_confirm_id=CID)
         self.t = 0.0
         self.v = self.tick()
+        if not standby and self.fsm.current == S.STANDBY:
+            assert self.press("start")
 
     def press(self, action, token="current"):
         tok = self.fsm.token if token == "current" else token
@@ -131,7 +133,7 @@ def test_m1_happy_path():
     assert w.press("q2_yes")
     assert w.step == S.PERMIT and w.v.safe and w.v.wizard.permit
     w.tick(dt=10.0)
-    assert w.step == S.Q1 and not w.v.safe
+    assert w.step == S.STANDBY and not w.v.safe                       # 허가 시간이 끝나면 대기 화면
 
 
 def test_m2_q2_no():
@@ -139,7 +141,7 @@ def test_m2_q2_no():
     w.press("q1_yes")
     w.answer(**ALL_EMPTY)
     w.press("q2_no")
-    assert w.step == S.Q1 and not w.v.safe
+    assert w.step == S.STANDBY and not w.v.safe
 
 
 def test_m3_occupied_then_recheck_pass():
@@ -173,7 +175,7 @@ def test_m4_retries_exhausted():
     w.tick(dt=600.0)
     assert w.step == S.CALL_ADMIN                                    # 시간이 지나도 빨강 유지
     assert w.press("admin_reset")
-    assert w.step == S.Q1 and w.v.wizard.failures == 0
+    assert w.step == S.STANDBY and w.v.wizard.failures == 0
 
 
 def test_m5_unknown_separate_from_occupied():
@@ -198,7 +200,7 @@ def test_m7_input_timeout():
     w.tick(dt=29.0)
     assert w.step == S.PASS_Q2
     w.tick(dt=1.5)
-    assert w.step == S.Q1
+    assert w.step == S.STANDBY
 
 
 def test_m8_cancel_resets_failures():
@@ -207,7 +209,7 @@ def test_m8_cancel_resets_failures():
     w.answer(A="occupied")
     assert w.v.wizard.failures == 1
     w.press("cancel")
-    assert w.step == S.Q1 and w.v.wizard.failures == 0
+    assert w.step == S.STANDBY and w.v.wizard.failures == 0
 
 
 # ---- 안전 불변식 -----------------------------------------------------------------
@@ -307,6 +309,11 @@ def test_wizard_config_parsed_and_validated():
     from psafe.common.config import ConfigError
     w = _hub(wizard={"enabled": True, "max_retries": 2}).hub.wizard
     assert (w.enabled, w.max_retries, w.input_timeout_s, w.permit_hold_s) == (True, 2, 30.0, 10.0)
+    assert (w.start_screen, w.window_hint_after) == (True, 2)
+    with pytest.raises(ConfigError, match="window_hint_after"):
+        _hub(wizard={"window_hint_after": 0})
+    with pytest.raises(ConfigError, match="start_screen"):
+        _hub(wizard={"start_screen": "yes"})
     with pytest.raises(ConfigError, match="max_retries"):
         _hub(wizard={"max_retries": 0})
     with pytest.raises(ConfigError, match="permit_hold_s"):
@@ -353,6 +360,7 @@ def test_accepted_empty_not_revoked_by_age():
 
 def test_wizard_passes_evidence_age_limit_to_inspection():
     fsm = WizardFSM(("A",), WizardConfig(enabled=True), TIMEOUT, max_evidence_age_ms=500, first_confirm_id=CID)
+    fsm.handle("start", fsm.token, 0.0)
     fsm.handle("q1_yes", fsm.token, 0.0)
     v = fsm.step(LIVE, {"A": _aged("A", "empty", 1.0, 0.8)}, 1.0)    # 100 + 800 > 500
     assert v.wizard.step == S.DETECTING
@@ -361,7 +369,103 @@ def test_wizard_passes_evidence_age_limit_to_inspection():
 # ---- bool token (Gemini 리뷰 단위 1 #2) -----------------------------------------
 
 def test_bool_token_rejected():
-    w = W()
+    w = W(standby=True)
     assert w.fsm.token == 0                                         # 시작 token
-    assert not w.fsm.handle("q1_yes", False, w.t)                   # JSON false == 0 이지만 정수가 아니다
+    assert not w.fsm.handle("start", False, w.t)                    # JSON false == 0 이지만 정수가 아니다
+    assert w.step == S.STANDBY
+
+
+# ---- 대기 화면 STANDBY (화면을 눌러 시작) -----------------------------------------
+
+def test_standby_is_home_and_start_goes_to_q1():
+    w = W(standby=True)
+    assert w.step == S.STANDBY and w.v.kind == K.CHECKING and not w.v.safe
+    assert w.v.wizard.actions == ("start",) and w.v.wizard.reason == "standby"
+    assert w.fsm.confirm_id is None                                   # 대기 중에는 검사 요청을 보내지 않는다
+    assert not w.press("q1_yes")                                      # 시작하지 않고 바로 검사할 수 없다
+    assert w.step == S.STANDBY
+    token = w.fsm.token
+    assert w.press("start")
+    assert w.step == S.Q1 and w.fsm.token == token + 1 and w.fsm.confirm_id is None
+    assert not w.press("start")                                       # 이미 시작함 (연타)
+
+
+def test_standby_waits_forever_without_input():
+    w = W(standby=True)
+    w.tick(dt=3600.0)
+    assert w.step == S.STANDBY
+
+
+def test_q1_input_timeout_returns_to_standby_and_q1_no_restarts_timer():
+    w = W(input_timeout_s=30.0)
+    w.tick(dt=20.0)
+    assert w.press("q1_no")                                           # "아직 안 내렸다" = 조작 -> 30초를 다시 센다
+    w.tick(dt=20.0)
     assert w.step == S.Q1
+    w.tick(dt=10.5)
+    assert w.step == S.STANDBY and w.fsm.confirm_id is None
+
+
+def test_sos_from_standby_then_admin_reset_back_to_standby():
+    w = W(standby=True)
+    assert w.press("sos")
+    assert w.step == S.CALL_ADMIN and w.v.reason == "sos" and not w.v.safe
+    assert w.press("admin_reset")
+    assert w.step == S.STANDBY
+
+
+def test_start_screen_off_keeps_q1_as_home():
+    w = W(standby=True, start_screen=False)
+    assert w.step == S.Q1 and w.v.wizard.reason == "q1"
+    assert not w.press("start")                                       # STANDBY가 없으면 start는 무의미
+    w.tick(dt=3600.0)
+    assert w.step == S.Q1                                             # 예전처럼 Q1에는 시간 초과가 없다
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    w.press("cancel")
+    assert w.step == S.Q1
+
+
+# ---- 연속 감지: 유리창 안내 (window_hint) ------------------------------------------
+
+def test_window_hint_from_second_consecutive_detection():
+    w = W(max_retries=3, window_hint_after=2)
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    assert w.step == S.WARN_OCCUPIED and w.v.wizard.failures == 1 and not w.v.wizard.window_hint
+    w.press("recheck")
+    w.answer(B="occupied")
+    assert w.step == S.WARN_OCCUPIED and w.v.wizard.failures == 2 and w.v.wizard.window_hint
+    w.press("recheck")
+    w.answer(A="occupied")
+    assert w.step == S.CALL_ADMIN and w.v.wizard.reason == "retries_exhausted" and not w.v.wizard.window_hint
+
+
+def test_window_hint_counts_unknown_failures_too():
+    # 확인 불가 1회 + 감지 1회 = 연속 실패 2회 -> 감지 화면에 유리창 안내
+    w = W(window_hint_after=2)
+    w.press("q1_yes")
+    w.answer(A="fault", B="empty", RGB="empty")
+    assert w.step == S.WARN_UNKNOWN and not w.v.wizard.window_hint      # 확인 불가 화면은 원래 유리창 안내
+    w.press("recheck")
+    w.answer(A="occupied")
+    assert w.step == S.WARN_OCCUPIED and w.v.wizard.window_hint
+
+
+def test_window_hint_cleared_after_cancel_or_pass():
+    w = W(window_hint_after=1)
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    assert w.v.wizard.window_hint
+    w.press("cancel")
+    assert w.step == S.STANDBY and not w.v.wizard.window_hint and w.v.wizard.failures == 0
+
+
+def test_window_hint_never_when_threshold_at_or_above_max_retries():
+    w = W(max_retries=2, window_hint_after=2)
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    assert not w.v.wizard.window_hint
+    w.press("recheck")
+    w.answer(A="occupied")
+    assert w.step == S.CALL_ADMIN                                     # 안내 단계 없이 바로 관리자 확인

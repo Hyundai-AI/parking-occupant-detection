@@ -28,8 +28,8 @@ LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED":
 ACTIONS: tuple[str | None, ...] = (None, "check_inside", "open_window", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
-WIZARD_STEPS = ("Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")
-WIZARD_ACTIONS = ("q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset")
+WIZARD_STEPS = ("STANDBY", "Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")
+WIZARD_ACTIONS = ("start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset")
 WIZARD_GREEN = ("PASS_Q2", "PERMIT")
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).

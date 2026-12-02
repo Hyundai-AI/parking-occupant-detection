@@ -69,7 +69,7 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 처음 켤 때, 재연결 직후 현재 상태 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. JS는 `EventSource`로 연결 |
-| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `cancel` `sos` `admin_reset`. 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
+| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `cancel` `sos` `admin_reset`. 본문 `{"token": <화면에 있던 wizard.token>}` → `200 {"accepted": true\|false}` (false = 단계·token이 안 맞아 무시), 400 본문 오류, 404 위저드 꺼짐, 503 C가 처리 못함(다시 누르게 안내) |
 | `POST /api/sos` | JSON | 관리자 호출 (§5). 위저드가 켜져 있으면 `wizard/sos`와 같음, 아니면 501 |
 
 ### SSE를 쓰는 이유
@@ -166,7 +166,7 @@ data: {"v":1,"seq":1234,...}
 
 ```json
 "wizard": {
-  "step": "WARN_OCCUPIED",            // Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
+  "step": "WARN_OCCUPIED",            // STANDBY · Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
   "token": 7,                         // 상태가 바뀔 때마다 1씩 오름. 버튼을 누를 때 그대로 돌려보낸다
   "failures": 1, "max_retries": 3,    // 최초 포함 연속 실패 횟수 / 한도 (한도에 닿으면 CALL_ADMIN)
   "reason": "person_B",
@@ -208,13 +208,17 @@ data: {"v":1,"seq":1234,...}
 
 | `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|
+| `STANDBY` | `WARNING` / `yellow` | 화면을 눌러 시작해 주세요 (버튼 `start`. 화면 빈 곳을 눌러도 `start`) | `null` | — | `false` |
 | `Q1` | `WARNING` / `yellow` | 사람이 모두 내렸습니까? | `null` | — (새 녹음 필요) | `false` |
 | `DETECTING` | `WARNING` / `yellow` | 차량 내부를 확인하고 있습니다 | `null` | `checking` | `false` |
 | `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 (주차하시겠습니까?) | `null` | `confirmed` | `false` |
 | `PERMIT` | `IDLE` / `green` | 입고를 시작합니다 | `null` | — | **`true`** |
 | `WARN_OCCUPIED` | `BLOCKED` / `red` | 차량 안에서 무언가 감지되었습니다 | `check_inside` | `occupied` | `false` |
+| `WARN_OCCUPIED` (연속 감지) | `BLOCKED` / `red` | 계속 감지되고 있습니다 (유리창을 내리고 다시 검사) | `open_window` | `occupied` | `false` |
 | `WARN_UNKNOWN` | `BLOCKED` / `red` | 차량 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
 | `CALL_ADMIN` | `BLOCKED` / `red` | 관리자의 확인이 필요합니다 | `call_admin` | — | `false` |
+
+`CALL_ADMIN`이 재검사 한도 도달(`reason: retries_exhausted`)이면 문구에 "유리창을 내린 채로 기다리고, 급하면 SOS"가 들어가고 화면은 SOS 버튼을 깜빡여 강조한다. 연속 감지 여부는 C가 정해 `display`(문구·`action`)로만 내려보낸다 (규격 필드 추가 없음).
 
 규칙
 

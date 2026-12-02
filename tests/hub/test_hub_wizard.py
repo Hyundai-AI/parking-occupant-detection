@@ -92,8 +92,10 @@ def test_wizard_disables_auto_confirm_and_sends_its_own_confirm_id():
     b.tick()
     b.report({"A": None, "B": None})
     v = b.tick()
-    # 모든 노드가 CLEAR여도 C는 스스로 확인 요청을 보내지 않는다 (Q1 대기)
-    assert v.wizard.step == S.Q1 and v.kind == K.CHECKING and b.ctl["A"].confirm_id is None
+    # 모든 노드가 CLEAR여도 C는 스스로 확인 요청을 보내지 않는다 (대기 화면 -> Q1에서도 마찬가지)
+    assert v.wizard.step == S.STANDBY and v.kind == K.CHECKING and b.ctl["A"].confirm_id is None
+    accepted, v = b.press("start")
+    assert accepted and v.wizard.step == S.Q1 and b.ctl["A"].confirm_id is None
     accepted, v = b.press("q1_yes")
     assert accepted and v.wizard.step == S.DETECTING
     assert b.ctl["A"].confirm_id == CID and b.ctl["B"].confirm_id == CID   # q1_yes를 받은 tick에 바로 나간다
@@ -103,6 +105,7 @@ def test_full_flow_over_loopback():
     b = Bench()
     b.tick()
     b.report({"A": None, "B": None})
+    b.press("start")
     b.press("q1_yes")
     b.report({"A": "pending", "B": "pending"})
     assert b.tick().wizard.step == S.DETECTING
@@ -119,6 +122,7 @@ def test_occupied_answer_goes_to_warn_and_stale_click_ignored():
     b = Bench()
     b.tick()
     b.report({"A": None, "B": None})
+    b.press("start")
     b.press("q1_yes")
     b.report({"A": "empty", "B": "occupied"}, count=1)
     v = b.tick()
@@ -140,8 +144,9 @@ def test_console_line_shows_wizard():
     b = Bench()
     b.tick()
     b.report({"A": None, "B": None})
+    b.press("start")
     _, v = b.press("q1_yes")
-    assert "wizard=DETECTING(inspecting) fail=0/3 token=1" in format_verdict(v)
+    assert "wizard=DETECTING(inspecting) fail=0/3 token=2" in format_verdict(v)
 
 
 # ---- 상태 서버 HTTP ---------------------------------------------------------------
@@ -183,6 +188,10 @@ def served():
 def test_http_wizard_action_accepted_then_duplicate_ignored(served):
     hub, server = served
     token = hub.wizard.token
+    assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
+    assert hub.wizard.current == S.Q1
+    assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
+    token = hub.wizard.token
     assert _post(server.port, "/api/wizard/q1_yes", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
     assert hub.wizard.current == S.DETECTING
     assert _post(server.port, "/api/wizard/q1_yes", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
@@ -196,8 +205,8 @@ def test_http_wizard_bad_body(served, body):
 
 def test_http_wizard_bool_token_ignored(served):
     hub, server = served
-    assert _post(server.port, "/api/wizard/q1_yes", b'{"token": false}') == (200, {"accepted": False})
-    assert hub.wizard.current == S.Q1
+    assert _post(server.port, "/api/wizard/start", b'{"token": false}') == (200, {"accepted": False})
+    assert hub.wizard.current == S.STANDBY
 
 
 def test_http_sos_goes_to_wizard(served):
@@ -269,8 +278,8 @@ def test_hub_with_wizard_injects_submit_action():
 def test_http_missing_token_rejected(served, body):
     # token이 없으면 연타 방어(I9)가 꺼지므로 화면 버튼 경로로는 받지 않는다 (#2)
     hub, server = served
-    assert _post(server.port, "/api/wizard/q1_yes", body) == (400, {"accepted": False, "reason": "missing_token"})
-    assert hub.wizard.current == S.Q1
+    assert _post(server.port, "/api/wizard/start", body) == (400, {"accepted": False, "reason": "missing_token"})
+    assert hub.wizard.current == S.STANDBY
 
 
 def test_http_sos_and_admin_reset_need_no_token(served):
@@ -278,4 +287,4 @@ def test_http_sos_and_admin_reset_need_no_token(served):
     assert _post(server.port, "/api/wizard/sos", b"{}") == (200, {"accepted": True})
     assert hub.wizard.current == S.CALL_ADMIN
     assert _post(server.port, "/api/wizard/admin_reset", b"{}") == (200, {"accepted": True})
-    assert hub.wizard.current == S.Q1
+    assert hub.wizard.current == S.STANDBY

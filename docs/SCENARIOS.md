@@ -27,23 +27,28 @@
 ## 1. 흐름
 
 ```
-Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_Q2 ──Y──► PERMIT ──permit_hold_s──► Q1 대기
-  ▲   └─N─┘        │                               └──N / 무조작 시간 초과──► Q1 대기
-  │                ├──한 대라도 occupied──► WARN_OCCUPIED ──"확인했습니다"──► DETECTING (재검사)
-  │                └──fault·무응답·시간 초과──► WARN_UNKNOWN ──"다시 검사"──► DETECTING (재검사)
-  │                (최초 검사 포함 연속 실패가 max_retries(3)회가 되면 → CALL_ADMIN)
+STANDBY ──화면 터치──► Q1 ──Y──► DETECTING ──모든 카메라 empty──► PASS_Q2 ──Y──► PERMIT ──permit_hold_s──► STANDBY
+  ▲                    └─N─┘(머무름)  │                               └──N / 무조작 시간 초과──► STANDBY
+  │                    (무조작 시간 초과 → STANDBY)
+  │                                  ├──한 대라도 occupied──► WARN_OCCUPIED ──"확인했습니다"──► DETECTING (재검사)
+  │                                  │   (연속 실패 window_hint_after(2)회째부터 "유리창을 내리고 다시 검사" 안내)
+  │                                  └──fault·무응답·시간 초과──► WARN_UNKNOWN ──"다시 검사"──► DETECTING (재검사)
+  │                                  (최초 검사 포함 연속 실패가 max_retries(3)회가 되면 → CALL_ADMIN: 유리창 + SOS 안내)
   └──────── 취소 (WARN_*) / 관리자 리셋 (CALL_ADMIN) ◄────────┘
 ```
 
+`wizard.start_screen: false`로 두면 STANDBY 없이 Q1이 시작·복귀 화면이다 (12-01 처음 방식, Q1 시간 초과 없음).
+
 | 단계 | 화면 | 신호등 | 허가 |
 |---|---|---|---|
-| Q1 대기 | "사람이 다 나갔습니까?" [예 / 아니오] (시작 화면. 별도 '터치해서 시작' 단계는 두지 않는다) | 노랑 | 없음 |
+| STANDBY | "화면을 눌러 시작해 주세요" [시작하기]. 버튼 말고 화면 빈 곳을 눌러도 시작 (도움말·SOS 버튼 제외). 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능)과 섞이지 않게 | 노랑 | 없음 |
+| Q1 | "사람이 다 나갔습니까?" [예 / 아니오] | 노랑 | 없음 |
 | DETECTING | "차량 내부를 확인하고 있습니다" (로딩) | 노랑 | 없음 |
 | PASS_Q2 | "사람이 감지되지 않았습니다. 주차하시겠습니까?" [예 / 아니오] | 초록 | 없음 |
 | PERMIT | "입고를 시작합니다" | 초록 | **있음** |
-| WARN_OCCUPIED | "차량 안에서 무언가 감지되었습니다. 확인해 주세요" + 감지한 카메라 + 객체 사진 [확인했습니다(재검사) / 취소] | 빨강 | 없음 |
+| WARN_OCCUPIED | "차량 안에서 무언가 감지되었습니다. 확인해 주세요" + 감지한 카메라 + 객체 사진 [확인했습니다(재검사) / 취소]. 연속 실패 `window_hint_after`회째부터는 "계속 감지되고 있습니다 / 유리창을 모두 내리고 다시 검사" [다시 검사 / 취소] | 빨강 | 없음 |
 | WARN_UNKNOWN | "차량 내부를 확인할 수 없습니다" + 원인(통신·카메라) [다시 검사 / SOS / 취소] | 빨강 | 없음 |
-| CALL_ADMIN | "관리자를 호출해 주세요" | 빨강 | 없음 |
+| CALL_ADMIN | "관리자의 확인이 필요합니다". 재검사 한도 도달이면 "유리창을 내린 채로 기다리고, 급하면 SOS" + SOS 버튼 강조 | 빨강 | 없음 |
 
 - 판정은 C만 한다. D는 버튼 입력만 C에 전달하고, 화면·신호등·음성은 C가 SSE로 내려 준 상태만 그린다.
 - C의 자동 검사 사이클(`CycleFSM`, DEC-012)은 현장 설정에서 끈다. 코드는 위저드가 실기에서 확인될 때까지 남겨 둔다.
@@ -61,7 +66,10 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | M5 | 확인 불가 (카메라 고장 / 노드 무응답 / 확인 시간 초과) | WARN_UNKNOWN. 문구가 M3과 다름 ("감지"가 아니라 "확인할 수 없음") | `test_wizard.py::test_m5_unknown_separate_from_occupied` | □ |
 | M6 | Q1에서 아니오 | Q1에 그대로 머무름 (검사하지 않음) | `test_wizard.py::test_m6_q1_no` | □ |
 | M7 | PASS_Q2에서 아무것도 누르지 않음 | `input_timeout_s` 뒤 Q1으로. 시간은 **버튼 입력 시각 기준**으로만 센다 (통신 상태와 무관) | `test_wizard.py::test_m7_input_timeout` | □ |
-| M8 | WARN_* 에서 취소 | Q1으로. **연속 실패 횟수를 0으로 초기화**한다 (PASS_Q2 도달 시에도 0으로) | `test_wizard.py::test_m8_cancel_resets_failures` | □ |
+| M8 | WARN_* 에서 취소 | 대기 화면으로. **연속 실패 횟수를 0으로 초기화**한다 (PASS_Q2 도달 시에도 0으로) | `test_wizard.py::test_m8_cancel_resets_failures` | □ |
+| M9 | 대기 화면에서 화면 터치 | STANDBY → Q1. 대기 중에는 검사 요청(confirm_id)을 보내지 않고, Q1 '예' 없이 바로 검사할 수 없다 | `test_wizard.py::test_standby_is_home_and_start_goes_to_q1` | □ |
+| M10 | Q1에서 아무것도 누르지 않음 | `input_timeout_s` 뒤 대기 화면으로. '아니오'를 누르면 시간을 다시 센다 | `test_wizard.py::test_q1_input_timeout_returns_to_standby_and_q1_no_restarts_timer` | □ |
+| M11 | 감지가 연속으로 반복됨 (선팅·반사 오탐 의심) | 연속 실패 `window_hint_after`(2)회째 감지 화면부터 유리창 개방 안내. `max_retries`(3)회째 CALL_ADMIN에서 유리창 + SOS 안내 | `test_wizard.py::test_window_hint_from_second_consecutive_detection` | □ |
 
 ---
 
@@ -69,7 +77,7 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 
 | ID | 규칙 | 테스트 |
 |---|---|---|
-| I1 | **허가는 PERMIT에서만.** 초록(허가 없음)은 PASS_Q2에서만. Q1·DETECTING은 초록이 될 수 없다 | `test_wizard.py::test_i1_green_only_after_pass` |
+| I1 | **허가는 PERMIT에서만.** 초록(허가 없음)은 PASS_Q2에서만. STANDBY·Q1·DETECTING은 초록이 될 수 없다 | `test_wizard.py::test_i1_green_only_after_pass` |
 | I2 | **WARN_* 에서 PASS_Q2·PERMIT로 가는 길은 재검사(DETECTING) 통과뿐.** 어떤 버튼·API로도 건너뛸 수 없다 | `test_wizard.py::test_i2_no_bypass_from_warn` |
 | I3 | 검사 근거는 **Q1 예를 받은 뒤 찍힌 프레임만** (confirm_id). 그 전 판단은 재사용하지 않는다. **empty·occupied·fault 결과 모두** 현재 confirm_id에 대한 응답(`Report.confirm`)으로만 확정한다. 노드의 평소 상태(`Report.state`, `count`)는 DETECTING 결과에 쓰지 않는다 (Q1 직전 프레임의 잔상 방지) | 기존 `ConfirmTracker` 테스트 + `test_wizard.py::test_i3_fresh_confirm_per_detecting` |
 | I4 | **모든 카메라가 empty여야 통과.** 한 대라도 응답이 없거나 fault면 WARN_UNKNOWN (절대 초록 아님) | `test_wizard.py::test_i4_missing_node_is_unknown_after_timeout` |
@@ -91,7 +99,7 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | E15 | **RGB(외부) 화면에 버튼을 누르는 이용자 자신이 잡힘** | RGB도 검사 대상이라 Q1 '예'마다 WARN_OCCUPIED (`fake_wizard` 키 3으로 재현) | **설치 시 대응 필요:** RGB `fsm.roi`에서 화면(Pi D) 앞 자리를 뺀다 (`config/field/node_rgb.yaml` 머리말). 안 되면 RGB를 검사에서 빼는 결정이 필요 |
 | E4 | 검사 중 노드 재부팅 | C가 같은 confirm_id를 계속 보내므로, 재부팅한 노드는 그 요청을 **새로 받은 시각 이후** 프레임으로 다시 10장 확인한다 (여전히 Q1 이후 프레임). `confirm_timeout_s` 안에 못 끝내면 WARN_UNKNOWN | 대응함 |
 | E5 | 이전 검사의 늦은 응답이 도착 | confirm_id가 달라 무시 | 대응함 (기존 confirm_id 규칙) |
-| E6 | C 재시작 | 위저드 상태를 잃고 Q1부터. PERMIT 중이었다면 허가가 사라진다 (안전한 쪽) | 대응함 |
+| E6 | C 재시작 | 위저드 상태를 잃고 대기 화면(STANDBY)부터. PERMIT 중이었다면 허가가 사라진다 (안전한 쪽) | 대응함 |
 | E7 | D → C 버튼 전송 실패 | 상태는 바뀌지 않는다. C가 처리하지 못하면 503 (`test_http_busy_when_hub_not_ticking`). 화면에 "전송하지 못했습니다. 다시 눌러 주세요." (응답 대기 3초, 그동안 버튼 막음) | 대응함 (`test_js_request_wizard_sends_token_and_reports_result`) |
 | E8 | 버튼 연타 / 늦게 도착한 중복 입력 | 버튼 요청에 누를 때 화면에 있던 `token`(상태가 바뀔 때마다 1씩 오름)을 함께 보내고, 지금 token과 다르면 무시한다 (I9). 정수가 아닌 token(JSON `false` 등)도 무시. HTTP 버튼 경로에서 token이 없거나 `null`이면 400 (`sos`·`admin_reset`만 예외) | C 쪽 대응함 (`test_i9_wrong_step_or_stale_token_ignored`, HTTP `test_http_wizard_bool_token_ignored`, `test_http_missing_token_rejected`). D는 응답을 기다리는 동안 버튼을 막는다 |
 | E9 | 오탐이 잦아 이용자가 습관적으로 "확인했습니다"를 누름 | 재검사는 반드시 다시 돌고, 3회 실패면 관리자 호출 | 부분 대응. **현장 지표 F3로 오탐률을 측정해야 한다** |
@@ -115,8 +123,9 @@ Q1 대기 ──Y──► DETECTING ──모든 카메라 empty──► PASS_
 | `node_timeout_ms` | 2500 ms | 노드·C 공통 | 현장 RTT 중앙값 769~812 ms 흡수 | Wi-Fi 절전 끈 뒤 재측정 |
 | `max_evidence_age_ms` | 3000 ms | `config/field/hub_c.yaml` | 노드 근거 나이 p50 약 320 ms + RTT 약 800 ms + 여유 | 위와 같음 |
 | `max_retries` | 3회 (최초 포함 연속 실패 횟수 = 재검사 2회 허용) | `config/field/hub_c.yaml` | 인계 문서 제안(2~3회) 중 큰 값 | 이용자 시험으로 결정 |
-| `input_timeout_s` | 30 s | `config/field/hub_c.yaml` | 잠정 | 이용자 동선 관찰 |
+| `input_timeout_s` | 30 s (Q1 · PASS_Q2) | `config/field/hub_c.yaml` | 잠정 | 이용자 동선 관찰 |
 | `permit_hold_s` | 10 s | `config/field/hub_c.yaml` | 잠정 | 실제 입고 소요 시간 |
+| `window_hint_after` | 2회 (연속 실패 2회째 감지 화면부터 유리창 안내) | `config/field/hub_c.yaml` | 요구 "2~3회 연속 빨간불이면 유리창 개방 안내". `max_retries`(3) 바로 전 | F3 오탐률과 유리창 개방 뒤 통과율 |
 | `health.freeze_frames` | 15장 | `config/field/node_*.yaml` | 현장 정적 장면 FAULT 빈발 | 정지 화면 판정 기준 실측 |
 
 **현장 쪽 선행 조치:** 각 Pi에서 Wi-Fi 절전을 끈다 (`sudo iw dev wlan0 set power_save off`). 같은 현장의 초기 시험은 RTT 25~35 ms였다 (PIVOT 인계 문서 §1, 실측 로그 기준). 위 시간값은 절전을 끈 뒤 다시 측정해 줄인다.

@@ -36,9 +36,10 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
 
 def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
             actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
-            unknown: tuple[str, ...] = ()) -> StateMessage:
+            unknown: tuple[str, ...] = (), window_hint: bool = False) -> StateMessage:
     """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
-    info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions)
+    info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions,
+                      window_hint)
     v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
     return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
 
@@ -57,6 +58,7 @@ def sample_messages() -> dict[str, StateMessage]:
         "unknown": _msg(VerdictKind.UNKNOWN, "A_timeout", (_node("A", None), *clear[1:]), 104),
         "rgb_lost": _msg(VerdictKind.UNKNOWN, "RGB_timeout", (*clear[:2], _node("RGB", None)), 105),
         # ---- 터치 위저드 (docs/SCENARIOS.md) ----
+        "wizard_standby": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "standby", clear, 200, ("start",)),
         "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 201, ("q1_yes", "q1_no")),
         "wizard_detecting": _wizard(WizardStep.DETECTING, VerdictKind.CHECKING, "inspecting", clear, 202),
         "wizard_pass_q2": _wizard(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed", clear, 203, ("q2_yes", "q2_no")),
@@ -64,6 +66,10 @@ def sample_messages() -> dict[str, StateMessage]:
         "wizard_warn_occupied": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B",
                                         (clear[0], _node("B", State.OCCUPIED, 1, "person_in_roi"), clear[2]), 205,
                                         ("recheck", "cancel"), failures=1, occupied=("B",)),
+        # 연속 감지 (실패 2회 = window_hint_after): 유리창을 내리고 다시 검사
+        "wizard_warn_window": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B",
+                                      (clear[0], _node("B", State.OCCUPIED, 1, "person_in_roi"), clear[2]), 208,
+                                      ("recheck", "cancel"), failures=2, occupied=("B",), window_hint=True),
         "wizard_warn_unknown": _wizard(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout",
                                        (_node("A", None), *clear[1:]), 206, ("recheck", "cancel"),
                                        failures=1, unknown=("A",)),

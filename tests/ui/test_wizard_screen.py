@@ -68,6 +68,7 @@ def test_contract_rejects_unknown_action():
 # ---- 출력 FSM -------------------------------------------------------------------
 
 EXPECTED = {   # 위저드 단계 -> (판정 종류, 화면 색, 운행 허가)
+    WizardStep.STANDBY: (VerdictKind.CHECKING, "yellow", False),     # 대기 화면도 초록이 아니다 (I1)
     WizardStep.Q1: (VerdictKind.CHECKING, "yellow", False),
     WizardStep.DETECTING: (VerdictKind.CHECKING, "yellow", False),
     WizardStep.PASS_Q2: (VerdictKind.EMPTY, "green", False),
@@ -130,7 +131,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 7
+    assert len(files) == 9
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -143,7 +144,7 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
       const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
     """)
-    assert out["ok"] == [None] * 7
+    assert out["ok"] == [None] * 9
     assert out["green_q1"] and out["permit_q2"] and out["bad_action"]
 
 
@@ -200,6 +201,56 @@ def test_state_server_publishes_wizard_block_from_real_hub():
         hub.tick()
         with urllib.request.urlopen(f"http://127.0.0.1:{server.port}/api/state", timeout=2) as r:
             m = from_json(r.read())
-        assert (m.wizard.step, m.wizard.actions, m.signal.light, m.signal.permit) == ("Q1", ("q1_yes", "q1_no"), "yellow", False)
+        assert (m.wizard.step, m.wizard.actions, m.signal.light, m.signal.permit) == ("STANDBY", ("start",), "yellow", False)
     finally:
         server.close()
+
+
+# ---- 대기 화면 · 연속 감지 안내 (출력 FSM 문구) -------------------------------------
+
+def _frame(step, kind, reason="r", failures=0, window_hint=False):
+    w = WizardInfo(step, 3, False, failures, 3, reason, (), (), (), window_hint)
+    v = Verdict(kind, reason, NODES, None, 0.0, wizard=w)
+    return compose(OutputFsm().step(v, 0.0), v, 1, "t")
+
+
+def test_standby_screen_is_yellow_without_voice():
+    m = _frame(WizardStep.STANDBY, VerdictKind.CHECKING, "standby")
+    assert (m.display.color, m.display.title, m.voice.name, m.signal.permit) == ("yellow", "화면을 눌러 시작해 주세요", None, False)
+
+
+def test_window_hint_changes_warn_occupied_look():
+    plain = _frame(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=1)
+    hint = _frame(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=2, window_hint=True)
+    assert plain.display.action == "check_inside"
+    assert hint.display.action == "open_window" and "유리창" in hint.display.message
+    assert hint.display.color == "red" and hint.voice.name == "occupied" and not hint.signal.permit
+
+
+def test_call_admin_look_depends_on_reason():
+    exhausted = _frame(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted", failures=3)
+    sos = _frame(WizardStep.CALL_ADMIN, VerdictKind.UNKNOWN, "sos")
+    assert "유리창" in exhausted.display.message and "SOS" in exhausted.display.message
+    assert "유리창" not in sos.display.message                      # SOS로 온 경우는 기존 문구
+    assert exhausted.display.action == sos.display.action == "call_admin"
+    assert "호출했습니다" not in exhausted.display.message           # 실제 알림 기능이 없다 (DEC-008)
+
+
+@needs_node
+def test_js_start_tap_only_on_standby_and_recheck_label_for_window_hint():
+    load = lambda n: json.loads((SCREEN / f"samples/{n}.json").read_text(encoding="utf-8"))
+    standby, q1, window, occupied = load("wizard_standby"), load("wizard_q1"), load("wizard_warn_window"), load("wizard_warn_occupied")
+    out = run_js(f"""
+      const m = (x) => ({{ kind: "message", msg: x }});
+      out.standby = S.startTapToken(m({json.dumps(standby)}));
+      out.q1 = S.startTapToken(m({json.dumps(q1)}));
+      out.fault = S.startTapToken({{ kind: "fault", reason: "link_lost" }});
+      out.standby_buttons = S.wizardButtons(m({json.dumps(standby)})).map((b) => [b.action, b.text]);
+      out.window = S.wizardButtons(m({json.dumps(window)})).map((b) => b.text);
+      out.occupied = S.wizardButtons(m({json.dumps(occupied)})).map((b) => b.text);
+    """)
+    assert out["standby"] == standby["wizard"]["token"]
+    assert out["q1"] is None and out["fault"] is None                 # 다른 단계 · 연결 끊김에서는 눌러도 시작하지 않는다
+    assert out["standby_buttons"] == [["start", "시작하기"]]
+    assert out["window"] == ["다시 검사", "취소"]
+    assert out["occupied"] == ["확인했습니다 · 다시 검사", "취소"]

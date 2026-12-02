@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "seq": 200,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "STANDBY",
+  "display": {
+    "level": "WARNING",
+    "color": "yellow",
+    "title": "화면을 눌러 시작해 주세요",
+    "message": "입고 전에 차량 안에 남은 사람이 없는지 확인합니다.",
+    "action": null
+  },
+  "voice": {
+    "name": null,
+    "seq": 0
+  },
+  "signal": {
+    "light": "yellow",
+    "permit": false
+  },
+  "verdict": {
+    "kind": "CHECKING",
+    "reason": "standby"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 340.0
+    }
+  ],
+  "estimate": {
+    "interior": 0,
+    "exterior": 0
+  },
+  "wizard": {
+    "step": "STANDBY",
+    "token": 7,
+    "failures": 0,
+    "max_retries": 3,
+    "reason": "standby",
+    "actions": [
+      "start"
+    ],
+    "occupied_nodes": [],
+    "unknown_nodes": []
+  }
+}

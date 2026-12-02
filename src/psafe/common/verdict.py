@@ -38,7 +38,9 @@ class CycleInfo:
 
 class WizardStep(str, Enum):
     """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
-    Q1 = "Q1"                          # "사람이 다 나갔습니까?" (시작 화면, 노랑)
+    # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
+    STANDBY = "STANDBY"                # "화면을 눌러 시작해 주세요" (노랑, 허가 없음). start -> Q1
+    Q1 = "Q1"                          # "사람이 다 나갔습니까?" (노랑)
     DETECTING = "DETECTING"            # Q1 예 이후 새 프레임으로 검사 중 (노랑)
     PASS_Q2 = "PASS_Q2"                # 모든 카메라 empty -> "주차하시겠습니까?" (초록, 허가 없음)
     PERMIT = "PERMIT"                  # Q2 예 -> 입고 허가 (초록, 허가)
@@ -56,10 +58,11 @@ class WizardInfo:
     permit: bool                       # PERMIT에서만 True
     failures: int                      # 최초 검사 포함 연속 실패 횟수 (PASS_Q2·취소·리셋에서 0)
     max_retries: int                   # failures가 이 값에 닿으면 CALL_ADMIN
-    reason: str                        # 예: q1, inspecting, confirmed, person_A, confirm_timeout, retries_exhausted, sos
+    reason: str                        # 예: standby, q1, inspecting, confirmed, person_A, confirm_timeout, retries_exhausted, sos
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
     actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
+    window_hint: bool = False              # 연속 감지: 유리창을 내리고 재검사하라고 안내 (WARN_OCCUPIED, failures >= window_hint_after)
 
 
 @dataclass(frozen=True, slots=True)

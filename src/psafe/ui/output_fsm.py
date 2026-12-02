@@ -13,13 +13,16 @@
     SHUTDOWN           C 종료 (판정 사유 shutdown)       BLOCKED   red     X          -
 
     터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
+    STANDBY            화면을 눌러 시작해 주세요          WARNING   yellow  X          -
     Q1                 사람이 다 나갔습니까?             WARNING   yellow  X          -
     DETECTING          검사 중                          WARNING   yellow  X          checking
     PASS_Q2            사람 없음 -> 주차하시겠습니까?     IDLE      green   X          confirmed
     PERMIT             입고 허가                        IDLE      green   O          -
     WARN_OCCUPIED      감지 -> 확인 후 재검사            BLOCKED   red     X          occupied
+                       (연속 감지 window_hint: 유리창을 내리고 다시 검사, action open_window)
     WARN_UNKNOWN       확인 불가                        BLOCKED   red     X          unknown
     CALL_ADMIN         관리자 호출                      BLOCKED   red     X          -
+                       (retries_exhausted: 유리창을 내린 채 관리자 대기 + SOS 안내)
 
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
@@ -50,6 +53,7 @@ class OutState(str, Enum):
     UNKNOWN = "UNKNOWN"
     SHUTDOWN = "SHUTDOWN"
     # 터치 위저드 단계 (WizardStep과 같은 이름)
+    STANDBY = "STANDBY"
     Q1 = "Q1"
     DETECTING = "DETECTING"
     PASS_Q2 = "PASS_Q2"
@@ -72,6 +76,7 @@ SEVERITY: dict[OutState, int] = {
     OutState.UNKNOWN: 3,
     OutState.STARTING: 3,
     OutState.SHUTDOWN: 3,
+    OutState.STANDBY: 1,
     OutState.Q1: 1,
     OutState.DETECTING: 1,
     OutState.PASS_Q2: 0,
@@ -109,6 +114,8 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
                            voice="unknown"),
     OutState.SHUTDOWN: Look("BLOCKED", "확인할 수 없습니다", "시스템이 멈췄습니다. 관리자에게 문의해 주세요."),
     # ---- 터치 위저드 (문구 초안, DEC-006). 음성은 기존 녹음만 쓴다: 새 녹음(Q1 질문 등)은 make_voice에 추가 필요
+    # 대기 화면은 초록이 아니다: 초록은 검사를 통과한 뒤(PASS_Q2·PERMIT)에만 (SCENARIOS I1)
+    OutState.STANDBY: Look("WARNING", "화면을 눌러 시작해 주세요", "입고 전에 차량 안에 남은 사람이 없는지 확인합니다."),
     OutState.Q1: Look("WARNING", "사람이 모두 내렸습니까?",
                       "차량 안에 남은 사람이 없는지 확인한 뒤 눌러 주세요."),
     OutState.DETECTING: Look("WARNING", "차량 내부를 확인하고 있습니다", "잠시만 기다려 주세요.", voice="checking"),
@@ -124,9 +131,18 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
                               "확인을 마치지 못했습니다. 관리자가 확인할 때까지 기다려 주세요.", action="call_admin"),
 }
 
-WIZARD_OUT_STATES = frozenset({"Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"})
-_WIZARD_STATES = {s: OutState(s) for s in ("Q1", "DETECTING", "PASS_Q2", "PERMIT",
-                                          "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN")}
+WIZARD_OUT_STATES = frozenset({"STANDBY", "Q1", "DETECTING", "PASS_Q2", "PERMIT",
+                               "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"})
+_WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
+
+# 연속 감지 (WizardInfo.window_hint): 짙은 선팅·반사로 같은 오탐이 반복될 수 있어 창을 내리고 다시 검사하게 한다
+WINDOW_HINT_LOOK = Look("BLOCKED", "계속 감지되고 있습니다",
+                        "유리창을 모두 내리고 차량 안을 다시 확인한 뒤 '다시 검사'를 눌러 주세요. "
+                        "이번에도 감지되면 관리자를 부릅니다.", action="open_window", voice="occupied")
+# 재검사 한도 도달 (CALL_ADMIN, retries_exhausted). 실제 관리자 알림은 아직 없다 (DEC-008): "호출했습니다"라고 쓰지 않는다
+RETRIES_EXHAUSTED_LOOK = Look("BLOCKED", "관리자의 확인이 필요합니다",
+                              "검사를 통과하지 못했습니다. 유리창을 내린 채로 차량 근처에서 기다려 주세요. "
+                              "급하면 오른쪽 위 SOS 버튼을 눌러 주세요.", action="call_admin")
 
 
 @dataclass
@@ -239,6 +255,13 @@ class OutputFsm:
     def _look_for(self, v: Verdict) -> Look:
         """판정 사유·카메라 역할에 맞춘 문구 보정. 표시 단계(level)는 바꾸지 않는다."""
         base = self.looks[self.state]
+        w = v.wizard
+        if w is not None:
+            if self.state == OutState.WARN_OCCUPIED and w.window_hint:
+                return WINDOW_HINT_LOOK
+            if self.state == OutState.CALL_ADMIN and w.reason == "retries_exhausted":
+                return RETRIES_EXHAUSTED_LOOK
+            return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)
         if self.state == OutState.UNKNOWN and v.reason == "exit_count_mismatch":

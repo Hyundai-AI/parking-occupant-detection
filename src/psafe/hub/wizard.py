@@ -2,11 +2,17 @@
 
 시작과 끝은 이용자가 D 화면에서 선언하고, C는 그 순간 한 번만 검사한다.
 
-    Q1 ──q1_yes──► DETECTING ──모든 노드 empty──► PASS_Q2 ──q2_yes──► PERMIT ──permit_hold_s──► Q1
-     ▲               ├──한 대라도 occupied──► WARN_OCCUPIED ──recheck──► DETECTING
-     │               └──fault·무응답·시간 초과──► WARN_UNKNOWN ──recheck──► DETECTING
-     │                  (최초 포함 연속 실패가 max_retries가 되면 CALL_ADMIN)
-     └── q1_no(머무름) · q2_no · input_timeout · cancel(WARN_*) · admin_reset(CALL_ADMIN)
+    STANDBY ──start(화면 터치)──► Q1 ──q1_yes──► DETECTING ──모든 노드 empty──► PASS_Q2 ──q2_yes──► PERMIT
+       ▲                          │                ├──한 대라도 occupied──► WARN_OCCUPIED ──recheck──► DETECTING
+       │                          │                └──fault·무응답·시간 초과──► WARN_UNKNOWN ──recheck──► DETECTING
+       │                          │                   (최초 포함 연속 실패가 max_retries가 되면 CALL_ADMIN)
+       │                          └── q1_no: Q1에 머무름 (무조작 시간만 다시 셈)
+       └── permit_hold_s · q2_no · input_timeout(Q1·PASS_Q2) · cancel(WARN_*) · admin_reset(CALL_ADMIN)
+
+    start_screen=False면 STANDBY를 쓰지 않는다: Q1이 시작·복귀 지점이고 Q1에는 시간 초과가 없다 (예전 동작).
+
+연속 감지 안내: 실패가 window_hint_after회 이상인 WARN_OCCUPIED는 window_hint=True로 낸다
+(출력 FSM이 "유리창을 내리고 다시 검사" 문구로 바꾼다). CALL_ADMIN(retries_exhausted)은 유리창 + 관리자 안내.
 
 두 부분으로 나뉜다.
     Inspection  검사 1회. 현재 confirm_id에 대한 노드의 답(Report.confirm)만 본다 (SCENARIOS I3).
@@ -95,6 +101,7 @@ class Inspection:
 
 
 class WizardAction(str, Enum):
+    START = "start"
     Q1_YES = "q1_yes"
     Q1_NO = "q1_no"
     RECHECK = "recheck"
@@ -107,6 +114,7 @@ class WizardAction(str, Enum):
 
 _S, _A = WizardStep, WizardAction
 _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
+    _S.STANDBY: frozenset({_A.START, _A.SOS}),
     _S.Q1: frozenset({_A.Q1_YES, _A.Q1_NO, _A.SOS}),
     _S.DETECTING: frozenset({_A.SOS}),
     _S.PASS_Q2: frozenset({_A.Q2_YES, _A.Q2_NO, _A.SOS}),
@@ -119,6 +127,7 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
 
 # 단계별 화면 버튼 (그리는 순서). 화면은 이 목록만 그린다 (판정 규칙을 화면에 두지 않는다)
 _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
+    _S.STANDBY: (_A.START,),                     # 화면은 이 버튼 말고 빈 곳을 눌러도 start를 보낸다
     _S.Q1: (_A.Q1_YES, _A.Q1_NO),
     _S.DETECTING: (),
     _S.PASS_Q2: (_A.Q2_YES, _A.Q2_NO),
@@ -128,6 +137,8 @@ _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
     _S.CALL_ADMIN: (_A.ADMIN_RESET,),            # 인증 없음 (SCENARIOS E13 보류)
 }
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
+
+_HOME_REASON = {_S.STANDBY: "standby", _S.Q1: "q1"}
 
 
 class WizardFSM:
@@ -146,11 +157,13 @@ class WizardFSM:
         self.confirm_timeout_s = confirm_timeout_s
         self.max_evidence_age_ms = max_evidence_age_ms
         self._next_id = secrets.randbelow(2**31) if first_confirm_id is None else first_confirm_id
-        self.current = WizardStep.Q1
+        # 시작·복귀 지점 (C가 재시작해도 여기부터: SCENARIOS E6)
+        self.home = WizardStep.STANDBY if cfg.start_screen else WizardStep.Q1
+        self.current = self.home
         self.token = 0
         self.failures = 0
         self._entered_at = 0.0
-        self._reason = "q1"
+        self._reason = _HOME_REASON[self.home]
         self._inspection: Inspection | None = None
         self._outcome: InspectionOutcome | None = None
 
@@ -176,8 +189,10 @@ class WizardFSM:
         if action == _A.SOS:
             if self.current != _S.CALL_ADMIN:                     # 이미 CALL_ADMIN이면 그대로 (화면에 "받음")
                 self._go(_S.CALL_ADMIN, now, "sos")                 # SOS는 허가를 풀지 않는다 (I8, DEC-008)
+        elif action == _A.START:
+            self._go(_S.Q1, now, "q1")
         elif action == _A.Q1_NO:
-            pass                                                  # Q1에 머무름 (M6)
+            self._entered_at = now                                # Q1에 머무름 (M6). 무조작 시간만 다시 센다
         elif action in (_A.Q1_YES, _A.RECHECK):
             self._start_inspection(now)
         elif action == _A.Q2_YES:
@@ -196,6 +211,9 @@ class WizardFSM:
                 self._finish_inspection(outcome, now)
         elif self.current == _S.PASS_Q2 and now - self._entered_at >= self.cfg.input_timeout_s:
             self._reset(now)                                      # M7
+        elif (self.current == _S.Q1 and self.home == _S.STANDBY
+              and now - self._entered_at >= self.cfg.input_timeout_s):
+            self._reset(now)                                      # 화면만 눌러 두고 떠난 경우 -> 대기 화면
         elif self.current == _S.PERMIT and now - self._entered_at >= self.cfg.permit_hold_s:
             self._reset(now)
         return self._compose(live, now)
@@ -228,7 +246,7 @@ class WizardFSM:
         self.failures = 0
         self._inspection = None
         self._outcome = None
-        self._go(_S.Q1, now, "q1")
+        self._go(self.home, now, _HOME_REASON[self.home])
 
     def _go(self, step: WizardStep, now: float, reason: str) -> None:
         if step != _S.DETECTING:
@@ -240,7 +258,7 @@ class WizardFSM:
 
     def _compose(self, live: Verdict, now: float) -> Verdict:
         step, out = self.current, self._outcome
-        if step in (_S.Q1, _S.DETECTING):
+        if step in (_S.STANDBY, _S.Q1, _S.DETECTING):
             kind, reason = VerdictKind.CHECKING, self._reason
         elif step in (_S.PASS_Q2, _S.PERMIT):
             kind, reason = VerdictKind.EMPTY, "confirmed"
@@ -262,5 +280,6 @@ class WizardFSM:
             occupied_nodes=out.occupied_nodes if show_nodes else (),
             unknown_nodes=out.unknown_nodes if show_nodes else (),
             actions=tuple(a.value for a in _BUTTONS[step]),
+            window_hint=step == _S.WARN_OCCUPIED and self.failures >= self.cfg.window_hint_after,
         )
         return Verdict(kind, reason, live.nodes, self.confirm_id, now, wizard=info)

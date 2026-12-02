@@ -41,6 +41,9 @@ svg.ic-red { color: #ef4444; }
 .btn:active { transform: scale(0.97); }
 .btn-ghost { background: #1f2937; border-color: #4b5563; }
 .btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); }
+/* 관리자 확인 단계(CALL_ADMIN): SOS를 누르도록 눈에 띄게 */
+.btn-sos.sos-hint { animation: sos-pulse 1.4s ease-in-out infinite; }
+@keyframes sos-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.35); } }
 .btn-wide { flex: 1; padding: 15px 20px; font-size: 18px; }
 .btn-blue { background: #2563eb; }
 .btn-gray { background: #374151; }

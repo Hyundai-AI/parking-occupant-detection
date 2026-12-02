@@ -34,6 +34,7 @@ def press(fw, action):
 
 def test_empty_car_reaches_pass_then_permit(fw):
     run(fw, 1.0)
+    assert press(fw, "start").wizard.step == S.Q1                       # 대기 화면을 눌러 시작
     v = press(fw, "q1_yes")
     assert v.wizard.step == S.DETECTING
     v = run(fw, 2.6)                                                     # 노드 10장 확인 약 2초
@@ -51,6 +52,7 @@ def test_empty_car_reaches_pass_then_permit(fw):
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
     fw.on_key(key)
     run(fw, 1.0)
+    press(fw, "start")
     press(fw, "q1_yes")
     v = run(fw, seconds)
     assert (v.wizard.step, v.wizard.occupied_nodes, v.wizard.unknown_nodes) == (step, occupied, unknown)
@@ -60,6 +62,7 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
 def test_slow_node_still_passes_within_confirm_timeout(fw):
     fw.on_key("6")
     run(fw, 1.0)
+    press(fw, "start")
     press(fw, "q1_yes")
     assert run(fw, 3.0).wizard.step == S.DETECTING
     assert run(fw, 2.6).wizard.step == S.PASS_Q2
@@ -69,6 +72,7 @@ def test_field_wifi_delay_still_passes(fw):
     # 현장 왕복 약 0.8초 (0.6~1.2초): 시간값(응답 제한 2.5초 · 근거 나이 3초 · 확인 대기 8초)이 흡수하는지
     fw.set_wifi(True)
     run(fw, 3.0)
+    press(fw, "start")
     press(fw, "q1_yes")
     v = run(fw, 5.0)
     assert v.wizard.step == S.PASS_Q2, v.reason

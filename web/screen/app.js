@@ -22,12 +22,13 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"];
-  const WIZARD_ACTIONS = ["q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset"];
+  const WIZARD_STEPS = ["STANDBY", "Q1", "DETECTING", "PASS_Q2", "PERMIT", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN"];
+  const WIZARD_ACTIONS = ["start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "cancel", "sos", "admin_reset"];
   const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
   const WIZARD_LABELS = {
+    start: { text: "시작하기", cls: "btn-go" },
     q1_yes: { text: "예, 모두 내렸습니다", cls: "btn-go" },
     q1_no: { text: "아니오", cls: "btn-gray" },
     q2_yes: { text: "예, 주차합니다", cls: "btn-go" },
@@ -137,7 +138,10 @@
   // 그릴 버튼 목록 [{ action, text, cls }]. 안전 쪽 빨간 표시(fault: 연결 끊김 등)일 때는 버튼을 그리지 않는다 (I7)
   function wizardButtons(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return [];
-    const w = cur.msg.wizard, over = WIZARD_LABEL_BY_STEP[w.step] || {};
+    const w = cur.msg.wizard;
+    // 유리창 안내(display.action = open_window)일 때는 "확인했습니다"가 아니라 창을 내린 뒤 "다시 검사"
+    const over = Object.assign({}, WIZARD_LABEL_BY_STEP[w.step] || {},
+                               cur.msg.display.action === "open_window" ? { recheck: "다시 검사" } : {});
     return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
       action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
     }));
@@ -170,7 +174,16 @@
     return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+  // 대기 화면(STANDBY)에서 화면을 눌렀을 때 보낼 token. 시작할 수 없는 상태(다른 단계 · 연결 끊김)면 null.
+  // 버튼만이 아니라 화면 아무 곳이나 눌러도 시작한다. 단계를 바꾸는 것은 여전히 C다 (start를 보낼 뿐)
+  function startTapToken(cur) {
+    if (!cur || cur.kind !== "message" || !cur.msg.wizard) return null;
+    const w = cur.msg.wizard;
+    return w.step === "STANDBY" && w.actions.includes("start") ? w.token : null;
+  }
+
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, startTapToken,
+                STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -292,6 +305,8 @@
 
   function renderWizard(cur) {
     const w = cur.kind === "message" ? cur.msg.wizard : null;
+    // 관리자 확인 단계에서는 SOS 버튼을 눈에 띄게 (재검사 한도 도달 시 SOS로 유도)
+    $("btn-sos").classList.toggle("sos-hint", !!w && w.step === "CALL_ADMIN");
     const buttons = wizardButtons(cur);
     const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w)].join("|") : "none";
     if (key === wizKey) return;
@@ -313,6 +328,13 @@
       row.appendChild(el);
     }
   }
+
+  // 대기 화면: 화면 아무 곳이나 누르면 시작 (도움말·SOS 등 다른 버튼과 열린 창은 제외)
+  $("root").addEventListener("click", (e) => {
+    if (e.target.closest("button, .modal")) return;
+    const token = startTapToken(rx.current());
+    if (token !== null) pressWizard("start", token);
+  });
 
   function setWizardPending(on) {
     wizPending = on;
@@ -386,8 +408,9 @@
 
   // ---- 시연 모드: samples/ JSON을 200 ms마다 보내는 것처럼 흉내 ------------------
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
-  const WIZARD_SAMPLES = { q: "wizard_q1", w: "wizard_detecting", e: "wizard_pass_q2", r: "wizard_permit",
-                           t: "wizard_warn_occupied", y: "wizard_warn_unknown", u: "wizard_call_admin" };
+  const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", w: "wizard_detecting", e: "wizard_pass_q2", r: "wizard_permit",
+                           t: "wizard_warn_occupied", i: "wizard_warn_window",
+                           y: "wizard_warn_unknown", u: "wizard_call_admin" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
