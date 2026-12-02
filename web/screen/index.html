@@ -115,6 +115,17 @@
     · 위저드 a 대기 q 질문 s 이용불가 w 검사 e 주차? d 취소? r 주차진행 f 취소됨 t 감지 i 연속감지 y 확인불가 u SOS? o 관리자대기
   </div>
 
+  <!-- 사람 감지 사진 배너: 감지 결과(검사 번호)마다 한 번 자동으로 열린다. 닫은 뒤에는 화면의 작은 사진을 누르면 다시 연다.
+       도움말·SOS 창이 이 위에 뜨도록 그보다 앞에 둔다 -->
+  <div id="modal-evidence" class="modal" hidden>
+    <div class="modal-box modal-evidence">
+      <div class="modal-head"><svg class="ic"><use href="#i-warning"/></svg>사람으로 인식된 화면</div>
+      <p id="evidence-banner-text" class="evidence-banner-text"></p>
+      <div id="evidence-banner-photos" class="evidence-banner-photos"></div>
+      <button id="btn-evidence-close" class="btn btn-wide btn-blue" type="button">확인했습니다 · 닫기</button>
+    </div>
+  </div>
+
   <!-- 도움말 -->
   <div id="modal-help" class="modal" hidden>
     <div class="modal-box">

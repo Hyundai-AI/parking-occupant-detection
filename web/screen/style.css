@@ -93,7 +93,18 @@ svg.ic-red { color: #ef4444; }
 .wizard.has-evidence .wizard-info { grid-area: info; min-height: 0; }
 .wizard.has-evidence .wizard-buttons { grid-area: btn; }
 .wizard.has-evidence .wizard-notice { grid-area: note; }
-@media (max-height: 520px) { .wizard-evidence img { height: 84px; max-width: 140px; } }
+/* 화면 안의 작은 사진은 누르면 배너로 크게 다시 본다 */
+.wizard-evidence { cursor: pointer; }
+
+/* ---- 사람 감지 사진 배너: 감지 결과마다 한 번 자동으로 열고, 이용자가 닫는다 ---- */
+.modal-box.modal-evidence { width: 900px; border-color: #ef4444; gap: 12px; padding: 22px 26px; }
+.modal-evidence .modal-head { color: #f87171; }
+.evidence-banner-text { margin: 0; font-size: 19px; line-height: 1.45; color: #f3f4f6; text-align: center; }
+.evidence-banner-photos { display: flex; gap: 16px; justify-content: center; align-items: flex-end; width: 100%; }
+.evidence-banner-photos figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.evidence-banner-photos img { height: 270px; max-width: 400px; object-fit: contain; border: 4px solid #ef4444; border-radius: 14px; background: #000; }
+.evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
+.evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
 .wizard-buttons:empty { display: none; }
 .btn-wiz { flex: 1; min-height: 78px; font-size: 28px; font-weight: 900; border-radius: 18px; }

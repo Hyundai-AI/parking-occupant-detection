@@ -194,6 +194,22 @@ def test_js_evidence_only_from_c_and_only_on_warn_screens():
     assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
 
 
+@needs_node
+def test_js_evidence_banner_key_is_inspection_and_cameras():
+    # 배너는 검사 번호마다 한 번 자동으로 열린다 (같은 검사의 늦은 사진으로 다시 열리지 않게). 캡션은 카메라 이름
+    out = run_js("""
+      out.one = S.evidenceInfo(["/api/evidence/70/B/0"]);
+      out.late = S.evidenceInfo(["/api/evidence/70/B/0", "/api/evidence/70/A/0", "/api/evidence/70/B/1"]);
+      out.next = S.evidenceInfo(["/api/evidence/71/A/0"]);
+      out.none = S.evidenceInfo([]);
+      out.bad = S.evidenceInfo(["/api/evidence/x/A/0"]);
+    """)
+    assert out["one"] == {"cid": "70", "nodes": ["B"]}
+    assert out["late"] == {"cid": "70", "nodes": ["B", "A"]}                     # 같은 검사 -> 같은 키
+    assert out["next"]["cid"] == "71"                                            # 재검사 -> 새 키 (다시 연다)
+    assert out["none"] is None and out["bad"] is None
+
+
 def test_contract_rejects_foreign_evidence_url():
     m = msg("red", "OCCUPIED", "WARN_OCCUPIED")
     ok = replace(m, wizard=replace(m.wizard, evidence=("/api/evidence/1/A/0",)))

@@ -231,7 +231,19 @@
     return w.evidence.filter((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX));
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, startTapToken,
+  // 사진 주소 "/api/evidence/<검사번호>/<노드>/<번호>"에서 검사 번호와 카메라를 읽는다. 배너는 검사 번호마다 한 번 연다
+  function evidenceInfo(urls) {
+    const cids = new Set(), nodes = [];
+    for (const u of urls || []) {
+      const m = /^\/api\/evidence\/(\d+)\/([^/]+)\/\d+$/.exec(u);
+      if (!m) continue;
+      cids.add(m[1]);
+      if (!nodes.includes(m[2])) nodes.push(m[2]);
+    }
+    return cids.size ? { cid: [...cids].join(","), nodes } : null;
+  }
+
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, startTapToken,
                 layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
@@ -244,6 +256,7 @@
   const params = new URLSearchParams(location.search);
   const DEMO = params.has("demo");
   const DEBUG = params.has("debug");
+  const modalTimers = {};                            // 모달 자동 닫힘 (첫 그리기에서 closeModal을 불러도 되게 맨 앞에 둔다)
   const now = () => performance.now();
   const rx = createReceiver(now);
 
@@ -391,6 +404,49 @@
       });
       box.appendChild(img);
     }
+    renderEvidenceBanner(urls);
+  }
+
+  // ---- 사람 감지 사진 배너 ------------------------------------------------------
+  // 새 감지 결과(검사 번호)의 사진이 처음 오면 자동으로 연다. 같은 검사의 사진이 늦게 더 오면 열려 있을 때만 내용을 바꾸고,
+  // 닫은 뒤 다시 열지는 않는다 (작은 사진을 누르면 다시 연다). 사진이 없는 단계로 넘어가면 닫는다
+  let bannerCid = "", bannerUrls = [];
+  function fillEvidenceBanner(urls) {
+    const info = evidenceInfo(urls);
+    const names = info ? info.nodes.map((n) => NODE_NAMES[n] || n) : [];
+    $("evidence-banner-text").textContent =
+      (names.length ? names.join(", ") + "에서 " : "") + "사람으로 인식한 부분입니다. 차량 안을 직접 확인해 주세요.";
+    const box = $("evidence-banner-photos");
+    box.textContent = "";
+    box.classList.toggle("many", urls.length > 2);
+    for (const u of urls) {
+      const m = /\/api\/evidence\/\d+\/([^/]+)\//.exec(u);
+      const fig = document.createElement("figure");
+      const img = document.createElement("img");
+      img.src = u;
+      img.alt = "사람으로 인식된 부분 사진";
+      img.addEventListener("error", () => {
+        fig.remove();
+        if (!box.children.length) closeModal("modal-evidence");
+      });
+      const cap = document.createElement("figcaption");
+      cap.textContent = m ? (NODE_NAMES[m[1]] || m[1]) : "";
+      fig.append(img, cap);
+      box.appendChild(fig);
+    }
+  }
+  function renderEvidenceBanner(urls) {
+    bannerUrls = urls;
+    const info = evidenceInfo(urls);
+    if (!info) { closeModal("modal-evidence"); bannerCid = ""; return; }
+    if (info.cid !== bannerCid) {                    // 새 감지 결과: 자동으로 연다
+      bannerCid = info.cid;
+      fillEvidenceBanner(urls);
+      closeModal("modal-help");
+      openModal("modal-evidence");
+    } else if (!$("modal-evidence").hidden) {        // 같은 검사의 늦은 사진: 열려 있으면 내용만 바꾼다
+      fillEvidenceBanner(urls);
+    }
   }
 
   function renderWizard(cur) {
@@ -534,13 +590,19 @@
   }
 
   // ---- 모달 ----------------------------------------------------------------
-  const modalTimers = {};
   function openModal(id, autoCloseMs) {
     $(id).hidden = false;
     clearTimeout(modalTimers[id]);
     if (autoCloseMs) modalTimers[id] = setTimeout(() => closeModal(id), autoCloseMs);
   }
   function closeModal(id) { $(id).hidden = true; clearTimeout(modalTimers[id]); }
+
+  $("btn-evidence-close").addEventListener("click", () => closeModal("modal-evidence"));
+  $("wizard-evidence").addEventListener("click", () => {      // 작은 사진을 누르면 배너를 다시 연다
+    if (!bannerUrls.length) return;
+    fillEvidenceBanner(bannerUrls);
+    openModal("modal-evidence");
+  });
 
   $("btn-help").addEventListener("click", () => openModal("modal-help", 30000));
   $("btn-help-close").addEventListener("click", () => closeModal("modal-help"));
