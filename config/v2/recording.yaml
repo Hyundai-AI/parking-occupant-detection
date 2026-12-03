@@ -11,3 +11,8 @@ recording:
   queue_size: 16           # 인코딩 대기 큐 (가득 차면 버리고 센다)
   jpeg_quality: 80
   max_side: 640            # 저장 해상도의 긴 변 (px)
+  flush_timeout_s: 0.5     # 동결 때 인코딩 큐를 기다리는 최대 시간
+
+# 동결 구간을 디스크에 저장 (현장 시험 전용). 기본 null = 저장 안 함 (개인정보 E14: RAM 전용)
+# 현장 시험에서만 예: dump_dir: /home/linux/v2_dump
+dump_dir: null

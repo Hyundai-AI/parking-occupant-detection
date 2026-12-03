@@ -24,11 +24,14 @@ class RecordingConfig:
     queue_size: int = 16             # 인코딩 대기 큐. 가득 차면 버리고 센다 (capture 스레드를 막지 않음)
     jpeg_quality: int = 80
     max_side: int = 640              # 저장 해상도의 긴 변 (px). 원본이 더 작으면 그대로
+    flush_timeout_s: float = 0.5     # 동결 때 인코딩 큐가 빌 때까지 기다리는 최대 시간 (v2-freeze 스레드)
 
 
 @dataclass
 class V2Config:
     recording: RecordingConfig = field(default_factory=RecordingConfig)
+    # 동결 구간을 디스크에 저장할 폴더. 현장 시험 전용이며 기본 None(저장 안 함, E14 RAM 전용)
+    dump_dir: str | None = None
 
 
 def _number(v: Any) -> bool:
@@ -46,7 +49,7 @@ def _check_recording(r: RecordingConfig) -> None:
 
     for name in ("small_side", "max_frames", "queue_size", "max_side"):
         positive(name, getattr(r, name), int)
-    for name in ("max_fps", "window_s"):
+    for name in ("max_fps", "window_s", "flush_timeout_s"):
         positive(name, getattr(r, name))
     for name in ("motion_threshold", "tail_s"):
         v = getattr(r, name)
@@ -60,6 +63,8 @@ def _check_recording(r: RecordingConfig) -> None:
 def parse_v2_config(data: dict[str, Any]) -> V2Config:
     cfg = build_dataclass(V2Config, data, "config")
     _check_recording(cfg.recording)
+    if cfg.dump_dir is not None and (not isinstance(cfg.dump_dir, str) or not cfg.dump_dir.strip()):
+        raise ConfigError(f"config.dump_dir: must be a folder path or null, got {cfg.dump_dir!r}")
     return cfg
 
 
