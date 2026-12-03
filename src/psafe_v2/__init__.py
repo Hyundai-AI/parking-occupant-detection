@@ -7,3 +7,4 @@
     node.py     기존 노드에 녹화를 끼운다 (attach_recording)
     __main__    python -m psafe_v2 --config config/field/node_a.yaml
 """
+"""카메라 노드용 v2 확장 기능."""
