@@ -631,3 +631,193 @@ def test_every_drawn_button_is_accepted_in_its_step():
             fsm.current = step
             fsm._outcome = Inspection(NODES, CID, 0.0, TIMEOUT).step(answers(0.0, A="occupied"), 0.0)
             assert fsm.handle(a, fsm.token, 0.0), (step, a)
+
+
+# ---- 미완료 세션 잠금 (lock_unclosed, 트랙 1: docs/V2_FINAL_DESIGN.md §4) ------------------------------
+
+def locked_w(**cfg):
+    """대기 화면에서 start를 눌러 잠긴 Q1에서 시작."""
+    w = W(lock_unclosed=True, **cfg)
+    assert w.fsm.locked and w.step == S.Q1
+    return w
+
+
+def test_lock_t1_start_locks_only_when_enabled():
+    assert not W().fsm.locked                                        # 기본 꺼짐 (L3)
+    assert locked_w().fsm.locked
+
+
+@pytest.mark.parametrize("path", [[], ["q1_no"], ["q1_yes", "pass"], ["q1_yes", "pass", "q2_no"]])
+def test_lock_t3_input_timeout_goes_to_admin_wait_not_standby(path):
+    # Q1 · STAY · PASS_Q2 · Q3에서 무조작 -> 대기 화면이 아니라 관리자 확인 (확인 없이 떠난 세션)
+    w = locked_w()
+    for a in path:
+        w.answer(**ALL_EMPTY) if a == "pass" else w.press(a)
+    w.tick(dt=30.0)
+    assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop" and not w.v.safe
+    assert w.v.wizard.actions == () and w.fsm.nodes_active and w.fsm.locked
+    w.tick(dt=3600.0)
+    assert w.step == S.ADMIN_WAIT                                    # 시간이 지나도 풀리지 않는다
+
+
+def test_lock_t4_stay_home_goes_back_to_q1():
+    w = locked_w()
+    w.press("q1_no")
+    assert w.step == S.STAY and w.v.wizard.actions == ("home",)      # 버튼은 그대로 ("처음으로")
+    assert w.press("home")
+    assert w.step == S.Q1 and w.fsm.locked                           # 처음부터 다시 확인 (대기 화면 아님)
+
+
+def test_lock_t5_call_admin_only_offers_sos_and_rejects_direct_home():
+    w = locked_w(max_retries=1)
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    assert w.step == S.CALL_ADMIN and w.v.wizard.actions == ("sos_yes",)
+    token = w.fsm.token
+    assert not w.press("home")                                       # POST /api/wizard/home 직접 호출도 거부 (L2)
+    assert w.step == S.CALL_ADMIN and w.fsm.token == token
+    assert w.press("sos_yes") and w.step == S.ADMIN_WAIT
+
+
+def test_lock_t6_admin_wait_has_no_buttons_even_after_sos():
+    w = locked_w()
+    w.press("q1_no")
+    assert w.press("sos")                                            # SOS로 와도 같다
+    assert w.step == S.ADMIN_WAIT and w.v.wizard.actions == ()
+    assert not w.press("home") and w.step == S.ADMIN_WAIT
+
+
+def test_lock_sos_keeps_unclosed_reason():
+    w = locked_w()
+    w.tick(dt=30.0)
+    assert w.v.wizard.reason == "unclosed_loop"
+    assert w.press("sos")                                            # 받기만 하고 잠금 전용 사유는 그대로
+    assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop"
+
+
+@pytest.mark.parametrize("end", ["permit", "cancel", "admin_reset"])
+def test_lock_t7_only_normal_end_or_admin_reset_unlocks(end):
+    w = locked_w()
+    if end == "admin_reset":
+        w.tick(dt=30.0)
+        assert w.step == S.ADMIN_WAIT
+        assert w.press("admin_reset", token=None)
+    else:
+        w.press("q1_yes")
+        w.answer(**ALL_EMPTY)
+        if end == "permit":
+            w.press("q2_yes")
+            w.tick(dt=9.1)                                          # 주차 안내 3단계 뒤
+        else:
+            w.press("q2_no")
+            w.press("q3_yes")
+            w.tick(dt=3.1)                                          # 취소 안내 뒤
+    assert w.step == S.STANDBY and not w.fsm.locked and not w.fsm.nodes_active
+    w.press("start")
+    assert w.fsm.locked                                              # 다음 이용자도 다시 잠근다
+
+
+def test_lock_q3_no_back_to_q1_stays_locked():
+    w = locked_w()
+    w.press("q1_yes")
+    w.answer(**ALL_EMPTY)
+    w.press("q2_no")
+    w.press("q3_no")
+    assert w.step == S.Q1 and w.fsm.locked
+    w.tick(dt=30.0)
+    assert w.step == S.ADMIN_WAIT
+
+
+def test_lock_m7_q2_yes_at_deadline_locks_instead_of_permit():
+    # 마감 시각에 도착한 q2_yes: handle()이 먼저 시간 초과를 적용 -> 잠겨 ADMIN_WAIT, 입력은 바뀐 token으로 무시
+    w = locked_w()
+    w.press("q1_yes")
+    w.answer(**ALL_EMPTY)
+    assert w.step == S.PASS_Q2
+    token, deadline = w.fsm.token, w.fsm._entered_at + 30.0
+    assert not w.fsm.handle("q2_yes", token, deadline)
+    assert w.fsm.current == S.ADMIN_WAIT and w.fsm.locked
+    v = w.fsm.step(LIVE, {}, deadline)
+    assert v.wizard.reason == "unclosed_loop" and not v.wizard.permit
+
+
+def test_lock_off_keeps_old_behavior():
+    # L3: 꺼져 있으면 무조작 -> 대기, CALL_ADMIN·ADMIN_WAIT의 처음으로 -> 대기
+    w = W(max_retries=1)
+    w.press("q1_yes")
+    w.answer(A="occupied")
+    assert w.v.wizard.actions == ("sos_yes", "home") and not w.fsm.locked
+    assert w.press("home") and w.step == S.STANDBY
+
+
+def test_lock_property_no_path_to_standby_while_locked():
+    """L1: 잠금 중에는 admin_reset을 빼고 어떤 버튼·어떤 순서·어떤 시간 경과로도 대기 화면에 갈 수 없다.
+    대기 화면에 도착했다면 직전 단계는 주차 안내(PERMIT)나 취소 안내(CANCELLED)여야 한다 (정상 종료).
+    관리자 단계도 빠져나갈 수 없다: 잠긴 ADMIN_WAIT는 그대로, 잠긴 CALL_ADMIN은 ADMIN_WAIT로만."""
+    import random
+    from psafe.hub.wizard import WizardAction
+    actions = [a.value for a in WizardAction if a != WizardAction.ADMIN_RESET] + ["bogus"]
+    rng = random.Random(20261203)
+    seen_steps, normal_ends = set(), 0
+    for _ in range(300):
+        w = locked_w(max_retries=rng.choice([1, 2, 3]))
+        for _ in range(60):
+            before, was_locked = w.step, w.fsm.locked
+            r = rng.random()
+            if r < 0.5:
+                tok = rng.choice(["current", "current", "current", None, w.fsm.token - 1])
+                drawn = list(w.v.wizard.actions)                     # 대개 화면 버튼, 가끔 아무 요청 (직접 POST)
+                w.press(rng.choice(drawn) if drawn and rng.random() < 0.7 else rng.choice(actions), token=tok)
+            elif r < 0.8 and w.fsm.confirm_id is None:
+                w.tick()                                             # 검사 중이 아니면 노드 답이 없다
+            elif r < 0.65:
+                w.answer(**ALL_EMPTY)
+            elif r < 0.72:
+                w.answer(A="occupied")
+            elif r < 0.8:
+                w.answer(A="fault", B="empty", RGB="empty")           # 확인 불가 -> WARN_UNKNOWN
+            else:
+                w.tick(dt=rng.choice([0.2, 1.0, 3.1, 9.5, 29.9, 30.0, 600.0]))
+            seen_steps.add(w.step)
+            if was_locked and before == S.ADMIN_WAIT:
+                assert w.step == S.ADMIN_WAIT, w.step                # admin_reset은 이 시험에서 보내지 않는다
+            if was_locked and before == S.CALL_ADMIN:
+                assert w.step in (S.CALL_ADMIN, S.ADMIN_WAIT), w.step
+            assert w.v.wizard.permit == (w.step == S.PERMIT)          # I1 유지
+            if w.fsm.locked and w.step == S.ADMIN_WAIT:               # L2를 매 입력마다
+                assert w.v.wizard.actions == ()
+            if w.fsm.locked and w.step == S.CALL_ADMIN:
+                assert w.v.wizard.actions == ("sos_yes",)
+            if was_locked and w.step == S.STANDBY:
+                assert before in (S.PERMIT, S.CANCELLED), (before, w.step)
+                normal_ends += 1
+                assert not w.fsm.locked
+                w.press("start")
+    assert normal_ends > 0                                           # 정상 종료 경로도 실제로 지나갔다
+    assert {S.ADMIN_WAIT, S.CALL_ADMIN, S.STAY, S.PASS_Q2, S.Q3, S.PERMIT, S.CANCELLED,
+            S.WARN_OCCUPIED, S.WARN_UNKNOWN} <= seen_steps
+
+
+def test_lock_every_drawn_button_is_accepted():
+    # 잠금 중 화면에 그리는 버튼은 모두 받아들인다 (그린 버튼이 거부되는 화면이 없게)
+    from psafe.hub.wizard import _BUTTONS
+    for step in _BUTTONS:
+        fsm = WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True), TIMEOUT, first_confirm_id=CID)
+        fsm.current, fsm.locked = step, True
+        fsm._outcome = Inspection(NODES, CID, 0.0, TIMEOUT).step(answers(0.0, A="occupied"), 0.0)
+        for a in fsm._buttons(step):
+            f2 = WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True), TIMEOUT, first_confirm_id=CID)
+            f2.current, f2.locked, f2._outcome = step, True, fsm._outcome
+            assert f2.handle(a, f2.token, 0.0), (step, a)
+
+
+def test_lock_config_validated():
+    from psafe.common.config import ConfigError
+    assert _hub(wizard={"enabled": True, "lock_unclosed": True}).hub.wizard.lock_unclosed is True
+    assert _hub(wizard={"enabled": True}).hub.wizard.lock_unclosed is False
+    with pytest.raises(ConfigError, match="lock_unclosed"):
+        _hub(wizard={"lock_unclosed": "yes"})
+    with pytest.raises(ConfigError, match="start_screen"):
+        _hub(wizard={"lock_unclosed": True, "start_screen": False})
+    with pytest.raises(ValueError, match="start_screen"):            # 설정 파일을 거치지 않고 직접 만들 때도
+        WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True, start_screen=False), TIMEOUT)
