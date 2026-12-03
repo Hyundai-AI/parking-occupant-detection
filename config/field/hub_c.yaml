@@ -20,9 +20,12 @@ hub:
   metrics_interval_s: 5
   wizard:
     enabled: true
-    max_retries: 3                 # 잠정. 감지·확인 불가 합산 연속 3회(재검사 2회) 또는 SOS에서 관리자 호출. 조건 확정은 TODO.
-    input_timeout_s: 30.0          # 잠정. PASS_Q2 진입 후 30초에 Q1로 돌아간다. 그 시각에 온 '예'는 받지 않는다.
-    permit_hold_s: 10.0            # 잠정. 입고 허가 유지 시간
+    start_screen: true             # 대기 화면(STANDBY, "화면을 눌러 시작") 사용. false면 Q1이 시작 화면
+    max_retries: 3                 # 잠정. 감지·확인 불가 합산 연속 3회째(재검사 2회)에 "SOS 관리자 호출?". 조건 확정은 TODO
+    input_timeout_s: 30.0          # 잠정. Q1·STAY·PASS_Q2·Q3 진입 후 30초에 대기 화면으로. 그 시각에 온 입력은 받지 않는다
+    parking_step_s: 3.0            # 주차 안내 문구 간격 (탐색 -> A1 진행 -> 완료 -> 대기)
+    parking_zone: A1               # 시연용 주차 구역 이름
+    notice_s: 3.0                  # "주차를 취소하였습니다" 표시 시간
 
 outputs:
   - name: console

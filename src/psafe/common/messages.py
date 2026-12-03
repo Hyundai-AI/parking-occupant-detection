@@ -1,7 +1,7 @@
 """보드 간 메시지 (DESIGN.md §7.4.4). 순수 로직: 소켓도 시계도 만지지 않는다.
 
     A/B -> C   Report   200 ms마다. 그 노드의 최신 판단 + CONFIRM 진행 상황
-    C -> A/B   Control  200 ms마다. 현재 confirm_id
+    C -> A/B   Control  200 ms마다. 현재 confirm_id + 카메라 추론을 돌릴지(active)
 
 형식: UTF-8 JSON 객체 1개 = UDP 데이터그램 1개. 필드 집합은 정확히 일치해야
 한다 (빠진 필드·모르는 필드 모두 거부). 형식을 바꾸면 PROTOCOL_VERSION을 올린다.
@@ -20,6 +20,11 @@ v3 (2026-11-30):
     누적 진입 인원, int | None)을 선택 필드로 추가한다.
     C가 UDP 리셋 명령을 보낼 필요 없이 스냅샷과의 차이로 순(net) 퇴장 인원과 재탑승을 계산한다.
 
+v4 (2026-12-02):
+  * 노드 휴면·기동 (터치 위저드 대기 화면): Control에 active(bool)를 추가한다. C는 대기(STANDBY) 동안
+    false, 이용자가 화면을 눌러 시작하면 true를 보낸다. 노드는 false 동안 추론을 쉬고(모델은 메모리에
+    둔 채) state=INIT, reason=standby로 보고한다. C가 무응답이면 노드는 true로 간주한다 (스스로 판단 유지).
+
 규칙 검사는 데이터 클래스 생성 시점(__post_init__)에 한 번만 한다. 그래서
   * 잘못된 메시지는 만들 수조차 없고 (encode 전에 ValueError)
   * decode도 같은 검사를 거친다 (보내는 쪽과 받는 쪽 규칙이 어긋날 수 없다).
@@ -34,7 +39,7 @@ from typing import Any
 
 from psafe.common.packets import State
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 MAX_MESSAGE_BYTES = 640          # 실제 Report v3는 ~300 B, 최악 최대 길이(~522 B)도 수용하되 1 KB 미만 유지
 MAX_SEQ = 2**53 - 1              # JSON 숫자가 정밀도를 잃지 않는 범위
 MAX_COUNT = 999
@@ -159,23 +164,28 @@ class Control:
     boot: str
     seq: int
     confirm_id: int | None          # 진행 중이거나 유지 중인 확인 번호. 새 확인을 시작할 때만 바뀐다
+    active: bool = True             # 카메라 추론을 돌릴지. false = 휴면 (C의 대기 화면). v4
 
     TYPE = "control"
 
     def __post_init__(self) -> None:
         _header(self.node, self.boot, self.seq)
         _opt_int("confirm_id", self.confirm_id, 0, MAX_SEQ)
+        if type(self.active) is not bool:
+            raise ValueError(f"active must be a bool, got {self.active!r}")
+        if self.confirm_id is not None and not self.active:
+            raise ValueError("confirm_id needs active=true (a sleeping node cannot inspect)")
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "v": PROTOCOL_VERSION, "type": self.TYPE,
             "node": self.node, "boot": self.boot, "seq": self.seq,
-            "confirm_id": self.confirm_id,
+            "confirm_id": self.confirm_id, "active": self.active,
         }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Control":
-        return cls(d["node"], d["boot"], d["seq"], d["confirm_id"])
+        return cls(d["node"], d["boot"], d["seq"], d["confirm_id"], d["active"])
 
 
 Message = Report | Control
@@ -188,7 +198,7 @@ _FIELDS = {
          "evidence_age_ms", "confirm_id", "confirm", "echo_seq", "echo_hold_ms",
          "car_present", "exit_total", "enter_total"]
     ),
-    Control.TYPE: frozenset(["v", "type", "node", "boot", "seq", "confirm_id"]),
+    Control.TYPE: frozenset(["v", "type", "node", "boot", "seq", "confirm_id", "active"]),
 }
 _CRC_KEY = b',"crc":'
 _CRC_TAIL = re.compile(rb"(0|[1-9][0-9]{0,9})\}")

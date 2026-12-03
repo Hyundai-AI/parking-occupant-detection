@@ -6,8 +6,8 @@
   "display": {
     "level": "IDLE",
     "color": "green",
-    "title": "입고를 시작합니다",
-    "message": "차량에서 떨어져 주세요.",
+    "title": "A1 구역으로 주차 진행하겠습니다",
+    "message": "차량에서 떨어져 주십시오.",
     "action": null
   },
   "voice": {
@@ -20,7 +20,7 @@
   },
   "verdict": {
     "kind": "EMPTY",
-    "reason": "confirmed"
+    "reason": "parking_go"
   },
   "nodes": [
     {
@@ -60,7 +60,7 @@
     "token": 7,
     "failures": 0,
     "max_retries": 3,
-    "reason": "confirmed",
+    "reason": "parking_go",
     "actions": [],
     "occupied_nodes": [],
     "unknown_nodes": [],

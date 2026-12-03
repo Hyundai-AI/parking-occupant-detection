@@ -45,9 +45,15 @@ class WizardConfig:
     D의 Q1 '예'를 받을 때만 검사한다. CycleFSM과 함께 켤 수 없다.
     수치는 잠정값이다: 추후 실제 출처를 찾아 반드시 반영할 것 (SCENARIOS §5)."""
     enabled: bool = False
+    # 대기 화면(STANDBY) 사용. True면 시작·복귀 지점이 STANDBY("화면을 눌러 시작")이고, 화면을 눌러야 Q1이 된다.
+    # False면 예전처럼 Q1이 시작·복귀 지점이다 (Q1 무조작 시간 초과 없음)
+    start_screen: bool = True
     max_retries: int = 3               # 최초 검사 포함 연속 실패 횟수가 이 값이 되면 CALL_ADMIN (= 재검사 2회)
-    input_timeout_s: float = 30.0      # PASS_Q2에서 입력이 없으면 Q1으로 (버튼 입력 시각 기준)
-    permit_hold_s: float = 10.0        # PERMIT 유지 시간. 지나면 Q1으로
+    # 무조작 시간 초과 (버튼 입력 시각 기준). Q1(start_screen일 때) · STAY · PASS_Q2 · Q3 -> 대기
+    input_timeout_s: float = 30.0
+    parking_step_s: float = 3.0        # 주차 안내(탐색 -> 진행 -> 완료) 문구 간격. 완료 문구 뒤 같은 시간이 지나면 대기로
+    parking_zone: str = "A1"           # 주차 안내에 쓰는 구역 이름 (시연용 고정값)
+    notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
 
 
 @dataclass
@@ -97,9 +103,14 @@ def parse_hub_config(data: dict[str, Any]) -> HubAppConfig:
 
 
 def _check_wizard(w: WizardConfig) -> None:
-    if not isinstance(w.max_retries, int) or isinstance(w.max_retries, bool) or w.max_retries < 1:
+    v = w.max_retries
+    if not isinstance(v, int) or isinstance(v, bool) or v < 1:
         raise ConfigError("config.hub.wizard.max_retries: must be an int >= 1")
-    for k in ("input_timeout_s", "permit_hold_s"):
+    if not isinstance(w.start_screen, bool):
+        raise ConfigError("config.hub.wizard.start_screen: must be true or false")
+    if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:
+        raise ConfigError("config.hub.wizard.parking_zone: must be a short text (1..8 chars), e.g. A1")
+    for k in ("input_timeout_s", "parking_step_s", "notice_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
 

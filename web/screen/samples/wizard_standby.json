@@ -1,0 +1,71 @@
+{
+  "v": 1,
+  "seq": 200,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "STANDBY",
+  "display": {
+    "level": "OFF",
+    "color": "off",
+    "title": "기계식 주차장",
+    "message": "화면을 터치하면 센서 탐색 및 주차가 시작됩니다.",
+    "action": null
+  },
+  "voice": {
+    "name": null,
+    "seq": 0
+  },
+  "signal": {
+    "light": "off",
+    "permit": false
+  },
+  "verdict": {
+    "kind": "CHECKING",
+    "reason": "standby"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "INIT",
+      "count": 0,
+      "reason": "standby",
+      "evidence_age_ms": null
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "INIT",
+      "count": 0,
+      "reason": "standby",
+      "evidence_age_ms": null
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "INIT",
+      "count": 0,
+      "reason": "standby",
+      "evidence_age_ms": null
+    }
+  ],
+  "estimate": {
+    "interior": null,
+    "exterior": null
+  },
+  "wizard": {
+    "step": "STANDBY",
+    "token": 7,
+    "failures": 0,
+    "max_retries": 3,
+    "reason": "standby",
+    "actions": [
+      "start"
+    ],
+    "occupied_nodes": [],
+    "unknown_nodes": [],
+    "evidence": []
+  }
+}

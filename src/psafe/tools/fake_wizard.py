@@ -4,7 +4,7 @@
     python -m psafe.tools.fake_wizard --wifi field    (현장 Wi-Fi 지연 흉내: 한 방향 0.3~0.6초, 왕복 약 0.8초)
     브라우저: http://127.0.0.1:8080/     Pi D: python3 deploy/pi_d/app_kiosk.py --server http://<이 PC IP>:8080
 
-화면의 버튼으로 Q1·Q2를 진행하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
+화면을 눌러 시작(대기 화면 -> Q1)한 뒤 버튼으로 Q1·Q2를 진행하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
 노드는 UDP 보고(Report)만 흉내 내고, 나머지는 실기와 같은 코드가 돈다:
 
     [키] 가짜 노드 -> 모의 네트워크(지연) -> 실제 Hub(수신·왕복 시간·Aggregator·WizardFSM)
@@ -63,6 +63,10 @@ class WizardNodeSim:
             return None
         c = self.last_control
         cid = None if c is None else c.confirm_id
+        if c is not None and not c.active:                     # C 대기 화면: 실제 노드처럼 추론을 쉰다
+            self.seq += 1
+            return Report(self.name, "sim-" + self.name, self.seq, State.INIT, False, 0, "standby", None,
+                          None, None, c.seq, 0)
         state, count, reason, age = {
             "clear": (State.CLEAR, 0, "clear", 300),
             "slow": (State.CLEAR, 0, "clear", 300),
@@ -103,7 +107,7 @@ def hub_config(bind: str, static_dir: str) -> dict:
             "node": "C", "bind": f"{HUB_ADDR[0]}:{HUB_ADDR[1]}",
             "nodes": [{"name": n, "address": f"{a[0]}:{a[1]}"} for n, a in NODE_ADDRS.items()],
             "heartbeat_ms": 200, "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-            "wizard": {"enabled": True, "max_retries": 3, "input_timeout_s": 30.0, "permit_hold_s": 10.0},
+            "wizard": {"enabled": True, "max_retries": 3, "input_timeout_s": 30.0},
         },
         "outputs": [{"name": "console", "options": {}},
                     {"name": "state_server", "options": {"bind": bind, "static_dir": static_dir}}],

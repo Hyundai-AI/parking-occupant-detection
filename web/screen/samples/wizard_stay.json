@@ -1,0 +1,71 @@
+{
+  "v": 1,
+  "seq": 209,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "STAY",
+  "display": {
+    "level": "WARNING",
+    "color": "yellow",
+    "title": "승강기를 이용할 수 없습니다",
+    "message": "사람이 있으면 이용할 수 없습니다.",
+    "action": null
+  },
+  "voice": {
+    "name": null,
+    "seq": 0
+  },
+  "signal": {
+    "light": "yellow",
+    "permit": false
+  },
+  "verdict": {
+    "kind": "CHECKING",
+    "reason": "not_ready"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 340.0
+    }
+  ],
+  "estimate": {
+    "interior": 0,
+    "exterior": 0
+  },
+  "wizard": {
+    "step": "STAY",
+    "token": 7,
+    "failures": 0,
+    "max_retries": 3,
+    "reason": "not_ready",
+    "actions": [
+      "home"
+    ],
+    "occupied_nodes": [],
+    "unknown_nodes": [],
+    "evidence": []
+  }
+}

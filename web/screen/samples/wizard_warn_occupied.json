@@ -6,8 +6,8 @@
   "display": {
     "level": "BLOCKED",
     "color": "red",
-    "title": "차량 안에서 무언가 감지되었습니다",
-    "message": "차량 안을 직접 확인한 뒤 '확인했습니다'를 눌러 주세요. 다시 검사합니다.",
+    "title": "사람이 감지되었습니다!",
+    "message": "승강기 이용을 중단합니다.",
     "action": "check_inside"
   },
   "voice": {
@@ -63,7 +63,7 @@
     "reason": "person_B",
     "actions": [
       "recheck",
-      "cancel"
+      "q1_no"
     ],
     "occupied_nodes": [
       "B"

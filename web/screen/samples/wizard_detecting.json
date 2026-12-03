@@ -6,8 +6,8 @@
   "display": {
     "level": "WARNING",
     "color": "yellow",
-    "title": "차량 내부를 확인하고 있습니다",
-    "message": "잠시만 기다려 주세요.",
+    "title": "승강기 내부의 인원을 파악하고 있습니다",
+    "message": "잠시만 기다려주십시오.",
     "action": null
   },
   "voice": {

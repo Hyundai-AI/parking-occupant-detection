@@ -22,6 +22,8 @@ html, body {
 #root.lv-green  { --c: #10b981; --c-soft: rgba(16, 185, 129, 0.14); --c-line: rgba(16, 185, 129, 0.65); background: #06140f; }
 #root.lv-yellow { --c: #f59e0b; --c-soft: rgba(245, 158, 11, 0.14); --c-line: rgba(245, 158, 11, 0.65); background: #141006; }
 #root.lv-red    { --c: #ef4444; --c-soft: rgba(239, 68, 68, 0.14);  --c-line: rgba(239, 68, 68, 0.65);  background: #160a0c; }
+/* 대기 화면(신호등 끔). 배경은 대기 화면과 같은 어두운 색: 밝은 색을 두면 터치 직후 배경색 전환(0.25초) 동안 흰 화면이 비친다 */
+#root.lv-off    { --c: #94a3b8; --c-soft: rgba(148, 163, 184, 0.10); --c-line: rgba(148, 163, 184, 0.45); background: #2d3748; transition: none; }
 
 svg.ic { width: 22px; height: 22px; flex: none; }
 svg.ic-big { width: 92px; height: 92px; flex: none; color: var(--c); }
@@ -41,6 +43,9 @@ svg.ic-red { color: #ef4444; }
 .btn:active { transform: scale(0.97); }
 .btn-ghost { background: #1f2937; border-color: #4b5563; }
 .btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); }
+/* 관리자 확인 단계(CALL_ADMIN): SOS를 누르도록 눈에 띄게 */
+.btn-sos.sos-hint { animation: sos-pulse 1.4s ease-in-out infinite; }
+@keyframes sos-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.35); } }
 .btn-wide { flex: 1; padding: 15px 20px; font-size: 18px; }
 .btn-blue { background: #2563eb; }
 .btn-gray { background: #374151; }
@@ -70,20 +75,41 @@ svg.ic-red { color: #ef4444; }
 /* ---- 터치 위저드 (큰 버튼, DEC-006) ---- */
 .wizard { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
 .wizard[hidden], .wizard-notice[hidden] { display: none; }
+.wizard-prompt { font-size: 30px; font-weight: 900; color: #fff; text-align: center; }
+.wizard-prompt:empty { display: none; }
 .wizard-info { min-height: 22px; font-size: 18px; font-weight: 700; color: #e5e7eb; text-align: center; }
 .wizard-info:empty { display: none; }
 .wizard-info.busy::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: wiz-dots 1.2s steps(4) infinite; }
 @keyframes wiz-dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 /* 탐지 근거 사진 (감지 박스만 자른 것). 사진이 없으면 칸 자체를 숨긴다 */
-.wizard-evidence { display: flex; gap: 12px; justify-content: center; }
+/* 탐지 근거 사진 카드: 사진이 있으면 요청 사항(파란 카드)을 감추고 그 자리에 나온다. 빨간 상태 카드 크기는 그대로 */
+.card-evidence { display: none; flex: 0.8; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 16px;
+  border-color: #ef4444; background: rgba(239, 68, 68, 0.10); cursor: pointer; min-width: 0; }
+#body.has-evidence .card-evidence { display: flex; }
+#body.has-evidence .card-action { display: none; }
+.evidence-label { font-size: 17px; font-weight: 900; color: #fca5a5; text-align: center; }
+.evidence-hint { font-size: 14px; font-weight: 700; color: #fecaca; text-align: center; opacity: 0.85; }
+.wizard-evidence { flex: 1; min-height: 0; display: flex; gap: 10px; justify-content: center; align-items: center; }
 .wizard-evidence[hidden] { display: none; }
-.wizard-evidence img { height: 150px; max-width: 260px; object-fit: contain; border: 3px solid #ef4444; border-radius: 10px; background: #000; }
+.wizard-evidence img { height: 100%; min-width: 0; max-width: 100%; flex: 0 1 auto; object-fit: contain;
+  border: 3px solid #ef4444; border-radius: 12px; background: #000; }
+
+/* ---- 사람 감지 사진 배너: 감지 결과마다 한 번 자동으로 열고, 이용자가 닫는다 ---- */
+.modal-box.modal-evidence { width: 900px; border-color: #ef4444; gap: 12px; padding: 22px 26px; }
+.modal-evidence .modal-head { color: #f87171; }
+.evidence-banner-text { margin: 0; font-size: 19px; line-height: 1.45; color: #f3f4f6; text-align: center; }
+.evidence-banner-photos { display: flex; gap: 16px; justify-content: center; align-items: flex-end; width: 100%; }
+.evidence-banner-photos figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.evidence-banner-photos img { height: 270px; max-width: 400px; object-fit: contain; border: 4px solid #ef4444; border-radius: 14px; background: #000; }
+.evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
+.evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
 .wizard-buttons:empty { display: none; }
 .btn-wiz { flex: 1; min-height: 78px; font-size: 28px; font-weight: 900; border-radius: 18px; }
 .btn-wiz:disabled { opacity: 0.45; }
 .btn-go { background: #2563eb; border-color: #60a5fa; }
 .btn-small { flex: 0 0 auto; min-height: 48px; font-size: 16px; font-weight: 700; }
+.btn-wiz.btn-red { background: #dc2626; border-color: #f87171; }
 .wizard-notice { font-size: 18px; font-weight: 800; color: #fecaca; background: #7f1d1d; border-radius: 12px; padding: 8px 14px; text-align: center; }
 
 /* ---- 카메라별 상태 (debug) ---- */
@@ -142,3 +168,46 @@ svg.ic-red { color: #ef4444; }
 .hi-blue   { border-left-color: #3b82f6; } .hi-blue .help-h   { color: #60a5fa; }
 .hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
 .hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
+
+/* ---- 검사 중 (DETECTING): 로고 + 로딩 ---- */
+.card-loading { flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
+.card-loading[hidden] { display: none; }
+.loading-logo { height: 46px; border-radius: 6px; }
+.spinner {
+  width: 64px; height: 64px; border-radius: 50%; margin-top: 6px;
+  border: 7px solid rgba(255, 255, 255, 0.15); border-top-color: var(--c);
+  animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-label { font-size: 14px; font-weight: 800; letter-spacing: 4px; color: var(--c); }
+.loading-label::after { content: ""; display: inline-block; width: 1.4em; text-align: left; animation: wiz-dots 1.2s steps(4) infinite; }
+.loading-title { margin: 4px 0 0; font-size: 34px; font-weight: 900; color: #fff; line-height: 1.25; }
+.loading-message { margin: 0; font-size: 22px; color: #e5e7eb; }
+
+/* ---- 대기 화면 (STANDBY): 시안 2026-12-02의 카드 부분을 화면 전체로. 모달(10)·멈춤 덮개(30) 아래, 나머지 위 ---- */
+.idle-view { position: absolute; inset: 0; z-index: 5; background: #2d3748; cursor: pointer; }
+.idle-card {
+  position: relative; width: 100%; height: 100%;
+  background: radial-gradient(ellipse 340px 210px at 50% 48%, #33445a 0%, #2d3748 70%);
+  display: flex; flex-direction: column; align-items: center; color: #e2e8f0;
+}
+.idle-view[hidden] { display: none; }
+.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 26px 30px 0; }
+.idle-pill { display: flex; align-items: center; gap: 10px; background: #4a5568; border-radius: 12px; padding: 7px 16px; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; }
+.idle-dot { width: 11px; height: 11px; border-radius: 50%; background: #4ade80; }
+.idle-pill.warn .idle-dot { background: #fbbf24; }
+.idle-clockbox { display: flex; align-items: center; gap: 10px; background: #3b4759; border-radius: 6px; padding: 9px 16px; }
+.idle-clockbox svg.ic { color: #cbd5e1; width: 20px; height: 20px; }
+.idle-clock { font-family: monospace; font-size: 22px; font-weight: 800; color: #f1f5f9; }
+.idle-sep { width: 1px; height: 20px; background: #64748b; }
+.idle-health { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 800; color: #4ade80; }
+.idle-health svg.ic { width: 20px; height: 20px; }
+.idle-health.warn { color: #fbbf24; }
+.idle-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.idle-logo { width: 400px; border-radius: 2px; }
+.idle-title { font-size: 40px; font-weight: 900; color: #f8fafc; letter-spacing: 2px; margin-top: 6px; }
+.idle-sub { font-size: 14px; font-weight: 700; letter-spacing: 2.5px; color: #94a3b8; }
+.idle-hint { background: #3f4a5c; border-radius: 10px; padding: 12px 34px; text-align: center; margin-bottom: 30px; }
+.idle-hint-ko { font-size: 22px; font-weight: 900; color: #f8fafc; }
+.idle-hint-en { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fcd34d; margin-top: 4px; }
+.idle-site { position: absolute; left: 34px; bottom: 30px; font-size: 13px; font-weight: 700; color: #94a3b8; }

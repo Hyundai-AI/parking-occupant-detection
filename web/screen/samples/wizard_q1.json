@@ -7,7 +7,7 @@
     "level": "WARNING",
     "color": "yellow",
     "title": "사람이 모두 내렸습니까?",
-    "message": "차량 안에 남은 사람이 없는지 확인한 뒤 눌러 주세요.",
+    "message": "차량 안을 확인해 주십시오.",
     "action": null
   },
   "voice": {

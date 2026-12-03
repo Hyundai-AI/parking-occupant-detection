@@ -68,8 +68,8 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 현재 상태를 한 번 조회 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. 화면은 `EventSource`로 직접 연결하며, 최초 연결과 재연결 때 SSE로 최신 상태를 받음 |
-| `POST /api/wizard/<action>` | JSON | 위저드 버튼과 화면의 `wizard.token`을 전달. 요청·응답 및 중복 처리는 [COMM_PROTOCOL.md §9.1](COMM_PROTOCOL.md#91-d--c-이용자-요청-http-post) |
-| `POST /api/sos` | JSON | 별도 SOS 버튼. 위저드 활성 시 관리자 호출(`CALL_ADMIN`)로 전환, 비활성 시 501 (§5) |
+| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `q1_yes` `q1_no` `recheck` `q2_yes` `q2_no` `q3_yes` `q3_no` `sos_yes` `home` `sos` `admin_reset`(관리 도구, token 없이 어디서든 처음으로). 본문 `{"token": <화면에 있던 wizard.token>}`. 요청·응답 및 중복 처리는 [COMM_PROTOCOL.md §9.1](COMM_PROTOCOL.md#91-d--c-이용자-요청-http-post) |
+| `POST /api/sos` | JSON | 별도 SOS 버튼. 위저드 활성 시 `wizard/sos`와 같음(관리자 대기 `ADMIN_WAIT`로 전환), 비활성 시 501 (§5) |
 
 ### SSE를 쓰는 이유
 - 상태는 서버 → 화면 한 방향으로 보냅니다. 브라우저의 `EventSource`는 끊기면 자동으로 다시 연결합니다.
@@ -165,7 +165,7 @@ data: {"v":1,"seq":1234,...}
 
 ```json
 "wizard": {
-  "step": "WARN_OCCUPIED",            // Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
+  "step": "WARN_OCCUPIED",            // STANDBY · Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
   "token": 7,                         // 상태가 바뀔 때마다 1씩 오름. 버튼을 누를 때 그대로 돌려보낸다
   "failures": 1, "max_retries": 3,    // 최초 포함 연속 실패 횟수 / 한도 (한도에 닿으면 CALL_ADMIN)
   "reason": "person_B",
@@ -175,7 +175,7 @@ data: {"v":1,"seq":1234,...}
 }
 ```
 
-- `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
+- `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·STAY·검사 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
 - 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.
@@ -187,7 +187,6 @@ data: {"v":1,"seq":1234,...}
 | 값 | 뜻 |
 |---|---|
 | `check_inside` | 차량 내부를 확인해 주세요 |
-| `open_window` | 유리창을 내려 주세요 |
 | `call_admin` | 관리자 확인 대기 안내 |
 | `null` | 요청 없음 |
 
@@ -210,13 +209,22 @@ data: {"v":1,"seq":1234,...}
 
 | `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|
+| `STANDBY` | **`OFF` / `off`** (신호등 끔) | 기계식 주차장 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
 | `Q1` | `WARNING` / `yellow` | 사람이 모두 내렸습니까? | `null` | — (새 녹음 필요) | `false` |
-| `DETECTING` | `WARNING` / `yellow` | 차량 내부를 확인하고 있습니다 | `null` | `checking` | `false` |
-| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다 | `null` | `confirmed` | `false` |
-| `PERMIT` | `IDLE` / `green` | 입고를 시작합니다 | `null` | — | **`true`** |
-| `WARN_OCCUPIED` | `BLOCKED` / `red` | 차량 안에서 무언가 감지되었습니다 | `check_inside` | `occupied` | `false` |
-| `WARN_UNKNOWN` | `BLOCKED` / `red` | 차량 내부를 확인할 수 없습니다 | `open_window` | `unknown` | `false` |
-| `CALL_ADMIN` | `BLOCKED` / `red` | 관리자의 확인이 필요합니다 | `call_admin` | — | `false` |
+| `STAY` | `WARNING` / `yellow` | 승강기를 이용할 수 없습니다 (사람이 있으면 이용할 수 없음) | `null` | — | `false` |
+| `DETECTING` | `WARNING` / `yellow` | 승강기 내부의 인원을 파악하고 있습니다 (로고 + 로딩 배치) | `null` | `checking` | `false` |
+| `PASS_Q2` | `IDLE` / `green` | 사람이 감지되지 않았습니다! (+ 화면 질문 "주차하시겠습니까?") | `null` | `confirmed` | `false` |
+| `Q3` | `WARNING` / `yellow` | 정말 주차를 취소하시겠습니까? | `null` | — | `false` |
+| `PERMIT` | `IDLE` / `green` | 빈 주차 공간을 탐색 중입니다 → {구역} 구역으로 주차 진행하겠습니다 → {구역} 구역에 주차를 완료하였습니다 | `null` | — | **`true`** |
+| `CANCELLED` | `WARNING` / `yellow` | 주차를 취소하였습니다 | `null` | — | `false` |
+| `WARN_OCCUPIED` | `BLOCKED` / `red` | 사람이 감지되었습니다! (+ 화면 질문 "사람이 모두 내렸습니까?") | `check_inside` | `occupied` | `false` |
+| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 | `check_inside` | `unknown` | `false` |
+| `CALL_ADMIN` | `BLOCKED` / `red` | SOS 관리자 호출하시겠습니까? | `call_admin` | — | `false` |
+| `ADMIN_WAIT` | `BLOCKED` / `red` | 관리자 확인을 기다리고 있습니다 | `call_admin` | — | `false` |
+
+설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다(2026-12-02). 유리창 개방 안내·`open_window`는 없앴다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(시안 2026-12-02, 이미지 `web/screen/assets/hyundai_aic_logo.png`), `DETECTING`은 로고 + 로딩, 나머지는 상태 카드 + 버튼(사람 감지 뒤 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서는 근거 사진 포함). 버튼 위 질문(`PASS_Q2`·`WARN_*`)과 버튼 문구만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
+
+신호등 `off`는 위저드 `STANDBY`에서만 규격이 허용한다. GPIO LED는 세 색을 모두 끄고, ESP32는 `INIT + N`(허가 없음)으로 보낸다. D가 C의 메시지를 믿을 수 없으면 꺼 둔 상태에서도 빨강을 켠다.
 
 규칙
 
@@ -246,8 +254,8 @@ data: {"v":1,"seq":1234,...}
 | `checking.json` | 사람이 사라졌고 확인 중 |
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
-| `rgb_lost.json` | RGB 카메라 무응답 예시. `estimate.exterior: null` |
-| `wizard_*.json` (7개) | 위저드 단계별 예시 `q1` · `detecting` · `pass_q2` · `permit` · `warn_occupied` · `warn_unknown` · `call_admin`. 시연 모드(`?demo=1`) 키 `q w e r t y u` |
+| `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
+| `wizard_*.json` (12개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_unknown` · `call_admin` · `admin_wait`. 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t y u o` |
 
 ---
 
@@ -282,8 +290,8 @@ data: {"v":1,"seq":1234,...}
 | 상태 | 화면 동작 | 코드 |
 |---|---|---|
 | 구현됨(PR #33) | Q1에서 바로 시작합니다. Q1·Q2 응답, 경고의 재검사·취소, 관리자 초기화 버튼은 C의 `wizard.actions` 순서로 표시합니다. 검사 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `renderWizard()`·`wizardInfoText()`·`pressWizard()` |
-| 구현됨(PR #33) | 확인 불가 화면에서 유리창을 내리고 다시 검사하도록 안내합니다. 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
-| 구현됨 | 사람 감지·관리자 호출 화면에 감지 박스만 자른 사진을 표시합니다. 도움말은 위저드 기준(질문·검사 중 / 주차 확인·입고 허가 / 무언가 감지됨 / 확인할 수 없음)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#wizard-evidence`·`#modal-help` |
+| 구현됨(PR #33) | 확인 불가 화면에서 다시 검사할지 묻습니다(유리창 개방 안내는 2026-12-02 삭제). 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `CALL_ADMIN`으로 전환하고 비상 인터폰 또는 관리실에 연락하라고 안내합니다. 이미 `CALL_ADMIN`이면 그대로입니다. | `ui/output_fsm.py`의 `DEFAULT_LOOKS`, `web/screen/app.js`의 `requestSos()`와 SOS 이벤트 처리, `hub/wizard.py`의 `WizardFSM.handle()` |
+| 구현됨 | 사람 감지·관리자 호출·관리자 대기 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 위저드 기준(질문·검사 중 / 사람 없음·주차 진행 / 사람 감지 / 확인할 수 없음·유리창 개방)으로 안내합니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 구현 전 | 실제 관리자 알림·수신 확인, 관리자 초기화 인증은 후속 항목입니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) E13 |
 | 범위 밖(팀 결정) | Q2 수락 시 근거를 다시 확인하지 않습니다. Q2 대기·허가 중 재진입은 판정에 반영하지 않습니다. | DEC-013 |
 

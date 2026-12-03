@@ -56,6 +56,13 @@ def test_store_clears_when_active_changes():
 
 # ---- 위저드가 정하는 '보여 줄 검사' -------------------------------------------------
 
+def _started():
+    """대기 화면(STANDBY)에서 화면을 눌러 Q1까지 온 위저드"""
+    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    assert w.evidence_id is None                              # STANDBY
+    assert w.handle("start", w.token, 0.5)
+    return w
+
 def _rep(node, cid, answer):
     return Report(node, "b" + node, 1, State.CLEAR, False, 0, "r", 100, cid, answer)
 
@@ -64,16 +71,17 @@ def test_evidence_id_follows_wizard_steps():
     from psafe.common.peer import Received
     from psafe.common.verdict import NodeView, Verdict, VerdictKind
     live = Verdict(VerdictKind.CHECKING, "x", (NodeView("A", True, State.CLEAR, 0, "r", 100, None),), None, 0.0)
-    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    w = _started()
     assert w.evidence_id is None                              # Q1
     w.handle("q1_yes", w.token, 1.0)
     assert w.evidence_id == CID                               # DETECTING: 진행 중 검사
     w.step(live, {"A": Received(_rep("A", CID, "occupied"), 1.2, 0.0)}, 1.2)
     assert (w.current, w.evidence_id) == (S.WARN_OCCUPIED, CID)   # 결과를 낸 검사 유지
     w.handle("sos", None, 1.4)
-    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, CID)      # 관리자도 같은 사진을 본다
+    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, CID)      # 관리자도 같은 사진을 본다
     w.handle("admin_reset", None, 1.6)
-    assert w.evidence_id is None                              # Q1 복귀: 지운다
+    assert (w.current, w.evidence_id) == (S.STANDBY, None)    # 대기 화면 복귀: 지운다
+    w.handle("start", w.token, 1.8)
     w.handle("q1_yes", w.token, 2.0)
     assert w.evidence_id == CID + 1                           # 새 검사 번호
     w.step(live, {"A": Received(_rep("A", CID + 1, "empty"), 2.2, 0.0)}, 2.2)
@@ -88,30 +96,47 @@ def _live():
 def test_sos_after_pass_does_not_reopen_old_inspection():
     # Gemini R2-1 경로 A: 통과 -> SOS. 통과한 검사 번호가 사진 번호로 되살아나지 않는다
     from psafe.common.peer import Received
-    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    w = _started()
     w.handle("q1_yes", w.token, 1.0)
     w.step(_live(), {"A": Received(_rep("A", CID, "empty"), 1.2, 0.0)}, 1.2)
     assert w.current == S.PASS_Q2
     w.handle("sos", None, 1.4)
-    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, None)
+    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
 
 
 def test_unknown_outcome_keeps_no_evidence_even_after_sos():
     # Gemini R2-1 경로 B: 확인 불가(시간 초과)로 끝나면 사진을 두지 않는다. SOS 뒤에도 마찬가지
-    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    w = _started()
     w.handle("q1_yes", w.token, 1.0)
     assert w.evidence_id == CID
     w.step(_live(), {"A": None}, 9.5)
     assert (w.current, w.evidence_id) == (S.WARN_UNKNOWN, None)
     w.handle("sos", None, 9.7)
-    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, None)
+    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
+
+
+def test_photo_stays_through_call_admin_and_admin_wait():
+    # 연속 실패 3회(max_retries) -> CALL_ADMIN "SOS 관리자 호출하시겠습니까?" -> 예 -> ADMIN_WAIT. 마지막 감지 사진을 계속 보여 준다
+    from psafe.common.peer import Received
+    w = _started()
+    t, cid = 1.0, CID
+    for i in range(3):
+        w.handle("q1_yes" if i == 0 else "recheck", w.token, t)
+        assert w.evidence_id == cid
+        w.step(_live(), {"A": Received(_rep("A", cid, "occupied"), t + 0.2, 0.0)}, t + 0.2)
+        t, cid = t + 1.0, cid + 1
+    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, CID + 2)
+    w.handle("sos_yes", w.token, t)
+    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, CID + 2)
+    w.handle("home", w.token, t + 0.5)                        # [처음으로 (시연용)]
+    assert (w.current, w.evidence_id) == (S.STANDBY, None)
 
 
 def test_sos_during_detecting_has_no_evidence():
-    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    w = _started()
     w.handle("q1_yes", w.token, 1.0)
     w.handle("sos", None, 1.2)
-    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, None)
+    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
 
 
 # ---- Hub + 상태 서버 ----------------------------------------------------------------
@@ -157,12 +182,13 @@ class Bench:
 
     def detect_occupied(self):
         self.tick()
+        self.hub.wizard.handle("start", None, self.clock.now())
         self.hub.wizard.handle("q1_yes", None, self.clock.now())
         self.tick()                                           # confirm_id 송신
         return self.ctl["A"].confirm_id
 
 
-def test_hub_attaches_photos_and_clears_on_cancel():
+def test_hub_attaches_photos_and_clears_on_q1_no():
     b = Bench()
     cid = b.detect_occupied()
     assert b.hub.evidence.put(cid, "B", 0, JPG) == "ok"       # 사진이 Report보다 먼저 와도 받는다 (DETECTING)
@@ -171,9 +197,9 @@ def test_hub_attaches_photos_and_clears_on_cancel():
     assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.WARN_OCCUPIED, cid, ("B/0",))
     assert b.hub.evidence.put(cid, "B", 1, JPG) == "ok"       # 결과 뒤 늦게 온 사진도 같은 검사면 받는다 (E12)
     assert b.tick().wizard.evidence == ("B/0", "B/1")
-    b.hub.wizard.handle("cancel", None, b.clock.now())
+    b.hub.wizard.handle("q1_no", None, b.clock.now())          # 경고 화면의 "모두 내렸습니까?"에 아니오
     v = b.tick()
-    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.Q1, None, ())
+    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.STAY, None, ())
     assert b.hub.evidence.get(cid, "B", 0) is None            # 메모리에서 지워짐 (E14)
 
 
