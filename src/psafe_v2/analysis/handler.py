@@ -14,6 +14,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from psafe.node.app import Components
@@ -62,8 +63,15 @@ def build_detector(c: Components, cfg: AnalysisConfig) -> Detector:
 
 class AnalysisHandler:
     def __init__(self, analyzer: Analyzer, node: str, out_dir: str | Path | None = None,
-                 debug_pack: bool = False, motion_threshold: float | None = None):
+                 debug_pack: bool = False, motion_threshold: float | None = None,
+                 publish: Callable[[AnalysisResult, object], None] | None = None,
+                 session: Callable[[], object | None] | None = None):
         self.analyzer = analyzer
+        # 결과를 C로 (node.py가 RecapUploader로 만든다). 실패해도 분석·녹화는 계속.
+        # session: 분석 "전에" C 세션 키를 잡는다. 분석(수 초) 중 세션이 바뀌면 업로더가 stale로 거른다
+        # (끝난 뒤에 읽으면 앞 세션 결과가 새 세션 키를 달고 올라갈 수 있다)
+        self.publish = publish
+        self.session = session
         self.node = node
         self.out_dir = Path(out_dir) if out_dir is not None else None
         # 디버그 팩은 out_dir(= dump_dir/analysis)가 있을 때만: <out_dir>/packs/<이름>/
@@ -103,6 +111,7 @@ class AnalysisHandler:
     def __call__(self, ev: FreezeEvent) -> None:
         with self._lock:
             gen = self._gen
+        key = self.session() if self.publish is not None and self.session is not None else None
         r = self.analyzer.analyze(ev.frames)
         with self._lock:
             if gen != self._gen:              # 분석하는 동안 세션이 끝났다: 결과·사진을 남기지 않는다
@@ -114,6 +123,14 @@ class AnalysisHandler:
         log.info("analysis %s s%d: min_count=%s (selected %d/%d, errors %d, infer %.0f ms, %.2f s total)",
                  ev.kind.value, ev.session, r.min_count, r.selected, r.frames_in, r.errors,
                  sum(f.infer_ms for f in r.frames), r.elapsed_s)
+        if self.publish is not None and r.min_count is not None:
+            try:
+                if key is None:
+                    log.info("analysis result not sent: no hub session at freeze (standby or C silent)")
+                else:
+                    self.publish(r, key)
+            except Exception:
+                log.exception("analysis publish failed")
         if self.out_dir is not None:
             self._write(ev, r)
 

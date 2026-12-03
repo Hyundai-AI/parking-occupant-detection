@@ -3,8 +3,8 @@
     A/B -> C   Report   200 ms마다. 그 노드의 최신 판단 + CONFIRM 진행 상황
     C -> A/B   Control  200 ms마다. 현재 confirm_id + 카메라 추론을 돌릴지(active)
 
-형식: UTF-8 JSON 객체 1개 = UDP 데이터그램 1개. 필드 집합은 정확히 일치해야
-한다 (빠진 필드·모르는 필드 모두 거부). 형식을 바꾸면 PROTOCOL_VERSION을 올린다.
+형식: UTF-8 JSON 객체 1개 = UDP 데이터그램 1개. 필수 필드가 빠지거나 정의되지 않은
+필드가 들어오면 거부한다. v4 Control은 선택 필드 session을 추가로 받는다.
 
 v2 (2026-11-19):
   * 무결성 (E-20): 마지막 필드가 항상 "crc"이고, 값은 `,"crc":` 앞까지 바이트 전체의 CRC32다.
@@ -24,6 +24,7 @@ v4 (2026-12-02):
   * 노드 휴면·기동 (터치 위저드 대기 화면): Control에 active(bool)를 추가한다. C는 대기(STANDBY) 동안
     false, 이용자가 화면을 눌러 시작하면 true를 보낸다. 노드는 false 동안 추론을 쉬고(모델은 메모리에
     둔 채) state=INIT, reason=standby로 보고한다. C가 무응답이면 노드는 true로 간주한다 (스스로 판단 유지).
+  * 하차 장면 요약 (2026-12-03): 켜진 경우에만 (boot, session)으로 요약 업로드 회차를 구분한다.
 
 규칙 검사는 데이터 클래스 생성 시점(__post_init__)에 한 번만 한다. 그래서
   * 잘못된 메시지는 만들 수조차 없고 (encode 전에 ValueError)
@@ -165,6 +166,7 @@ class Control:
     seq: int
     confirm_id: int | None          # 진행 중이거나 유지 중인 확인 번호. 새 확인을 시작할 때만 바뀐다
     active: bool = True             # 카메라 추론을 돌릴지. false = 휴면 (C의 대기 화면). v4
+    session: int | None = None      # 하차 장면 요약 회차. active=true일 때만 가능
 
     TYPE = "control"
 
@@ -175,23 +177,29 @@ class Control:
             raise ValueError(f"active must be a bool, got {self.active!r}")
         if self.confirm_id is not None and not self.active:
             raise ValueError("confirm_id needs active=true (a sleeping node cannot inspect)")
+        _opt_int("session", self.session, 0, MAX_SEQ)
+        if self.session is not None and not self.active:
+            raise ValueError("session needs active=true")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "v": PROTOCOL_VERSION, "type": self.TYPE,
             "node": self.node, "boot": self.boot, "seq": self.seq,
             "confirm_id": self.confirm_id, "active": self.active,
         }
+        if self.session is not None:
+            d["session"] = self.session
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Control":
-        return cls(d["node"], d["boot"], d["seq"], d["confirm_id"], d["active"])
+        return cls(d["node"], d["boot"], d["seq"], d["confirm_id"], d["active"], d.get("session"))
 
 
 Message = Report | Control
 
 _TYPES: dict[str, type[Report] | type[Control]] = {Report.TYPE: Report, Control.TYPE: Control}
-# 메시지별 필드 집합. to_dict()의 키와 같아야 한다 (테스트가 확인).
+# 메시지별 기본 필드 집합. Control은 session을 추가로 허용한다.
 _FIELDS = {
     Report.TYPE: frozenset(
         ["v", "type", "node", "boot", "seq", "state", "safe", "count", "reason",
@@ -249,7 +257,9 @@ def decode(data: bytes) -> Message | str:
     cls = _TYPES.get(d.get("type")) if isinstance(d.get("type"), str) else None
     if cls is None:
         return "bad_type"
-    if frozenset(d) != _FIELDS[cls.TYPE]:
+    fields = frozenset(d)
+    required = _FIELDS[cls.TYPE]
+    if fields != required and not (cls is Control and fields == required | {"session"}):
         return "bad_fields"
     try:
         return cls.from_dict(d)
