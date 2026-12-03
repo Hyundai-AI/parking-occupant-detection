@@ -22,10 +22,15 @@ hub:
     enabled: true
     start_screen: true             # 대기 화면(STANDBY, "화면을 눌러 시작") 사용. false면 Q1이 시작 화면
     max_retries: 3                 # 잠정. 감지·확인 불가 합산 연속 3회째(재검사 2회)에 "SOS 관리자 호출?". 조건 확정은 TODO
-    input_timeout_s: 30.0          # 잠정. Q1·STAY·PASS_Q2·Q3 진입 후 30초에 대기 화면으로. 그 시각에 온 입력은 받지 않는다
+    input_timeout_s: 30.0          # 잠정. Q1·STAY·PASS_Q2·Q3 진입 후 30초에 대기 화면으로 (잠금 중이면 관리자 확인). 그 시각에 온 입력은 받지 않는다
     parking_step_s: 3.0            # 주차 안내 문구 간격 (탐색 -> A1 진행 -> 완료 -> 대기)
     parking_zone: A1               # 시연용 주차 구역 이름
     notice_s: 3.0                  # "주차를 취소하였습니다" 표시 시간
+    # 미완료 세션 잠금: 화면 터치부터 주차 완료·취소 완료까지 대기 화면으로 돌아가지 않는다.
+    # 확인 없이 떠나면(무조작) "관리자 확인 대기"로 잠긴다. 3회 실패의 "SOS 관리자 호출?"에는 "처음으로"가 없다.
+    # 해제: "관리자 확인 대기" 화면의 [처음으로 (시연용)]. 화면을 못 쓰면 PSAFE_C_IP=<C_IP> deploy/run.sh reset 또는 C 재시작.
+    # 잠금 중 A·B·RGB는 깨어 있다
+    lock_unclosed: true
 
 outputs:
   - name: console

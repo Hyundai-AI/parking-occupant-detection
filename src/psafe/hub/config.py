@@ -49,11 +49,16 @@ class WizardConfig:
     # False면 예전처럼 Q1이 시작·복귀 지점이다 (Q1 무조작 시간 초과 없음)
     start_screen: bool = True
     max_retries: int = 3               # 최초 검사 포함 연속 실패 횟수가 이 값이 되면 CALL_ADMIN (= 재검사 2회)
-    # 무조작 시간 초과 (버튼 입력 시각 기준). Q1(start_screen일 때) · STAY · PASS_Q2 · Q3 -> 대기
+    # 무조작 시간 초과 (그 단계에 들어온 시각 기준. 이 단계들에서는 버튼을 누르면 단계가 바뀐다).
+    # Q1(start_screen일 때) · STAY · PASS_Q2 · Q3 -> 대기 (lock_unclosed면 잠금 중에는 ADMIN_WAIT)
     input_timeout_s: float = 30.0
     parking_step_s: float = 3.0        # 주차 안내(탐색 -> 진행 -> 완료) 문구 간격. 완료 문구 뒤 같은 시간이 지나면 대기로
     parking_zone: str = "A1"           # 주차 안내에 쓰는 구역 이름 (시연용 고정값)
     notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
+    # 미완료 세션 잠금 (트랙 1). True면 화면 터치(start)부터 정상 종료(주차 완료·취소 완료)나 관리자 초기화
+    # (admin_reset)까지 대기 화면으로 돌아가지 않는다: 무조작 -> ADMIN_WAIT(unclosed_loop), 처음으로 -> Q1.
+    # start_screen=True 필요. 해제는 관리자만 (차량 신호로 자동 해제하지 않는다: 현장 노드는 car_present가 없다)
+    lock_unclosed: bool = False
 
 
 @dataclass
@@ -108,6 +113,11 @@ def _check_wizard(w: WizardConfig) -> None:
         raise ConfigError("config.hub.wizard.max_retries: must be an int >= 1")
     if not isinstance(w.start_screen, bool):
         raise ConfigError("config.hub.wizard.start_screen: must be true or false")
+    if not isinstance(w.lock_unclosed, bool):
+        raise ConfigError("config.hub.wizard.lock_unclosed: must be true or false")
+    if w.lock_unclosed and not w.start_screen:
+        raise ConfigError("config.hub.wizard.lock_unclosed: requires start_screen: true "
+                          "(a session starts with the screen touch)")
     if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:
         raise ConfigError("config.hub.wizard.parking_zone: must be a short text (1..8 chars), e.g. A1")
     for k in ("input_timeout_s", "parking_step_s", "notice_s"):

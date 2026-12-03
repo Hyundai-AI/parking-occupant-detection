@@ -51,6 +51,17 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 화면 위 SOS 버튼: 대기 화면을 뺀 어느 단계에서든 ADMIN_WAIT. 무조작 시간 초과(30초): Q1 · STAY · PASS_Q2 · Q3 → STANDBY
 ```
 
+**미완료 세션 잠금 (`wizard.lock_unclosed`, 현장 켬, 2026-12-03):** 화면 터치(start)부터 세션을 잠근다. 잠금 중에는 아래만 바뀐다.
+
+```
+무조작 시간 초과 (Q1 · STAY · PASS_Q2 · Q3) ──► ADMIN_WAIT "관리자 확인 대기" (reason unclosed_loop)
+STAY [처음으로]                          ──► Q1 (처음부터 다시 확인. 대기 화면 아님)
+CALL_ADMIN                               ──► [예, 관리자를 호출합니다]만. "처음으로"는 숨기고 C도 거부
+ADMIN_WAIT (무조작·SOS·관리자 호출 어느 쪽으로 왔든) ──► [처음으로 (시연용)]은 그대로 → 잠금 해제 + 대기 화면
+잠금이 풀리는 길: 주차 안내 완료 · 취소 안내 완료 · ADMIN_WAIT [처음으로] · 관리자 초기화
+```
+목적: 이용자가 확인을 끝내지 않고 떠났을 때 다음 사람이 새로 시작하지 못하게 한다(제3자 구분이 아니라 "미완료 세션 중 새 시작 차단"). 해제는 ADMIN_WAIT 화면의 [처음으로 (시연용)]이다(Hoseok-Lee01 원래 설계 유지, 현장 시험·디버깅용). 화면을 쓸 수 없으면 `PSAFE_C_IP=<C_IP> deploy/run.sh reset` (C의 `POST /api/wizard/admin_reset`) 또는 C 재시작. 잠금 중에는 카메라 노드가 계속 깨어 있다.
+
 `wizard.start_screen: false`로 두면 STANDBY 없이 Q1이 시작·복귀 화면이다 (12-01 처음 방식, Q1 시간 초과 없음).
 
 | 단계 | 화면 | 신호등 | 허가 | 카메라 노드 |
@@ -65,12 +76,12 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | CANCELLED | "주차를 취소하였습니다" (`notice_s` 뒤 대기) | 노랑 | 없음 | 기동 |
 | WARN_OCCUPIED | "사람이 감지되었습니다!" + 감지 카메라 + 감지 박스만 자른 사진(받은 경우, E12·E14) + "사람이 모두 내렸습니까?" [예, 모두 내렸습니다(재검사) / 아니오] | 빨강 | 없음 | 기동 |
 | WARN_UNKNOWN | "내부를 확인할 수 없습니다" + "사람이 모두 내렸습니까?" [예, 다시 확인합니다 / 아니오] | 빨강 | 없음 | 기동 |
-| CALL_ADMIN | "SOS 관리자 호출하시겠습니까?" + "n회 확인을 통과하지 못했습니다" [예, 관리자를 호출합니다 / 아니오, 처음으로]. 마지막 검사가 사람 감지였으면 그 사진도 표시 | 빨강 | 없음 | 기동 |
-| ADMIN_WAIT | "관리자 확인을 기다리고 있습니다" [처음으로 (시연용)]. 사람 감지 뒤라면 사진 유지. 실제 관리자 알림 장치는 아직 없다 (DEC-008) | 빨강 | 없음 | 기동 |
+| CALL_ADMIN | "SOS 관리자 호출하시겠습니까?" + "n회 확인을 통과하지 못했습니다" [예, 관리자를 호출합니다 / 아니오, 처음으로]. **잠금 중에는 "아니오, 처음으로"를 숨기고 C도 거부**. 마지막 검사가 사람 감지였으면 그 사진도 표시 | 빨강 | 없음 | 기동 |
+| ADMIN_WAIT | "관리자 확인을 기다리고 있습니다" [처음으로 (시연용)]. 잠금 중에도 이 버튼은 그대로이며 누르면 잠금이 풀린다. 사람 감지 뒤라면 사진 유지. 실제 관리자 알림 장치는 아직 없다 (DEC-008) | 빨강 | 없음 | 기동 |
 
 **노드 휴면·기동 (프로토콜 v4, `Control.active`):** C는 STANDBY 동안 `active=false`를 보낸다. 노드는 모델을 메모리에 올려 둔 채 추론만 쉬고 `INIT/standby`로 보고한다(하트비트는 계속). 화면을 누르면 `active=true`가 다음 주기(200 ms)에 나가고, 노드는 FSM·카메라 상태 검사를 처음부터 다시 시작한다. 이용자가 Q1을 읽는 동안 준비되며, 모자라면 검사가 `confirm_timeout_s` 안에서 기다린다. 모델을 매번 새로 올리지 않는 이유: Pi에서 수 초가 걸리고, 고장을 이용자가 누른 뒤에야 알게 되기 때문이다. C가 무응답이면 노드는 깨어 있다(기존 동작).
 
-- SOS는 단계별 버튼이 아니라 화면의 별도 버튼이다. 어느 단계에서든 CALL_ADMIN으로 가고 허가를 풀지 않는다(I8). 관리자 호출 조건 확정은 TODO다.
+- SOS는 단계별 버튼이 아니라 화면의 별도 버튼이다. 대기 화면을 뺀 어느 단계에서든 ADMIN_WAIT로 가고(`hub/wizard.py`) 허가를 풀지 않는다(I8). 관리자 호출 조건 확정은 TODO다.
 - 판정은 C만 한다. D는 버튼 입력만 C에 전달하고, 화면·신호등·음성은 C가 SSE로 내려 준 상태만 그린다.
 - C의 자동 검사 사이클(`CycleFSM`, DEC-012)은 현장 설정에서 끈다. 코드는 위저드가 실기에서 확인될 때까지 남겨 둔다.
 
@@ -92,6 +103,7 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | M9 | 대기 화면 터치 | STANDBY → Q1, 노드 기동. 대기 중에는 검사 요청을 보내지 않고, Q1 '예' 없이 바로 검사할 수 없다 | `test_wizard.py::test_standby_is_home_and_start_goes_to_q1`, `test_nodes_sleep_only_on_standby` | □ |
 | M10 | 노드 휴면 → 기동 | 대기 중 노드는 `INIT/standby` 보고, 추론 안 함. 깨면 처음부터 다시 확인(쉬는 동안의 공백을 고장으로 보지 않음) | `tests/node/test_rest.py` | □ |
 | M11 | 감지가 연속으로 반복됨 | 같은 경고 화면을 반복하고(유리창 개방 안내 없음, 2026-12-02 삭제) 연속 실패 3회째 CALL_ADMIN | `test_wizard.py::test_repeated_detection_keeps_same_warning_until_call_admin` | □ |
+| M12 | **확인을 끝내지 않고 떠남** (잠금 켬) | Q1 · STAY · PASS_Q2 · Q3에서 무조작 30초 → 대기 화면이 아니라 ADMIN_WAIT(`unclosed_loop`). STAY [처음으로]는 Q1로. ADMIN_WAIT [처음으로] 또는 관리자 초기화(`deploy/run.sh reset`)로 대기 화면 | `test_wizard.py::test_lock_t3_input_timeout_goes_to_admin_wait_not_standby`, `test_lock_t4_stay_home_goes_back_to_q1`, `test_lock_t6_admin_wait_home_unlocks_to_standby`, `test_lock_t7_only_normal_end_or_admin_reset_unlocks` | □ |
 ---
 
 ## 3. 안전 불변식 (어떤 경우에도)
@@ -107,6 +119,7 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | I7 | D가 C와 연결을 잃으면 빨강으로 바꾸고 위저드 패널을 숨긴다. 상단 SOS는 별도 버튼이다 | 기존 D fail-safe 테스트 + `test_wizard_screen.py::test_js_buttons_follow_actions_and_hide_on_fault` |
 | I8 | SOS는 허가를 풀지 않는다 (DEC-008) | `test_wizard.py::test_i8_sos_never_permits` |
 | I9 | 지금 단계와 맞지 않는 버튼 입력은 무시한다 (예: DETECTING 중 `q2_yes`) | `test_wizard.py::test_i9_wrong_step_or_stale_token_ignored` |
+| I10 | **잠금 중에는 정상 종료(주차·취소 안내 완료), ADMIN_WAIT [처음으로], 관리자 초기화 말고는 대기 화면에 갈 수 없다.** 무조작·STAY [처음으로]로는 대기 화면에 가지 않는다. 잠긴 CALL_ADMIN은 관리자 호출만 받는다(화면 버튼을 숨기는 것만이 아니라 C가 직접 받은 `POST /api/wizard/home`도 거부). 즉 대기 화면으로 가려면 반드시 "관리자 확인 대기" 화면을 거친다. `lock_unclosed: false`면 지금과 같다 | `test_wizard.py::test_lock_property_no_path_to_standby_while_locked` (무작위 입력), `test_lock_t5_call_admin_only_offers_sos_and_rejects_direct_home`, `test_lock_t6_admin_wait_home_unlocks_to_standby`, `test_lock_m7_q2_yes_at_deadline_locks_instead_of_permit` |
 
 ---
 
@@ -127,8 +140,9 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | E10 | 짙은 선팅·어두운 실내 | 화면 전체 평균 밝기가 기준 미만이면 `too_dark` → `fault`. 결과가 확인 불가면 재검사를 묻는다(유리창 개방 절차는 두지 않는다). 합산 연속 한도에 닿으면 관리자 호출로 전환한다. 창문만 짙게 선팅되면 전체 밝기 검사를 통과해 `empty`가 될 수 있다 | **부분 대응** (창문 국소 선팅은 보류) |
 | E11 | 정적 장면에서 `frozen_frame` 반복 (현장 B_fault 167틱, RGB_fault 89틱) | 현장 값은 이전 프레임과의 평균 차이가 0.5 미만인 비교가 15회 연속이면 `frozen_frame`이다. 첫 프레임에는 비교 대상이 없다. 빈 차의 노드 지표 `diff` 범위를 보고 기준을 다시 정한다 | 부분 대응 (`test_field_nodes_use_wizard_timing`) |
 | E12 | 증거 사진 업로드 실패·지연 | 사진 없이 빨강(카메라 이름만). 판정(UDP)에는 영향 없음. 노드는 다시 보내지 않고, 업로드 큐가 차면 새 사진을 버린다(판정 루프는 기다리지 않음). 결과 화면이 뜬 뒤 도착한 사진도 같은 검사 번호면 받아 다음 틱부터 표시한다. 다른 번호의 늦은 사진은 409로 거부한다 | 대응함 (`tests/node/test_evidence.py`, `tests/hub/test_evidence.py`) |
-| E13 | 관리자 초기화를 아무나 누를 수 있음 | 인증 없음 | **보류** (관리자 알림·인증 수단 미정, DEC-008 미확정 항목과 같음) |
+| E13 | 관리자 초기화를 아무나 누를 수 있음 | 인증 없음. 잠금(I10)도 ADMIN_WAIT [처음으로 (시연용)]나 `deploy/run.sh reset`으로 누구나 풀 수 있다 | **보류** (관리자 알림·인증 수단 미정, DEC-008 미확정 항목과 같음) |
 | E14 | 증거 사진의 개인정보 | 감지한 객체의 박스 영역만 잘라 보낸다(FSM과 같은 기준: 사람, `person_conf_low` 이상, ROI에 닿음, 최대 3장, 긴 변 320 px). `fault`에는 사진을 보내지 않는다. C 메모리에만 두고 다음 검사 시작·Q1 복귀·통과 시 지운다. 파일로 저장하지 않으며, 화면 응답은 `Cache-Control: no-store`다. 사진 업로드·조회 요청의 인증은 없다([COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) 접근 제어와 같은 후속 항목) | 대응함 (인증 제외) |
+| E16 | **잠금의 한계**: 유령 터치(차 없이 누가 화면만 누름), 원래 운전자가 30초 넘게 늦게 돌아옴, 잠금 중 C 재시작 | 셋 다 자동으로 풀리지 않고 ADMIN_WAIT [처음으로] 또는 관리자 초기화로 푼다. C를 재시작하면 잠금이 사라지고 대기 화면부터 시작한다(전원 재투입은 관리 권한 행위로 본다, E6). 잠금 중 노드는 깨어 있어 오래 잠기면 발열이 생긴다 | **운영으로 대응** (현장 시험은 화면 [처음으로]로 해제. 시연(12/10)·실운영에서 이 버튼을 둘지는 E13과 함께 결정). 차량 신호로 유령 터치를 자동 해제하는 방안은 넣지 않았다: 위저드에 `car_present` 경로가 없고, 사람 전용 모델에 `exit_tracker`만 켜면 차가 있어도 `car_present=False`가 되어 잠금을 잘못 푼다. 차량 클래스 모델 + `exit_tracker`를 함께 켜는 것이 전제인 로드맵 항목 |
 
 ---
 
@@ -144,7 +158,8 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | `node_timeout_ms` | 2500 ms | 노드·C 공통 | 현장 RTT 중앙값 769~812 ms 흡수 | Wi-Fi 절전 끈 뒤 재측정 |
 | `max_evidence_age_ms` | 3000 ms | `config/field/hub_c.yaml` | 노드 근거 나이 p50 약 320 ms + RTT 약 800 ms + 여유 | 위와 같음 |
 | `max_retries` | 3회 (최초 포함 연속 실패 횟수 = 재검사 2회 허용) | `config/field/hub_c.yaml` | 인계 문서 제안(2~3회) 중 큰 값 | 이용자 시험으로 결정 |
-| `input_timeout_s` | 30 s (Q1 · STAY · PASS_Q2 · Q3) | `config/field/hub_c.yaml` | 잠정 | 이용자 동선 관찰 |
+| `input_timeout_s` | 30 s (Q1 · STAY · PASS_Q2 · Q3, **단계에 들어온 시각부터**. 잠금 중이면 만료 시 ADMIN_WAIT) | `config/field/hub_c.yaml` | 잠정 | 이용자 동선 관찰. 잠금을 켰으므로 너무 짧으면 관리자 호출이 잦아진다 |
+| `lock_unclosed` | 현장 `true` (기본 `false`) | `config/field/hub_c.yaml` | 트랙 1 (미완료 세션 차단). `start_screen: true` 필요 | 현장 시험에서 잠금 발생 횟수·해제까지 걸린 시간 기록 |
 | `parking_step_s` · `parking_zone` · `notice_s` | 3 s · A1 · 3 s | `config/field/hub_c.yaml` | 2026-12-02 UI 상태 로직 ("3초 간격으로 연달아 문구 출력"). 구역은 시연용 고정값 | 실제 주차 설비와 연동하면 설비 신호로 바꾼다 |
 | `health.freeze_frames` | 임계값 미만 비교 15회 연속 | `config/field/node_*.yaml` | 현장 정적 장면 FAULT 빈발 | 정지 화면 판정 기준 실측 |
 
@@ -162,6 +177,7 @@ DETECTING (로고 + 로딩 "승강기 내부의 인원을 파악하고 있습니
 | F4 | 사람 있을 때 놓침 (사람이 있는데 PASS_Q2) | 앞좌석·뒷좌석·누운 자세 등 조건별 | **0회** |
 | F5 | 확인 불가 비율 (WARN_UNKNOWN, 또는 확인 불가로 끝나 CALL_ADMIN) | C 로그 reason별 | 기록. 높으면 통신·카메라 점검 |
 | F6 | 화면 상태 변경 횟수 | D 로그 | 이용자 입력 1회당 1~2회 (409회 문제 재발 없음) |
+| F7 | 잠금 발생 (ADMIN_WAIT `unclosed_loop`) | C 로그 reason, 해제(`deploy/run.sh reset`)까지 걸린 시간 | 기록. 정상 이용에서 잠기면 `input_timeout_s`·안내 문구를 다시 본다 |
 
 ---
 

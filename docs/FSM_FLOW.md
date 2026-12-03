@@ -1,6 +1,6 @@
 # 검사 회차와 상태 기계(FSM)
 
-- 갱신: 2026-12-02
+- 갱신: 2026-12-03 (미완료 세션 잠금 추가)
 - 관련: [DECISIONS.md](../DECISIONS.md) DEC-007·008·012·013, [UI_SCREEN.md](UI_SCREEN.md), [COMM_PROTOCOL.md](COMM_PROTOCOL.md)
 
 ## 사용자 확인 기반 검사 회차 (DEC-013)
@@ -15,6 +15,7 @@
 | 구현됨(PR #33) | 결과 고정·허가 | 검사 완료 때 `confirm_id`를 해제하고 결과를 유지한다. Q2 ‘예’로만 `PERMIT`에 진입한다. Q2 ‘아니오’와 허가 유지 시간 종료는 Q1으로 복귀한다. Q2 입력 제한 시간이 지나면 Q1으로 돌아가며, 제한 시각에 도착한 Q2 ‘예’는 받지 않는다(`_expire()`를 입력 처리 전에도 적용) |
 | 범위 밖(팀 결정) | Q2 근거 재검증·재진입 감지 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 근거를 다시 확인하지 않는다(DEC-013) |
 | 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
+| 구현됨 | 미완료 세션 잠금 | `wizard.lock_unclosed`(기본 끔, 현장 켬). 화면 터치부터 잠그고, 무조작 시간 초과는 대기 화면 대신 `ADMIN_WAIT(unclosed_loop)`로 간다. 해제는 주차·취소 안내 완료, ADMIN_WAIT [처음으로 (시연용)], 관리자 초기화다. 아래 "미완료 세션 잠금" 절과 [SCENARIOS.md](SCENARIOS.md) M12·I10·E16 |
 | 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 검사 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 검사 사진만 메모리에 두고, `WARN_OCCUPIED`·`CALL_ADMIN` 화면에 표시한다. 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
 | 구현 전 | 차량 내부 가시성 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별은 남아 있다(SCENARIOS E10) |
 
@@ -46,6 +47,28 @@ stateDiagram-v2
 - 실패 횟수는 감지와 확인 불가를 함께 센다. 통과하거나 Q1로 돌아가면 0이 된다.
 - `PASS_Q2`·`PERMIT` 동안은 판정을 EMPTY로 고정한다. 이때 사람이 다시 보여도 반영하지 않는다(범위 밖, DEC-013).
 - 허가(`permit`)는 `PERMIT` 상태일 때만 참이다.
+
+> 위 그림과 아래 "위저드 용어표"·현장 잠정값 문단은 PR #33 당시(Q1 시작, 대기 단계 없음, `permit_hold_s`) 모습이다. 지금 흐름(대기 화면 STANDBY, Q3·STAY·CANCELLED, 주차 안내 단계)은 [SCENARIOS.md §1](SCENARIOS.md#1-흐름)이 기준이다.
+
+#### 미완료 세션 잠금 (`lock_unclosed`, 2026-12-03)
+
+`WizardFSM`에 단계를 더하지 않고 플래그 `locked` 하나를 둔다. `start`에서 `cfg.lock_unclosed` 값으로 켜고, `_reset()`에서만 끈다.
+
+| # | 상황 | 잠금 없음 (기존) | 잠금 중 |
+|---|---|---|---|
+| T1 | 대기 화면 터치 | Q1 | Q1 + 잠금 |
+| T3 | 무조작 시간 초과 (Q1·STAY·PASS_Q2·Q3, 단계 진입 시각 기준) | 대기 화면 | `_end_session()` → `ADMIN_WAIT(unclosed_loop)` |
+| T4 | STAY [처음으로] | 대기 화면 | Q1 |
+| T5 | CALL_ADMIN 버튼 | 관리자 호출 / 처음으로 | 관리자 호출만. `home`은 `handle()`에서도 거부 |
+| T6 | ADMIN_WAIT 버튼 | 처음으로 (시연용) → 대기 화면 | **같다** (원래 설계 유지). 누르면 잠금 해제 + 대기 화면 |
+| T7 | 주차 안내 완료 · 취소 안내 완료 · ADMIN_WAIT 처음으로 · `admin_reset` | 대기 화면 | 대기 화면 + 잠금 해제 (`_reset()`을 부르는 곳은 이 넷과 잠금 없을 때의 경로뿐) |
+
+- `ADMIN_WAIT(unclosed_loop)`에서 SOS를 눌러도 사유를 덮어쓰지 않는다(기존 `if self.current != ADMIN_WAIT`).
+- 화면 계약·`runner.py`·`app.js`는 바꾸지 않았다. 버튼은 C가 보낸 `actions`만 그리고, 사유는 자유 문자열이다.
+- 차량 신호로 잠금을 자동으로 푸는 전이(유령 터치 해제)는 넣지 않았다(설계 초안의 T2. 그래서 표에 T2가 없다. SCENARIOS E16).
+- `lock_unclosed`는 `start_screen: true`가 필요하다(설정 검사와 `WizardFSM` 생성자 둘 다).
+- 해제: 화면의 ADMIN_WAIT [처음으로]. 화면을 쓸 수 없으면 `PSAFE_C_IP=<C_IP> deploy/run.sh reset`.
+- STAY의 `home`은 잠금 중 Q1로, ADMIN_WAIT의 `home`은 잠금 중에도 `_reset()`이다(`handle()`의 HOME 분기가 `self.current`로 구분).
 
 #### 위저드 용어표
 

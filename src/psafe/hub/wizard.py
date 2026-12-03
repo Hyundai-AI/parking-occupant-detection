@@ -19,6 +19,12 @@
     화면의 SOS 버튼(sos)은 어느 단계에서든 ADMIN_WAIT로 간다. admin_reset(관리 도구, 버튼 없음)은 어디서든 STANDBY로.
     무조작 시간 초과(input_timeout_s): Q1 · STAY · PASS_Q2 · Q3 -> STANDBY. 경고·관리자 단계에는 시간 초과가 없다.
 
+    미완료 세션 잠금 (lock_unclosed, 기본 꺼짐. docs/V2_FINAL_DESIGN.md §4): start부터 잠근다. 잠금 중에는
+      무조작 시간 초과 ──► ADMIN_WAIT(unclosed_loop)      STAY의 home ──► Q1 (처음부터 다시 확인)
+      CALL_ADMIN은 sos_yes만 (home은 화면에서 숨기고 handle()에서도 거부)
+      ADMIN_WAIT의 home(처음으로, 시연용)은 그대로 둔다 -> 잠금을 풀고 STANDBY (현장 시험에서 화면으로 해제)
+    잠금을 푸는 길: 주차 안내 완료 · 취소 안내 완료 · ADMIN_WAIT의 처음으로 · admin_reset (모두 _reset).
+
     start_screen=False면 STANDBY를 쓰지 않는다: Q1이 시작·복귀 지점이고 Q1에는 시간 초과가 없다.
 
 노드 기동 (nodes_active): STANDBY에서는 False, 그 밖의 단계에서는 True. C가 Control로 매 주기 보내고,
@@ -186,6 +192,9 @@ assert set(_ALLOWED) == set(_BUTTONS) == set(WizardStep)
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
 _HOME_REASON = {_S.STANDBY: "standby", _S.Q1: "q1"}
+# 잠금 중에 처음으로(home)를 받지 않는 단계 (CALL_ADMIN은 sos_yes만).
+# ADMIN_WAIT의 처음으로(시연용)는 원래 설계대로 둔다: 관리자 확인 화면에서 사람이 직접 풀 수 있게
+_LOCKED_NO_HOME = frozenset({_S.CALL_ADMIN})
 # 이용자 입력이 없으면 대기로 돌아가는 단계 (Q1은 STANDBY를 쓸 때만)
 _INPUT_TIMEOUT = frozenset({_S.Q1, _S.STAY, _S.PASS_Q2, _S.Q3})
 # PERMIT 안의 주차 안내 단계 (parking_step_s마다 다음으로). WizardInfo.reason으로 나간다
@@ -203,6 +212,8 @@ class WizardFSM:
     ):
         if not nodes or len(set(nodes)) != len(nodes):
             raise ValueError(f"nodes must be non-empty and unique, got {nodes!r}")
+        if cfg.lock_unclosed and not cfg.start_screen:            # 설정 검증(hub/config.py)을 거치지 않은 경우
+            raise ValueError("lock_unclosed requires start_screen (a session starts with the screen touch)")
         self.nodes = tuple(nodes)
         self.cfg = cfg
         self.confirm_timeout_s = confirm_timeout_s
@@ -213,6 +224,7 @@ class WizardFSM:
         self.current = self.home
         self.token = 0
         self.failures = 0
+        self.locked = False                                       # 미완료 세션 잠금 (lock_unclosed일 때만 켜짐)
         self._entered_at = 0.0
         self._reason = _HOME_REASON[self.home]
         self._inspection: Inspection | None = None
@@ -268,8 +280,11 @@ class WizardFSM:
             return True
         if action not in _ALLOWED[self.current]:
             return False
+        if action == _A.HOME and self.locked and self.current in _LOCKED_NO_HOME:
+            return False                                           # 잠금 중: 버튼을 숨겨도 직접 보낸 요청까지 거부 (L2)
 
         if action == _A.START:
+            self.locked = self.cfg.lock_unclosed                   # T1
             self._go(_S.Q1, now, "q1")
         elif action == _A.Q1_NO:
             self.failures = 0
@@ -288,7 +303,10 @@ class WizardFSM:
         elif action == _A.SOS_YES:
             self._go(_S.ADMIN_WAIT, now, "admin_called")
         elif action == _A.HOME:
-            self._reset(now)
+            if self.locked and self.current == _S.STAY:            # T4: STAY의 처음으로 -> 처음부터 다시 확인
+                self._go(_S.Q1, now, "q1")
+            else:
+                self._reset(now)                                   # ADMIN_WAIT의 처음으로는 잠금 중에도 해제 (T6)
         return True
 
     # ---- 하트비트 -----------------------------------------------------------
@@ -310,7 +328,7 @@ class WizardFSM:
         마감 시각에 도착한 버튼은 바뀐 token 때문에 무시된다 (M7)."""
         step, elapsed = self.current, now - self._entered_at
         if step in _INPUT_TIMEOUT and step != self.home and elapsed >= self.cfg.input_timeout_s:
-            self._reset(now)                                      # M7: 화면만 눌러 두고 떠난 경우
+            self._end_session(now)                                # M7: 화면만 눌러 두고 떠난 경우
         elif step == _S.CANCELLED and elapsed >= self.cfg.notice_s:
             self._reset(now)
         elif step == _S.PERMIT:
@@ -345,7 +363,17 @@ class WizardFSM:
         else:
             self._go(_S.WARN_UNKNOWN, now, outcome.reason)
 
+    def _end_session(self, now: float) -> None:
+        """무조작으로 세션이 끝남. 잠금 중이면 확인이 끝나지 않은 채 떠난 것이다 -> 관리자 확인 (T3)."""
+        if self.locked:
+            self._go(_S.ADMIN_WAIT, now, "unclosed_loop")
+        else:
+            self._reset(now)
+
     def _reset(self, now: float) -> None:
+        """처음으로. 정상 종료(주차·취소 안내 완료), admin_reset, 잠금이 없을 때의 처음으로·시간 초과만 부른다.
+        잠금은 여기서만 풀린다 (T7)."""
+        self.locked = False
         self.failures = 0
         self._inspection = None
         self._outcome = None
@@ -359,6 +387,11 @@ class WizardFSM:
         self.token += 1
         self._entered_at = now
         self._reason = reason
+
+    def _buttons(self, step: WizardStep) -> tuple[WizardAction, ...]:
+        if self.locked and step in _LOCKED_NO_HOME:
+            return tuple(a for a in _BUTTONS[step] if a != _A.HOME)    # T5 (L2)
+        return _BUTTONS[step]
 
     def _compose(self, live: Verdict, now: float) -> Verdict:
         step, out = self.current, self._outcome
@@ -383,7 +416,7 @@ class WizardFSM:
             reason=self._reason,
             occupied_nodes=out.occupied_nodes if show_nodes else (),
             unknown_nodes=out.unknown_nodes if show_nodes else (),
-            actions=tuple(a.value for a in _BUTTONS[step]),
+            actions=tuple(a.value for a in self._buttons(step)),
             zone=self.cfg.parking_zone if step == _S.PERMIT else None,
         )
         return Verdict(kind, reason, live.nodes, self.confirm_id, now, wizard=info)
