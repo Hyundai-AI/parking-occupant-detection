@@ -29,6 +29,9 @@ analysis:
   photo_pad: 0.1
   photo_max_side: 320
   photo_quality: 70
+  # 선별 8장 디버그 팩: 동결마다 <dump_dir>/analysis/packs/<이름>/ 에 sheet.jpg(박스 그린 8장 격자)·timeline.png·
+  # frames/·result.json + packs/index.html. 알고리즘 개선용. dump_dir가 없으면 무시 (개인정보 E14)
+  debug_pack: false
 
 # 동결 구간을 디스크에 저장 (현장 시험 전용). 기본 null = 저장 안 함 (개인정보 E14: RAM 전용)
 # 현장 시험에서만 예: dump_dir: /home/linux/v2_dump

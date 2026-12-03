@@ -30,6 +30,11 @@ from psafe_v2.recording.buffer import BufferedFrame
 log = logging.getLogger("psafe_v2.analysis")
 
 MAX_PERSONS_PER_FRAME = 64      # pick_persons 상한 (사실상 전부)
+NEAR_CONF = 0.10                # 디버그용 '못 센 사람 후보' 하한 (판정에는 쓰지 않음).
+                                # 실제로 보이는 하한은 max(NEAR_CONF, 검출기 conf_threshold): 현장 노드 검출기는
+                                # 0.20에서 이미 자른다. lab --pack은 검출기를 0.10으로 만들어 0.10~0.19도 보이게 한다
+
+Box = tuple[float, float, float, float, float]      # 정규화 x1, y1, x2, y2 + 신뢰도
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +45,11 @@ class FrameResult:
     confs: tuple[float, ...]                # 그 사람들의 신뢰도 (높은 순)
     infer_ms: float
     error: str | None = None                # 디코딩·추론 실패 사유
+    # 디버그 팩용 (판정에는 쓰지 않음)
+    bucket: int = -1                        # 선별 시간 칸
+    score: float = 0.0                      # 선별 점수 0~1
+    boxes: tuple[Box, ...] = ()             # 센 사람 (psafe 기준)
+    near: tuple[Box, ...] = ()              # 못 센 사람 후보: 신뢰도 NEAR_CONF~기준 미만, 또는 ROI 밖
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,9 +79,18 @@ class AnalysisResult:
             "infer_ms_total": round(sum(f.infer_ms for f in self.frames), 1),
             "per_frame": [{"seq": f.seq, "t": round(f.timestamp, 3), "persons": f.persons,
                            "confs": [round(c, 3) for c in f.confs], "infer_ms": round(f.infer_ms, 1),
+                           "bucket": f.bucket, "score": round(f.score, 3),
+                           "boxes": [[round(v, 4) for v in b] for b in f.boxes],
+                           "near": [[round(v, 4) for v in b] for b in f.near],
                            **({"error": f.error} if f.error else {})} for f in self.frames],
             "photos": [{"seq": p.seq, "conf": round(p.conf, 3), "bytes": len(p.jpeg)} for p in self.photos],
         }
+
+
+def _box(o) -> Box:
+    """검출기가 numpy float32를 줄 수 있다 -> JSON에 쓸 수 있게 파이썬 float로."""
+    x1, y1, x2, y2 = o.bbox
+    return (float(x1), float(y1), float(x2), float(y2), float(o.conf))
 
 
 def decode(f: BufferedFrame) -> np.ndarray | None:
@@ -104,17 +123,22 @@ class Analyzer:
             f = s.frame
             img = decode(f)
             if img is None:
-                results.append(FrameResult(f.seq, f.timestamp, 0, (), 0.0, "decode_failed"))
+                results.append(FrameResult(f.seq, f.timestamp, 0, (), 0.0, "decode_failed", s.bucket, s.score))
                 continue
             try:
                 dets = self.detector.predict(FramePacket(f.seq, f.timestamp, self.source_id, img))
             except Exception as e:
                 log.exception("analysis detector failed (frame %d)", f.seq)
-                results.append(FrameResult(f.seq, f.timestamp, 0, (), 0.0, f"detector_error:{type(e).__name__}"))
+                results.append(FrameResult(f.seq, f.timestamp, 0, (), 0.0, f"detector_error:{type(e).__name__}",
+                                           s.bucket, s.score))
                 continue
             persons = pick_persons(dets, self.roi, self.person_conf_low, MAX_PERSONS_PER_FRAME)
-            confs = tuple(p.conf for p in persons)
-            results.append(FrameResult(f.seq, f.timestamp, len(persons), confs, dets.infer_ms))
+            confs = tuple(float(p.conf) for p in persons)
+            counted = {id(p) for p in persons}
+            near = tuple(_box(o) for o in dets.objects
+                         if o.cls == "person" and o.conf >= NEAR_CONF and id(o) not in counted)
+            results.append(FrameResult(f.seq, f.timestamp, len(persons), confs, dets.infer_ms, None,
+                                       s.bucket, s.score, tuple(_box(p) for p in persons), near))
             key = (len(persons), sum(confs))
             if best is None or key > best[:2]:
                 best = (len(persons), sum(confs), f.seq, img, persons)
@@ -131,7 +155,7 @@ class Analyzer:
                 c = crop(best[3], p, cfg.photo_pad, cfg.photo_max_side)
                 data = encode_jpeg(c, cfg.photo_quality) if c is not None else None
                 if data:
-                    out.append(Photo(best[2], p.conf, data))
+                    out.append(Photo(best[2], float(p.conf), data))
             photos = tuple(out)
         return AnalysisResult(
             frames_in=len(frames),

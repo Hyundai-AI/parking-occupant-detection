@@ -42,6 +42,8 @@ class AnalysisConfig:
     photo_pad: float = 0.1           # 박스 주변 여백 (psafe evidence와 같은 기본값)
     photo_max_side: int = 320
     photo_quality: int = 70
+    # 선별 8장 디버그 팩 (sheet.jpg·timeline.png·frames/·result.json, debugpack.py). dump_dir가 있을 때만 쓴다
+    debug_pack: bool = False
 
 
 @dataclass
@@ -88,8 +90,9 @@ def _check_analysis(a: AnalysisConfig) -> None:
         raise ConfigError(f"config.analysis.sharpness_weight: must be a number in [0, 1], got {w!r}")
     if not _number(a.min_gap_s) or a.min_gap_s < 0:
         raise ConfigError(f"config.analysis.min_gap_s: must be a number >= 0, got {a.min_gap_s!r}")
-    if not isinstance(a.enabled, bool):
-        raise ConfigError(f"config.analysis.enabled: must be true or false, got {a.enabled!r}")
+    for name in ("enabled", "debug_pack"):
+        if not isinstance(getattr(a, name), bool):
+            raise ConfigError(f"config.analysis.{name}: must be true or false, got {getattr(a, name)!r}")
     if a.model_weights is not None and (not isinstance(a.model_weights, str) or not a.model_weights.strip()):
         raise ConfigError(f"config.analysis.model_weights: must be a file path or null, got {a.model_weights!r}")
     for name, lo in (("threads", 1), ("max_photos", 0), ("photo_max_side", 1)):
