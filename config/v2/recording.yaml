@@ -13,6 +13,23 @@ recording:
   max_side: 640            # 저장 해상도의 긴 변 (px)
   flush_timeout_s: 0.5     # 동결 때 인코딩 큐를 기다리는 최대 시간
 
+# 동결 구간 분석 (전처리: 프레임 선별)
+analysis:
+  select_k: 8              # 분석할 프레임 수 (Pi 4 nano 640 약 470 ms/장 -> 8장 약 3.7초)
+  select_buckets: 4        # 구간을 시간으로 4칸 -> 칸당 2장 (한 순간에 몰리지 않게)
+  sharpness_weight: 0.7    # 점수 = 선명도 순위 0.7 + 움직임 순위 0.3
+  min_gap_s: 0.2           # 같은 칸에서 고른 프레임 사이 최소 간격
+  enabled: true            # false면 녹화·동결만 (YOLO 분석 안 함)
+  # 분석 모델. null = 노드 설정의 model과 같은 모델.
+  # 설계는 COCO 사전학습 nano (V2_FINAL_DESIGN §5.2). 예: models/yolo11n_320.onnx (Pi에 파일을 복사해 둔다)
+  model_weights: null
+  threads: 1               # 분석 검출기 스레드. 현장 worker threads 3 + 1 = Pi 4 코어 4개 (12/05 stale_frame 0건 확인 후 조정)
+  # 노드가 Coral(yolo_tflite + edgetpu)이면 model_weights에 .onnx 필수 (장치 하나를 두 번 열 수 없음)
+  max_photos: 3            # 최소 인원을 보인 프레임의 사람 사진 수
+  photo_pad: 0.1
+  photo_max_side: 320
+  photo_quality: 70
+
 # 동결 구간을 디스크에 저장 (현장 시험 전용). 기본 null = 저장 안 함 (개인정보 E14: RAM 전용)
 # 현장 시험에서만 예: dump_dir: /home/linux/v2_dump
 dump_dir: null

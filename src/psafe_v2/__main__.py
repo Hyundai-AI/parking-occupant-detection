@@ -60,15 +60,19 @@ def main(argv: list[str] | None = None) -> int:
         logging.error("config error: %s", e)
         return 2
 
-    attach_recording(c, v2)
+    src = None
     try:
+        src = attach_recording(c, v2)    # 분석 검출기 load·warmup 포함 (모델 파일이 없으면 여기서 실패)
         if cfg.runner.mode == "sync":
             SyncRunner(c, max_frames=args.max_frames).run()
             return 0
         result = ThreadedRunner(c, max_seconds=args.seconds).run()
-    except (FileNotFoundError, RuntimeError, OSError) as e:  # 모델 / 카메라 / 영상 열기 실패, 포트 사용 중(E-30)
+    except (FileNotFoundError, RuntimeError, OSError, ValueError) as e:  # 모델·카메라·영상 열기 실패, 포트 사용 중(E-30)
         logging.error("startup failed: %s", e)
         return 2
+    finally:
+        if src is not None and src.analysis is not None:
+            src.analysis.close()         # 소스를 열기 전에 실패한 경우까지 (여러 번 불러도 된다)
     return 1 if result.error else 0
 
 

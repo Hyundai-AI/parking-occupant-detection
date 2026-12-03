@@ -67,15 +67,20 @@ class RecordingSource(Source):
         on_freeze: list[FreezeHandler] | None = None,
         flush_timeout_s: float = 0.5,
         inline: bool = False,
+        on_standby: list[Callable[[], None]] | None = None,
+        on_close: list[Callable[[], None]] | None = None,
     ):
         super().__init__(clock, inner.source_id)
         self.inner = inner
         self.recorder = recorder
         self.link = link
         self.handlers = list(on_freeze or [])
+        self.standby_hooks = list(on_standby or [])     # 대기 진입 시 (capture 스레드에서: 짧은 일만)
+        self.close_hooks = list(on_close or [])         # 종료 시 (분석 검출기 닫기 등). 여러 번 불려도 되는 것만
         self.flush_timeout_s = flush_timeout_s
         self.inline = inline
         self.trigger = FreezeTrigger()
+        self.analysis: Any = None               # attach_recording이 붙인 AnalysisHandler (없으면 None)
         self.freezes = 0
         self.dropped_freezes = 0                # 대기열이 가득 차 처리하지 못한 동결 수
         self._jobs: queue.Queue[_Job | None] = queue.Queue(maxsize=MAX_PENDING_FREEZES)
@@ -92,7 +97,11 @@ class RecordingSource(Source):
     # ---- 수명 ----------------------------------------------------------------
 
     def open(self) -> None:
-        self.inner.open()
+        try:
+            self.inner.open()
+        except BaseException:
+            self._run_hooks(self.close_hooks)     # 카메라를 못 열면 runner가 close()를 부르지 않는다
+            raise
         try:
             self.recorder.start()
             if not self.inline and self._thread is None:
@@ -101,6 +110,7 @@ class RecordingSource(Source):
         except BaseException:
             self.recorder.stop()
             self.inner.close()                # 카메라를 연 채로 남기지 않는다
+            self._run_hooks(self.close_hooks)
             raise
 
     def close(self) -> None:
@@ -117,7 +127,17 @@ class RecordingSource(Source):
                 log.warning("v2-freeze thread still running at close (daemon, left behind)")
         self.recorder.stop()
         self.recorder.clear()                 # 종료 시 RAM 프레임은 남기지 않는다 (E14)
+        self._run_hooks(self.standby_hooks)   # 메모리의 분석 결과·사진도 (E14)
+        self._run_hooks(self.close_hooks)
         self.inner.close()
+
+    @staticmethod
+    def _run_hooks(hooks: list[Callable[[], None]]) -> None:
+        for hook in hooks:
+            try:
+                hook()
+            except Exception:
+                log.exception("hook %r failed", hook)
 
     # ---- capture 스레드 ---------------------------------------------------------
 
@@ -140,6 +160,7 @@ class RecordingSource(Source):
                                         self.link.request(now) is not None))
         if ev.standby:
             self.recorder.clear()
+            self._run_hooks(self.standby_hooks)
             log.info("C standby: recording buffer cleared (session %d ended)", ev.session)
         if ev.freeze is not None:
             job = _Job(ev.session, ev.freeze, pkt.timestamp)
