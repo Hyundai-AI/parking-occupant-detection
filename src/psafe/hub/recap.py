@@ -80,12 +80,16 @@ class RecapStore:
             return self._photos.get((node, index)) if key == self._active else None
 
     def listing(self) -> tuple[int | None, tuple[str, ...]]:
-        """노드 중 가장 큰 인원 수와 정렬된 사진 경로(공통 접두사 제외)를 돌려준다."""
+        """측면 노드 인원의 합과 정렬된 사진 경로(공통 접두사 제외)를 돌려준다.
+
+        합(최댓값 아님): A·B는 서로 다른 쪽 문을 본다. 양쪽으로 내리면 최댓값은 한쪽만 센다 (적게 셈 = 경고를 놓침).
+        같은 사람이 양쪽에 찍히면 두 번 세지만, 그건 헛경고 쪽(안전)이다. 측면 인원은 넉넉하게 센다."""
         with self._lock:
             if self._active is None:
                 return None, ()
             boot, session = self._active
-            count = max(self._counts_by_node.values(), default=None)
+            count = sum(self._counts_by_node.values()) if self._counts_by_node else None
+            count = None if count is None else min(count, 99)                 # 계약 상한 (wizard.recap.count <= 99)
             photos = tuple(f"{quote(boot, safe='')}/{session}/{quote(node, safe='')}/{index}"
                            for node, index in sorted(self._photos))
             return count, photos

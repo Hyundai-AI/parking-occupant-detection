@@ -90,7 +90,7 @@ class Estimate:
 
 @dataclass(frozen=True, slots=True)
 class RecapMsg:
-    count: int | None                  # 수신한 노드별 인원의 최댓값. 수신 전에는 None
+    count: int | None                  # 수신한 측면 노드 인원의 합 (넉넉하게 센다). 수신 전에는 None
     photos: tuple[str, ...] = ()
 
 

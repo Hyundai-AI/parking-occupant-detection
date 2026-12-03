@@ -144,7 +144,7 @@ def test_recap_store_session_validation_and_summary():
     assert s.put_photo(key, "A", 0, b"bad") == "not_jpeg"
     s.set_active(key)
     assert s.get(key, "A", 0) == JPG
-    assert s.listing() == (7, ("boot/2/A/0", "boot/2/B/1"))
+    assert s.listing() == (12, ("boot/2/A/0", "boot/2/B/1"))             # A 5 + B 7 (합, 측면은 넉넉하게)
     assert s.counts == {"ok": 4, "unknown_node": 1, "stale": 3, "bad_index": 1,
                         "too_large": 1, "not_jpeg": 1, "bad_count": 5}
     s.set_active(("other", 2))
@@ -188,7 +188,7 @@ def test_http_upload_download_and_sse(served):
     with urllib.request.urlopen(f"http://127.0.0.1:{b.server.port}/api/events", timeout=3) as events:
         assert events.readline() == b"event: state\n"
         state = from_json(events.readline().removeprefix(b"data: "))
-    assert state.wizard.recap == RecapMsg(3, (photo,))
+    assert state.wizard.recap == RecapMsg(5, (photo,))                     # A 2 + B 3
     assert not state.signal.permit
     b.press("admin_reset")
     assert _http(b.server, photo)[0] == 404
