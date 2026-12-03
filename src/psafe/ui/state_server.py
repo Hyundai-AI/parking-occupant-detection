@@ -24,6 +24,8 @@ Python 표준 라이브러리만 쓴다 (Pi C에 추가 설치 없음).
           occupied_block_s: null      # 출력 FSM 설정 (output_fsm.OutputFsmConfig)
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import mimetypes
@@ -34,14 +36,22 @@ from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 from psafe.common.clock import Clock
 from psafe.common.config import parse_address
+from psafe.common.messages import MAX_SEQ, MAX_TEXT
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.common.packets import State
 from psafe.common.verdict import Verdict
-from psafe.ui.contract import EVIDENCE_PREFIX, Estimate, NodeInfo, Signal, StateMessage, Voice, WizardMsg, to_json
+from psafe.ui.contract import (
+    EVIDENCE_PREFIX, RECAP_PREFIX, Estimate, NodeInfo, RecapMsg, Signal, StateMessage, Voice, WizardMsg, to_json,
+)
 from psafe.ui.output_fsm import Frame, OutputFsm, OutputFsmConfig
+
+if TYPE_CHECKING:
+    from psafe.hub.recap import RecapStore, SessionKey
 
 log = logging.getLogger("psafe.ui.state_server")
 
@@ -91,8 +101,10 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
     if w is None:
         return None
     photos = () if w.evidence_id is None else tuple(f"{EVIDENCE_PREFIX}{w.evidence_id}/{e}" for e in w.evidence)
+    summary = w.recap
+    recap = None if summary is None else RecapMsg(summary[0], tuple(f"{RECAP_PREFIX}{p}" for p in summary[1]))
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
-                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count)
+                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count, recap, w.exit_gap)
 
 
 def _evidence_key(path: str) -> tuple[int, str, int] | None:
@@ -106,6 +118,23 @@ def _evidence_key(path: str) -> tuple[int, str, int] | None:
     if not (node.isascii() and 1 <= len(node) <= 64 and node.replace("_", "").replace("-", "").isalnum()):
         return None
     return int(cid), node, int(idx)
+
+
+def _recap_key(path: str) -> tuple[SessionKey, str, int | None] | None:
+    """하차 장면 요약 경로를 회차·노드·사진 번호로 나눈다. 인원 경로에는 사진 번호가 없다."""
+    parts = path[len(RECAP_PREFIX):].split("/")
+    if len(parts) not in (3, 4):
+        return None
+    boot, session, node = parts[:3]
+    boot, node = unquote(boot), unquote(node)
+    if any(not 1 <= len(s) <= MAX_TEXT or not s.isascii() or not s.isprintable() for s in (boot, node)):
+        return None
+    if any(not s.isascii() or not s.isdigit() or len(s) > 16 for s in [session, *parts[3:]]):
+        return None
+    sid = int(session)
+    if sid > MAX_SEQ:
+        return None
+    return (boot, sid), node, int(parts[3]) if len(parts) == 4 else None
 
 
 def _estimate(v: Verdict | None, exterior: frozenset[str]) -> Estimate:
@@ -126,11 +155,13 @@ class StateServer(VerdictOutput):
                  voice_repeat_s: dict[str, float] | None = None, voice_gap_s: float = 3.0,
                  confirmed_hold_s: float | None = None,
                  max_clients: int = 8, submit_action: SubmitAction | None = None,
-                 put_evidence: PutEvidence | None = None, get_evidence: GetEvidence | None = None):
+                 put_evidence: PutEvidence | None = None, get_evidence: GetEvidence | None = None,
+                 recap_store: RecapStore | None = None):
         self.clock = clock
         self.submit_action = submit_action
         self.put_evidence = put_evidence
         self.get_evidence = get_evidence
+        self.recap_store = recap_store
         self.address = parse_address(bind)
         self.static_dir = Path(static_dir).resolve()
         self.exterior = frozenset(["RGB"] if exterior is None else exterior)
@@ -231,6 +262,8 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 self._events()
             elif path.startswith(EVIDENCE_PREFIX):
                 self._evidence_get(path)
+            elif path.startswith(RECAP_PREFIX):
+                self._recap_get(path)
             else:
                 self._static(path)
 
@@ -250,6 +283,9 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 return
             if path.startswith(EVIDENCE_PREFIX):
                 self._evidence_post(path)
+                return
+            if path.startswith(RECAP_PREFIX):
+                self._recap_post(path)
                 return
             self._drain_body()
             if path == "/api/sos" and server.submit_action is not None:
@@ -306,14 +342,70 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
             elif key is None:
                 self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "bad_path"})
             else:
-                r = server.put_evidence(key[0], key[1], key[2], data)
-                status = {"ok": HTTPStatus.OK, "stale": HTTPStatus.CONFLICT,
-                          "too_large": HTTPStatus.REQUEST_ENTITY_TOO_LARGE}.get(r, HTTPStatus.BAD_REQUEST)
-                self._json(status, {"accepted": r == "ok"} if r == "ok" else {"accepted": False, "reason": r})
+                self._upload_reply(server.put_evidence(*key, data))
 
         def _evidence_get(self, path: str):
             key = _evidence_key(path)
             data = None if key is None or server.get_evidence is None else server.get_evidence(*key)
+            self._photo_reply(data)
+
+        def _recap_post(self, path: str):
+            store = server.recap_store
+            key = _recap_key(path)
+            if store is None or key is None:
+                self._drain_body()
+                self.close_connection = True
+                if store is None:
+                    self._json(HTTPStatus.NOT_FOUND, {"accepted": False, "reason": "recap_disabled"})
+                else:
+                    self._upload_reply("bad_path")
+                return
+            session, node, index = key
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            limit = MAX_BODY_BYTES if index is None else store.max_photo_bytes
+            if n <= 0 or n > limit:
+                self.close_connection = True
+                if index is not None and n > limit:
+                    self._upload_reply(store.reject_large_photo(session, node, index, n))
+                else:
+                    self._upload_reply("bad_length")
+                return
+            data = self.rfile.read(n)
+            if len(data) != n:
+                self.close_connection = True
+                self._upload_reply("bad_length")
+                return
+            if index is None:
+                try:
+                    body = json.loads(data)
+                except (ValueError, RecursionError):
+                    body = None
+                count = body["count"] if isinstance(body, dict) and body.keys() == {"count"} else None
+                result = store.put_count(session, node, count)
+            else:
+                result = store.put_photo(session, node, index, data)
+            self._upload_reply(result)
+
+        def _recap_get(self, path: str):
+            store = server.recap_store
+            key = _recap_key(path)
+            data = None
+            if store is not None and key is not None:
+                session, node, index = key
+                if index is not None:
+                    data = store.get(session, node, index)
+            self._photo_reply(data)
+
+        def _upload_reply(self, result: str):
+            status = {"ok": HTTPStatus.OK, "stale": HTTPStatus.CONFLICT,
+                      "too_large": HTTPStatus.REQUEST_ENTITY_TOO_LARGE}.get(result, HTTPStatus.BAD_REQUEST)
+            body = {"accepted": True} if result == "ok" else {"accepted": False, "reason": result}
+            self._json(status, body)
+
+        def _photo_reply(self, data: bytes | None):
             if data is None:
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             else:

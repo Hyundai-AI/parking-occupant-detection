@@ -143,7 +143,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 12
+    assert len(files) == 13                      # wizard_q1_gap: 측면 > 하차 경고 예시
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -156,7 +156,7 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
       const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
     """)
-    assert out["ok"] == [None] * 12
+    assert out["ok"] == [None] * len(files)
     assert out["green_q1"] and out["permit_q2"] and out["bad_action"]
 
 

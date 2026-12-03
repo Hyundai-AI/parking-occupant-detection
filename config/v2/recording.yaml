@@ -3,7 +3,8 @@
 
 recording:
   small_side: 160          # 움직임 계산용 흑백 축소의 긴 변 (px)
-  motion_threshold: 3.0    # 연속 프레임 평균 절대 차분(0~255). 정적 노이즈 ~0.2, 노출 흔들림 ~1.0 (EXPERIMENTS E-02)
+  motion_threshold: 2.0    # 연속 프레임 평균 절대 차분(0~255). 정적 노이즈 ~0.2, 노출 흔들림 ~1.0 (EXPERIMENTS E-02)
+                           # 3.0 -> 2.0 (12-03 하차 장면 7개): 멀리 보는 화면은 사람이 작아 하차 중에도 최대 2.47 -> 미녹화
   tail_s: 2.5              # 마지막 움직임 뒤 계속 저장하는 시간
   max_fps: 15              # 저장 속도 상한
   window_s: 60             # 보관 시간 (가장 새 프레임 기준)
@@ -20,8 +21,9 @@ analysis:
   sharpness_weight: 0.7    # 점수 = 선명도 순위 0.7 + 움직임 순위 0.3
   min_gap_s: 0.2           # 같은 칸에서 고른 프레임 사이 최소 간격
   enabled: true            # false면 녹화·동결만 (YOLO 분석 안 함)
-  # 분석 모델. null = 노드 설정의 model과 같은 모델.
-  # 설계는 COCO 사전학습 nano (V2_FINAL_DESIGN §5.2). 예: models/yolo11n_320.onnx (Pi에 파일을 복사해 둔다)
+  # 분석 모델. null = 노드 설정의 model과 같은 모델 (현장: 팀 사람 모델 640x256).
+  # 320은 쓰지 않는다: 12-03 하차 장면에서 겹쳐 내린 사람을 놓침 (COCO yolo26n 320=2 / 640=3, 실제 3).
+  # COCO로 바꿀 때는 640 (ultralytics export imgsz=640 end2end=False, Pi에 복사). 8장 x 약 0.5 s = 약 4 s
   model_weights: null
   threads: 1               # 분석 검출기 스레드. 현장 worker threads 3 + 1 = Pi 4 코어 4개 (12/05 stale_frame 0건 확인 후 조정)
   # 노드가 Coral(yolo_tflite + edgetpu)이면 model_weights에 .onnx 필수 (장치 하나를 두 번 열 수 없음)
@@ -32,6 +34,7 @@ analysis:
   # 선별 8장 디버그 팩: 동결마다 <dump_dir>/analysis/packs/<이름>/ 에 sheet.jpg(박스 그린 8장 격자)·timeline.png·
   # frames/·result.json + packs/index.html. 알고리즘 개선용. dump_dir가 없으면 무시 (개인정보 E14)
   debug_pack: false
+  upload: true           # 분석 인원·사진을 C로 (hub_c.yaml hub.recap.enabled 와 같이). 노드 evidence.url 의 C 서버를 쓴다
 
 # 동결 구간을 디스크에 저장 (현장 시험 전용). 기본 null = 저장 안 함 (개인정보 E14: RAM 전용)
 # 현장 시험에서만 예: dump_dir: /home/linux/v2_dump

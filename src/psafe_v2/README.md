@@ -2,6 +2,10 @@
 
 v2 설계(트랙 2, 하차 장면 녹화 분석)에서 **노드 → C → D로 "인원 + 사진"을 전달하는 통신 경로**다.
 
+> 2026-12-03: 아래 핵심 수정(패치)은 본 코드에 반영됐다 (`hub/recap.py` 등). 노드 분석 → 업로드 연결은 `node.py`
+> (`analysis.upload`), 측면 인원 vs RGB 하차 비교는 [`docs/SIDE_EXIT_COMPARE.md`](../../docs/SIDE_EXIT_COMPARE.md).
+> `patches/core_recap.patch`는 기록용이다 (지금 main에는 적용되지 않는다).
+
 **이 패키지에 들어 있는 것은 노드 쪽 클라이언트뿐이다.** C·공통 코드(`src/psafe/common/`·`hub/`·`ui/`)는 핵심 담당 영역이라 직접 고치지 않고, 필요한 수정을 아래 [핵심 코드에 필요한 수정](#핵심-코드에-필요한-수정-담당자-반영)과 패치 파일(`patches/core_recap.patch`)로 정리했다. 녹화·분석(`RecordingSource`)과 화면 표시(`app.js`)도 이 패키지에 없다.
 
 - 프로토콜 정의(제안): [`docs/COMM_PROTOCOL.md` §9.5](../../docs/COMM_PROTOCOL.md)

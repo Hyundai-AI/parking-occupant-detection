@@ -71,6 +71,11 @@ class WizardInfo:
     evidence_id: int | None = None         # 탐지 근거 사진의 검사 번호 (hub/evidence.py). 사진이 없으면 None
     evidence: tuple[str, ...] = ()         # 받은 사진 "노드/번호" (예: "A/0"). C의 Hub.tick이 채운다
     exit_count: int | None = None          # RGB 하차 인원 (hub/exit_count.py, 표시 전용). 모르면 None. C의 Hub.tick이 채운다
+    # 하차 장면 요약 (hub/recap.py, 기본 OFF): (노드별 인원의 최댓값 또는 None, 사진 "boot/session/노드/번호").
+    # 켜져 있고 세션이 열려 있을 때만 C의 Hub.tick이 채운다. 판정에는 쓰지 않는다
+    recap: tuple[int | None, tuple[str, ...]] | None = None
+    # 측면이 본 인원 - RGB 하차 인원 (1 이상일 때만, hub/runner.py _attach_exit_gap). "남았을 수 있음" 참고 경고
+    exit_gap: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

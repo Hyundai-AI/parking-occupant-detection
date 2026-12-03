@@ -31,6 +31,7 @@ from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
 from psafe.hub.exit_count import ExitCounter
+from psafe.hub.recap import RecapStore
 from psafe.hub.wizard import WizardFSM
 
 log = logging.getLogger("psafe.hub")
@@ -94,6 +95,11 @@ class Hub:
         self.exit_counter = (ExitCounter(h.wizard.exit_nodes, h.wizard.exit_window_s)
                              if self.wizard is not None and h.wizard.exit_nodes else None)
         self._last_exit_count: int | None = None
+        # 측면 인원은 exit 노드(RGB) 결과를 받지 않는다: 출입문 앞 운전자·행인이 "측면 인원"이 되면 경고가 과다해진다
+        side = [n for n in self.peers if not (h.wizard is not None and n in h.wizard.exit_nodes)]
+        self.recap = RecapStore(side, h.recap) if h.recap.enabled else None
+        self._session: int | None = None
+        self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
         # hub가 ui를 import하지 않게 함수로 넘긴다.
         # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard·evidence)·501(sos)로 답하게 한다
@@ -103,6 +109,7 @@ class Hub:
             "submit_action": self.submit_action if self.wizard is not None else None,
             "put_evidence": ev.put if ev is not None else None,
             "get_evidence": ev.get if ev is not None else None,
+            "recap_store": self.recap,
         }
         self.outputs = outputs if outputs is not None else [
             VERDICT_OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs
@@ -166,6 +173,11 @@ class Hub:
                 return
             before = self.wizard.current
             t.accepted = self.wizard.handle(t.action, t.token, now)
+            if self.recap is not None:
+                # 같은 틱에 초기화와 기동이 들어와도 이전 회차를 먼저 닫는다.
+                if t.accepted and t.action == "admin_reset":
+                    self._sync_recap_session(False)
+                self._sync_recap_session(self.wizard.nodes_active)
             log.info("wizard action %s token=%s at %s -> %s",
                      t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
             t.done.set()
@@ -191,6 +203,10 @@ class Hub:
                 if self.cycle.take_confirm_reset():
                     self.aggregator.invalidate_confirm()
             confirm_id = self.aggregator.confirm_id
+        if self.recap is not None:
+            self._sync_recap_session(active)
+            verdict = self._attach_recap(verdict)
+        verdict = self._attach_exit_gap(verdict)
         self.show_all(verdict)
         self.send_control(confirm_id, active)
         return verdict
@@ -213,6 +229,38 @@ class Hub:
             log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
             self._last_exit_count = n
         return replace(verdict, wizard=replace(verdict.wizard, exit_count=n))
+
+    def _sync_recap_session(self, active: bool) -> None:
+        assert self.recap is not None
+        if active and self._session is None:
+            self._session = self._next_session
+            self._next_session = (self._next_session + 1) % (MAX_SEQ + 1)
+            self.recap.set_active((self.boot, self._session))
+        elif not active and self._session is not None:
+            self.recap.set_active(None)
+            self._session = None
+
+    def _attach_recap(self, verdict: Verdict) -> Verdict:
+        assert self.recap is not None
+        w = verdict.wizard
+        if w is None or self._session is None:
+            return verdict
+        return replace(verdict, wizard=replace(w, recap=self.recap.listing()))
+
+    def _attach_exit_gap(self, verdict: Verdict) -> Verdict:
+        """측면이 본 인원(recap)과 RGB 하차 인원(exit_count) 비교 (표시 전용, 판정에 쓰지 않는다).
+
+        측면 인원은 "문이 열릴 때 보인 최소 인원"이다: 차 안에 남은 사람도 들어간다. 그래서 한 방향만 쓴다.
+        측면 > 하차 -> exit_gap = 차이 ("남은 사람이 있을 수 있음"). 같거나 적으면 None: "모두 내렸다"는 뜻이 아니다.
+        둘 중 하나라도 모르면 None.
+        """
+        w = verdict.wizard
+        if w is None or w.recap is None or w.recap[0] is None or w.exit_count is None:
+            return verdict
+        gap = w.recap[0] - w.exit_count
+        if gap < 1:
+            return verdict
+        return replace(verdict, wizard=replace(w, exit_gap=gap))
 
     def show_all(self, verdict: Verdict) -> None:
         for o in self.outputs:
@@ -240,7 +288,7 @@ class Hub:
             self._sent[seq] = self.clock.now()
             while len(self._sent) > SENT_HISTORY:
                 self._sent.popitem(last=False)
-        data = encode(Control(self.node, self.boot, seq, confirm_id, active))
+        data = encode(Control(self.node, self.boot, seq, confirm_id, active, self._session if active else None))
         for addr in self.peers.values():
             self.transport.send(data, addr)
 
@@ -305,6 +353,8 @@ class HubRunner:
                     t.join(self.JOIN_TIMEOUT_S)
                     if t.is_alive():
                         log.warning("thread %s did not stop; abandoning it", t.name)
+                if hub.recap is not None:
+                    hub._sync_recap_session(False)
                 hub.show_all(hub.shutdown_verdict())
                 try:
                     hub.send_control(None)

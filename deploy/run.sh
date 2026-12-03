@@ -11,6 +11,7 @@
 #   --install   ~/.bashrc에 별칭 'psafe'를 등록한다. 다음부터는 새 터미널에서 psafe 만 치면 된다
 #
 # 환경 변수: PSAFE_C_IP  C 주소 (기본 192.168.20.42)
+#            PSAFE_NO_V2 측면 카메라(a·b)를 녹화·분석 없이 예전처럼 (python -m psafe)
 #            PSAFE_VENV  가상환경을 직접 지정 (자동으로 못 찾을 때)
 set -u
 
@@ -126,4 +127,11 @@ if [ "$ROLE" = d ]; then
   exec "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080"
 fi
 echo "[run] 실행: $CFG"
+# 측면 카메라(a·b)는 psafe_v2: psafe 노드와 같고 하차 장면 녹화·분석(config/v2/recording.yaml)이 더해진다.
+# 분석 인원·사진은 C로 올라가 측면 인원 vs RGB 하차 비교에 쓰인다 (docs/SIDE_EXIT_COMPARE.md).
+# RGB는 psafe 그대로: 대기 중에도 하차 계수(exit_tracker)로 추론하므로 녹화·분석을 얹지 않는다 (부하),
+# 출입문 앞 운전자·행인을 "측면 인원"으로 올리지 않는다 (경고 과다). 녹화 없이 예전처럼: PSAFE_NO_V2=1 deploy/run.sh a
+case "$ROLE" in
+  a|b) if [ -z "${PSAFE_NO_V2:-}" ]; then echo "[run] 하차 장면 녹화·분석 켬 (psafe_v2)"; exec "$PY" -m psafe_v2 --config "$CFG"; fi ;;
+esac
 exec "$PY" -m psafe --config "$CFG"

@@ -16,7 +16,7 @@ from psafe.common.config import ConfigError, build_dataclass, read_yaml
 class RecordingConfig:
     """녹화 초기값 = V2_FINAL_DESIGN.md §5.2 (현장 실측으로 조정)."""
     small_side: int = 160            # 움직임 계산용 흑백 축소의 긴 변 (px). 원본 해상도와 무관하게 이 크기 근처로 줄인다
-    motion_threshold: float = 3.0    # 연속 두 프레임의 평균 절대 차분(0~255)이 이 값 이상이면 움직임
+    motion_threshold: float = 2.0    # 연속 두 프레임의 평균 절대 차분(0~255)이 이 값 이상이면 움직임
     tail_s: float = 2.5              # 마지막 움직임 뒤 이 시간 동안은 계속 저장 (멈춘 사람도 추적이 끊기지 않게)
     max_fps: float = 15.0            # 저장 속도 상한 (카메라가 30 fps여도 15 fps만 저장)
     window_s: float = 60.0           # 버퍼가 보관하는 시간 (가장 새 프레임 기준)
@@ -44,6 +44,9 @@ class AnalysisConfig:
     photo_quality: int = 70
     # 선별 8장 디버그 팩 (sheet.jpg·timeline.png·frames/·result.json, debugpack.py). dump_dir가 있을 때만 쓴다
     debug_pack: bool = False
+    # 분석 인원·사진을 C로 올린다 (psafe_v2/recap_client.py -> C /api/recap, hub.recap.enabled 필요).
+    # 주소는 노드 설정 evidence.url의 서버(http://<C>:<port>)에 /api/recap을 붙여 쓴다
+    upload: bool = False
 
 
 @dataclass
@@ -90,7 +93,7 @@ def _check_analysis(a: AnalysisConfig) -> None:
         raise ConfigError(f"config.analysis.sharpness_weight: must be a number in [0, 1], got {w!r}")
     if not _number(a.min_gap_s) or a.min_gap_s < 0:
         raise ConfigError(f"config.analysis.min_gap_s: must be a number >= 0, got {a.min_gap_s!r}")
-    for name in ("enabled", "debug_pack"):
+    for name in ("enabled", "debug_pack", "upload"):
         if not isinstance(getattr(a, name), bool):
             raise ConfigError(f"config.analysis.{name}: must be true or false, got {getattr(a, name)!r}")
     if a.model_weights is not None and (not isinstance(a.model_weights, str) or not a.model_weights.strip()):

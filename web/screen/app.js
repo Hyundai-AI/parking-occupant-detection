@@ -31,6 +31,7 @@
   const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
   const WIZARD_OFF = ["STANDBY"];
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
+  const RECAP_PREFIX = "/api/recap/";                // contract.py RECAP_PREFIX와 같다
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
   const WIZARD_LABELS = {
@@ -105,6 +106,15 @@
           !w.evidence.every((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX)))) return "wizard.evidence";
       if (w.exit_count !== undefined && w.exit_count !== null &&
           !(Number.isInteger(w.exit_count) && w.exit_count >= 0)) return "wizard.exit_count";
+      if (w.exit_gap !== undefined && w.exit_gap !== null &&
+          !(Number.isInteger(w.exit_gap) && w.exit_gap >= 1)) return "wizard.exit_gap";
+      if (w.recap !== undefined && w.recap !== null) {
+        const r = w.recap;
+        if (typeof r !== "object" || Array.isArray(r)) return "wizard.recap";
+        if (r.count !== null && !(Number.isInteger(r.count) && r.count >= 0 && r.count <= 99)) return "wizard.recap.count";
+        if (!Array.isArray(r.photos) ||
+            !r.photos.every((u) => typeof u === "string" && u.startsWith(RECAP_PREFIX))) return "wizard.recap.photos";
+      }
     }
     if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
     return null;
@@ -228,7 +238,12 @@
   const EXIT_COUNT_STEPS = ["Q1", "STAY", "PASS_Q2", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"];
   function exitCountText(w) {
     if (!w || !EXIT_COUNT_STEPS.includes(w.step) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
-    return `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
+    const text = `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
+    // 측면이 본 인원 > 하차 인원 (C의 runner._attach_exit_gap): 남은 사람이 있을 수 있음. 같거나 적어도 "모두 내림"은 아니다
+    if (Number.isInteger(w.exit_gap) && w.exit_gap >= 1 && w.recap && Number.isInteger(w.recap.count)) {
+      return `${text} · 측면 카메라에 ${w.recap.count}명 보임: 차 안을 다시 살펴 주세요`;
+    }
+    return text;
   }
 
   // 탐지 근거 사진: 사람 감지·관리자 호출·관리자 대기 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
@@ -573,7 +588,7 @@
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", s: "wizard_stay", w: "wizard_detecting",
                            e: "wizard_pass_q2", d: "wizard_q3", r: "wizard_permit", f: "wizard_cancelled",
                            t: "wizard_warn_occupied", y: "wizard_warn_unknown",
-                           u: "wizard_call_admin", o: "wizard_admin_wait" };
+                           u: "wizard_call_admin", o: "wizard_admin_wait", g: "wizard_q1_gap" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
