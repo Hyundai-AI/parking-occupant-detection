@@ -30,6 +30,7 @@ from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
+from psafe.hub.exit_count import ExitCounter
 from psafe.hub.wizard import WizardFSM
 
 log = logging.getLogger("psafe.hub")
@@ -89,6 +90,10 @@ class Hub:
         self._actions: queue.Queue[ActionTicket] = queue.Queue(maxsize=MAX_PENDING_ACTIONS)
         # 탐지 근거 사진 (메모리 전용). 위저드가 있을 때만: 사진은 위저드의 검사 번호에 묶인다
         self.evidence = EvidenceStore(self.peers) if self.wizard is not None else None
+        # RGB 하차 인원 (표시 전용). 위저드가 있고 exit_nodes가 있을 때만
+        self.exit_counter = (ExitCounter(h.wizard.exit_nodes, h.wizard.exit_window_s)
+                             if self.wizard is not None and h.wizard.exit_nodes else None)
+        self._last_exit_count: int | None = None
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
         # hub가 ui를 import하지 않게 함수로 넘긴다.
         # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard·evidence)·501(sos)로 답하게 한다
@@ -178,6 +183,7 @@ class Hub:
             verdict = self.wizard.step(verdict, latest, now)
             confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
             verdict = self._attach_evidence(verdict)
+            verdict = self._attach_exit_count(verdict, latest, now)
         else:
             active = True                            # 위저드가 없으면 노드는 늘 판단한다
             if self.cycle is not None:
@@ -197,6 +203,16 @@ class Hub:
         if verdict.wizard is None or active is None:
             return verdict
         return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
+
+    def _attach_exit_count(self, verdict: Verdict, latest, now: float) -> Verdict:
+        """RGB 하차 인원을 위저드 정보에 붙인다 (표시 전용). 값이 바뀔 때 로그 한 줄 (현장 기록용)."""
+        if self.exit_counter is None or verdict.wizard is None:
+            return verdict
+        n = self.exit_counter.step(verdict.wizard.step, latest, now)
+        if n != self._last_exit_count:
+            log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
+            self._last_exit_count = n
+        return replace(verdict, wizard=replace(verdict.wizard, exit_count=n))
 
     def show_all(self, verdict: Verdict) -> None:
         for o in self.outputs:

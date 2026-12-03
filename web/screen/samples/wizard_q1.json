@@ -67,6 +67,7 @@
     ],
     "occupied_nodes": [],
     "unknown_nodes": [],
-    "evidence": []
+    "evidence": [],
+    "exit_count": 2
   }
 }

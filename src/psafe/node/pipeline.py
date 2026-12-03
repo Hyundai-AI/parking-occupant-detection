@@ -49,14 +49,14 @@ class ActivityGate:
     휴면 중: 프레임은 계속 받아 버리지만(카메라는 켜 둠) 검출기를 돌리지 않고, INIT/standby(N)를 낸다.
     깨어날 때: FSM·카메라 상태 검사를 처음부터 다시 시작한다 (쉬는 동안 본 것이 없으므로).
     모델은 부팅 때 올려 둔 그대로다: 깨어난 뒤 첫 프레임부터 바로 추론한다.
-    링크가 없거나 C가 무응답이면 늘 깨어 있다."""
+    링크가 없거나 C가 무응답이면 늘 깨어 있다. link.rest_on_standby=false(RGB 하차 계수)면 대기 중에도 늘 깨어 있다."""
 
     def __init__(self) -> None:
         self.awake = True
         self.rested = 0            # 휴면으로 건너뛴 worker 회차
 
     def check(self, c: Components) -> bool:
-        awake = c.link is None or c.link.active(c.clock.now())
+        awake = c.link is None or not c.cfg.link.rest_on_standby or c.link.active(c.clock.now())
         if awake and not self.awake:
             c.fsm.reset()
             c.health.reset()

@@ -62,6 +62,9 @@ class LinkConfig:
     hub_node: str = "C"
     node_timeout_ms: float = 500.0     # C가 이 시간 동안 조용하면 확인 요청을 버린다
     confirm_frames: int = 10           # CONFIRM에서 '비었음'에 필요한 요청 이후 깨끗한 프레임 수
+    # C의 대기 화면(Control.active=false) 동안 추론을 쉴지 (프로토콜 v4). RGB는 false: 사람이 내리는 순간은
+    # 터치 전(대기 중)이라, 쉬면 하차 계수(exit_tracker)가 그 장면을 못 본다. 그 밖의 노드는 true(발열·부하 절감)
+    rest_on_standby: bool = True
 
 
 @dataclass
@@ -172,6 +175,8 @@ def _check_link(link: LinkConfig) -> None:
         raise ConfigError("config.link.node_timeout_ms: must be > 0")
     if not isinstance(link.confirm_frames, int) or link.confirm_frames < 1:
         raise ConfigError("config.link.confirm_frames: must be an int >= 1")
+    if not isinstance(link.rest_on_standby, bool):
+        raise ConfigError(f"config.link.rest_on_standby: must be true or false, got {link.rest_on_standby!r}")
 
 
 def load_config(path: str | Path) -> AppConfig:

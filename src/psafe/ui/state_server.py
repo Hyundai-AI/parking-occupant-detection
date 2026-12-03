@@ -92,7 +92,7 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
         return None
     photos = () if w.evidence_id is None else tuple(f"{EVIDENCE_PREFIX}{w.evidence_id}/{e}" for e in w.evidence)
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
-                     w.actions, w.occupied_nodes, w.unknown_nodes, photos)
+                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count)
 
 
 def _evidence_key(path: str) -> tuple[int, str, int] | None:

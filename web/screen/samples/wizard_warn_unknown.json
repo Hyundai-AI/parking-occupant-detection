@@ -69,6 +69,7 @@
     "unknown_nodes": [
       "A"
     ],
-    "evidence": []
+    "evidence": [],
+    "exit_count": null
   }
 }
