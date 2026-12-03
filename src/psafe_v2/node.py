@@ -57,6 +57,7 @@ def attach_recording(
         clock=c.clock,
         on_freeze=handlers,
         flush_timeout_s=cfg.recording.flush_timeout_s,
+        freeze_needs_session=cfg.recording.freeze_needs_session,
         inline=sync,
         on_standby=[analysis.clear] if analysis is not None else None,
         on_close=([analysis.close] if analysis is not None else []) + ([uploader.close] if uploader is not None else []),

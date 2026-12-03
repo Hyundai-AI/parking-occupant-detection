@@ -14,6 +14,8 @@ recording:
   jpeg_quality: 80
   max_side: 640            # 저장 해상도의 긴 변 (px)
   flush_timeout_s: 0.5     # 동결 때 인코딩 큐를 기다리는 최대 시간
+  freeze_needs_session: true  # C가 세션 번호(hub.recap) 없이 깨우면 터치가 아니다: psafe_v3 진입 확인의 인원 세기.
+                              # 이때 동결·분석을 돌리면 세는 3초 동안 CPU를 뺏는다. hub_c.yaml recap.enabled: true 필요
 
 # 동결 구간 분석 (전처리: 프레임 선별)
 analysis:

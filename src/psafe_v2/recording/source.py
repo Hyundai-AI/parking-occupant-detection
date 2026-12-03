@@ -69,6 +69,7 @@ class RecordingSource(Source):
         inline: bool = False,
         on_standby: list[Callable[[], None]] | None = None,
         on_close: list[Callable[[], None]] | None = None,
+        freeze_needs_session: bool = False,
     ):
         super().__init__(clock, inner.source_id)
         self.inner = inner
@@ -79,7 +80,7 @@ class RecordingSource(Source):
         self.close_hooks = list(on_close or [])         # 종료 시 (분석 검출기 닫기 등). 여러 번 불려도 되는 것만
         self.flush_timeout_s = flush_timeout_s
         self.inline = inline
-        self.trigger = FreezeTrigger()
+        self.trigger = FreezeTrigger(needs_session=freeze_needs_session)
         self.analysis: Any = None               # attach_recording이 붙인 AnalysisHandler (없으면 None)
         self.freezes = 0
         self.dropped_freezes = 0                # 대기열이 가득 차 처리하지 못한 동결 수
@@ -156,8 +157,12 @@ class RecordingSource(Source):
         if self.link is None:
             return
         now = self.clock.now()
+        has_session = True
+        if self.trigger.needs_session:
+            from psafe_v2.recap_client import hub_session
+            has_session = hub_session(self.link, now) is not None
         ev = self.trigger.step(LinkView(self.link.hub_alive(now), self.link.active(now),
-                                        self.link.request(now) is not None))
+                                        self.link.request(now) is not None, has_session))
         if ev.standby:
             self.recorder.clear()
             self._run_hooks(self.standby_hooks)

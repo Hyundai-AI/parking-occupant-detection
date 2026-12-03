@@ -27,6 +27,7 @@ class LinkView:
     hub_alive: bool
     active: bool
     requested: bool         # request(now) is not None (현재 검사 요청이 있음)
+    session: bool = True    # C의 Control에 하차 장면 세션 번호가 있음 (needs_session일 때만 본다)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +41,11 @@ NONE = TriggerEvent()
 
 
 class FreezeTrigger:
-    def __init__(self) -> None:
+    def __init__(self, needs_session: bool = False) -> None:
+        # True면 세션 번호 없는 깨어남(active=true, session 없음)을 대기로 본다: 터치가 아니다.
+        # 예: psafe_v3 진입 확인이 탑승 인원을 세려고 노드를 깨울 때 (C의 위저드는 아직 대기).
+        # C의 hub.recap이 꺼져 있으면 세션 번호가 늘 없으므로 동결하지 않는다 (그때는 업로드도 못 한다)
+        self.needs_session = needs_session
         self.session = 0
         self._in_standby = False        # 마지막으로 확인된 C 상태가 대기였나
         self._in_session = False        # 1차 동결 뒤, 다음 대기 전까지
@@ -49,7 +54,7 @@ class FreezeTrigger:
     def step(self, v: LinkView) -> TriggerEvent:
         if not v.hub_alive:
             return NONE                                     # C 무응답: 판단 보류 (녹화는 계속)
-        if not v.active:
+        if not v.active or (self.needs_session and not v.session):
             entered = not self._in_standby
             self._in_standby, self._in_session = True, False
             return TriggerEvent(standby=True, session=self.session) if entered else NONE
