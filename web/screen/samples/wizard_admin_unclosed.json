@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "seq": 214,
+  "sent_at": "2026-12-03T14:03:21.120+09:00",
+  "state": "ADMIN_WAIT",
+  "display": {
+    "level": "BLOCKED",
+    "color": "red",
+    "title": "관리자 확인을 기다리고 있습니다",
+    "message": "확인이 끝나지 않았습니다.",
+    "action": "call_admin"
+  },
+  "voice": {
+    "name": null,
+    "seq": 0
+  },
+  "signal": {
+    "light": "red",
+    "permit": false
+  },
+  "verdict": {
+    "kind": "UNKNOWN",
+    "reason": "unclosed_loop"
+  },
+  "nodes": [
+    {
+      "name": "A",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "B",
+      "role": "interior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 200.0
+    },
+    {
+      "name": "RGB",
+      "role": "exterior",
+      "alive": true,
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
+      "evidence_age_ms": 340.0
+    }
+  ],
+  "estimate": {
+    "interior": 0,
+    "exterior": 0
+  },
+  "wizard": {
+    "step": "ADMIN_WAIT",
+    "token": 7,
+    "failures": 0,
+    "max_retries": 3,
+    "reason": "unclosed_loop",
+    "actions": [
+      "home"
+    ],
+    "occupied_nodes": [],
+    "unknown_nodes": [],
+    "evidence": [],
+    "locked": true,
+    "expires_in": null
+  }
+}

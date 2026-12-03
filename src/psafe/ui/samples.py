@@ -36,10 +36,10 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
 
 def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
             actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
-            unknown: tuple[str, ...] = ()) -> StateMessage:
+            unknown: tuple[str, ...] = (), locked: bool = False, expires_in: float | None = None) -> StateMessage:
     """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
     info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions,
-                      zone="A1" if step == WizardStep.PERMIT else None)
+                      zone="A1" if step == WizardStep.PERMIT else None, locked=locked, expires_in=expires_in)
     v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
     return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
 
@@ -77,6 +77,12 @@ def sample_messages() -> dict[str, StateMessage]:
                                      ("sos_yes", "home"), failures=3, occupied=("B",)),
         "wizard_admin_wait": _wizard(WizardStep.ADMIN_WAIT, VerdictKind.OCCUPIED, "admin_called", person_b, 212,
                                      ("home",), failures=3, occupied=("B",)),
+        # 미완료 세션 잠금 (lock_unclosed, PR #44): STAY의 처음으로는 Q1로 ("처음부터 다시 확인"), 남은 시간 안내
+        "wizard_stay_locked": _wizard(WizardStep.STAY, VerdictKind.CHECKING, "not_ready", clear, 213, ("home",),
+                                      locked=True, expires_in=7.0),
+        # 확인을 끝내지 않고 떠나 무조작 시간 초과 -> 관리자 확인 대기 (reason unclosed_loop)
+        "wizard_admin_unclosed": _wizard(WizardStep.ADMIN_WAIT, VerdictKind.UNKNOWN, "unclosed_loop", clear, 214,
+                                         ("home",), locked=True),
     }
 
 

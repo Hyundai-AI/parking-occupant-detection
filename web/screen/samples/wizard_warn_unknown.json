@@ -69,6 +69,8 @@
     "unknown_nodes": [
       "A"
     ],
-    "evidence": []
+    "evidence": [],
+    "locked": false,
+    "expires_in": null
   }
 }

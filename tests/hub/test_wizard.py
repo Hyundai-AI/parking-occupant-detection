@@ -834,3 +834,39 @@ def test_lock_config_validated():
         _hub(wizard={"lock_unclosed": True, "start_screen": False})
     with pytest.raises(ValueError, match="start_screen"):            # 설정 파일을 거치지 않고 직접 만들 때도
         WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True, start_screen=False), TIMEOUT)
+
+
+# ---- 화면 안내용: 잠금 여부 · 무조작 시간 초과까지 남은 시간 (WizardInfo.locked / expires_in) -------------
+
+def test_info_reports_locked_and_time_left():
+    w = locked_w(input_timeout_s=30.0)
+    info = w.v.wizard
+    assert info.locked is True and 29.0 < info.expires_in <= 30.0             # Q1: 들어온 시각부터 센다
+    for _ in range(50):                                                       # 10초 지남
+        w.tick()
+    assert w.v.wizard.expires_in == pytest.approx(30.0 - 10.2, abs=0.3)
+    w.press("q1_no")
+    assert w.step == S.STAY and w.v.wizard.expires_in > 29.0                  # 단계가 바뀌면 다시 30초
+    w.press("home")                                                           # 잠금 중 STAY 처음으로 -> Q1
+    assert w.step == S.Q1 and w.v.wizard.locked
+
+
+def test_info_time_left_only_on_timeout_steps_and_lock_flag_follows_fsm():
+    w = locked_w()
+    w.press("q1_yes")
+    assert w.step == S.DETECTING and w.v.wizard.expires_in is None            # 검사 중에는 시간 초과 없음
+    w.answer(A="occupied")
+    assert w.step == S.WARN_OCCUPIED and w.v.wizard.expires_in is None
+    plain = W()
+    assert plain.v.wizard.locked is False and plain.v.wizard.expires_in is not None
+    standby = W(standby=True)
+    assert standby.v.wizard.expires_in is None                                # 대기 화면에는 시간 초과 없음
+    for _ in range(200):                                                      # 잠금 중 무조작 40초 -> ADMIN_WAIT
+        w.tick()
+    w2 = locked_w()
+    for _ in range(160):
+        w2.tick()
+    assert w2.step == S.ADMIN_WAIT and w2.v.wizard.reason == "unclosed_loop"
+    assert w2.v.wizard.locked and w2.v.wizard.expires_in is None
+    w2.press("home")                                                          # 관리자 확인의 처음으로 -> 잠금 해제
+    assert w2.step == S.STANDBY and not w2.v.wizard.locked

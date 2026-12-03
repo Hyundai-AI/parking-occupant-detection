@@ -274,6 +274,9 @@ class OutputFsm:
                 return parking_look(w.reason, w.zone) or base
             if self.state == OutState.CALL_ADMIN and w.failures:
                 return Look(base.level, base.title, f"{w.failures}회 확인을 통과하지 못했습니다.", base.action)
+            if self.state == OutState.ADMIN_WAIT and w.reason == "unclosed_loop":
+                # 잠금(PR #44): 확인을 끝내지 않고 떠나 무조작 시간 초과 -> 관리자 확인. SOS·호출과 구분해 알린다
+                return Look(base.level, base.title, "확인이 끝나지 않았습니다.", base.action)
             return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)

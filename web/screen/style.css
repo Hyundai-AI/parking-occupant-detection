@@ -74,7 +74,8 @@ svg.ic-red { color: #ef4444; }
 
 /* ---- 터치 위저드 (큰 버튼, DEC-006) ---- */
 .wizard { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
-.wizard[hidden], .wizard-notice[hidden] { display: none; }
+.wizard[hidden], .wizard-notice[hidden], .wizard-countdown[hidden] { display: none; }
+.wizard-countdown { font-size: 18px; font-weight: 800; color: #fde68a; text-align: center; }
 .wizard-prompt { font-size: 30px; font-weight: 900; color: #fff; text-align: center; }
 .wizard-prompt:empty { display: none; }
 .wizard-info { min-height: 22px; font-size: 18px; font-weight: 700; color: #e5e7eb; text-align: center; }

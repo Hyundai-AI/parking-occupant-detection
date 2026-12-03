@@ -64,6 +64,8 @@
     "actions": [],
     "occupied_nodes": [],
     "unknown_nodes": [],
-    "evidence": []
+    "evidence": [],
+    "locked": false,
+    "expires_in": null
   }
 }

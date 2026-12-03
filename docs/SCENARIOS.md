@@ -103,7 +103,7 @@ ADMIN_WAIT (무조작·SOS·관리자 호출 어느 쪽으로 왔든) ──► 
 | M9 | 대기 화면 터치 | STANDBY → Q1, 노드 기동. 대기 중에는 검사 요청을 보내지 않고, Q1 '예' 없이 바로 검사할 수 없다 | `test_wizard.py::test_standby_is_home_and_start_goes_to_q1`, `test_nodes_sleep_only_on_standby` | □ |
 | M10 | 노드 휴면 → 기동 | 대기 중 노드는 `INIT/standby` 보고, 추론 안 함. 깨면 처음부터 다시 확인(쉬는 동안의 공백을 고장으로 보지 않음) | `tests/node/test_rest.py` | □ |
 | M11 | 감지가 연속으로 반복됨 | 같은 경고 화면을 반복하고(유리창 개방 안내 없음, 2026-12-02 삭제) 연속 실패 3회째 CALL_ADMIN | `test_wizard.py::test_repeated_detection_keeps_same_warning_until_call_admin` | □ |
-| M12 | **확인을 끝내지 않고 떠남** (잠금 켬) | Q1 · STAY · PASS_Q2 · Q3에서 무조작 30초 → 대기 화면이 아니라 ADMIN_WAIT(`unclosed_loop`). STAY [처음으로]는 Q1로. ADMIN_WAIT [처음으로] 또는 관리자 초기화(`deploy/run.sh reset`)로 대기 화면 | `test_wizard.py::test_lock_t3_input_timeout_goes_to_admin_wait_not_standby`, `test_lock_t4_stay_home_goes_back_to_q1`, `test_lock_t6_admin_wait_home_unlocks_to_standby`, `test_lock_t7_only_normal_end_or_admin_reset_unlocks` | □ |
+| M12 | **확인을 끝내지 않고 떠남** (잠금 켬) | Q1 · STAY · PASS_Q2 · Q3에서 무조작 30초 → 대기 화면이 아니라 ADMIN_WAIT(`unclosed_loop`). STAY [처음으로]는 Q1로(화면 문구 "처음부터 다시 확인"). 남은 10초부터 화면에 "N초 안에 선택하지 않으면 관리자 확인으로 넘어갑니다". 잠긴 관리자 확인 대기의 설명은 "확인이 끝나지 않았습니다." ADMIN_WAIT [처음으로] 또는 관리자 초기화(`deploy/run.sh reset`)로 대기 화면 | `test_wizard.py::test_lock_t3_input_timeout_goes_to_admin_wait_not_standby`, `test_lock_t4_stay_home_goes_back_to_q1`, `test_lock_t6_admin_wait_home_unlocks_to_standby`, `test_lock_t7_only_normal_end_or_admin_reset_unlocks` | □ |
 ---
 
 ## 3. 안전 불변식 (어떤 경우에도)

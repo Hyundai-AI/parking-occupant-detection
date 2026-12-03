@@ -165,15 +165,18 @@ data: {"v":1,"seq":1234,...}
 
 ```json
 "wizard": {
-  "step": "WARN_OCCUPIED",            // STANDBY · Q1 · DETECTING · PASS_Q2 · PERMIT · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN
+  "step": "WARN_OCCUPIED",            // STANDBY · Q1 · STAY · DETECTING · PASS_Q2 · Q3 · PERMIT · CANCELLED · WARN_* · CALL_ADMIN · ADMIN_WAIT
   "token": 7,                         // 상태가 바뀔 때마다 1씩 오름. 버튼을 누를 때 그대로 돌려보낸다
   "failures": 1, "max_retries": 3,    // 최초 포함 연속 실패 횟수 / 한도 (한도에 닿으면 CALL_ADMIN)
   "reason": "person_B",
-  "actions": ["recheck", "cancel"],   // 그릴 버튼 (순서대로). 화면은 이 목록만 그린다 (sos는 늘 있는 SOS 버튼)
+  "actions": ["recheck", "q1_no"],    // 그릴 버튼 (순서대로). 화면은 이 목록만 그린다 (sos는 늘 있는 SOS 버튼)
   "occupied_nodes": ["B"], "unknown_nodes": [],
-  "evidence": ["/api/evidence/1234/B/0"]   // 탐지 근거 사진 주소 (C가 받은 것만, 없으면 []). 선택 필드
+  "evidence": ["/api/evidence/1234/B/0"],  // 탐지 근거 사진 주소 (C가 받은 것만, 없으면 []). 선택 필드
+  "locked": true,                     // 미완료 세션 잠금 중 (hub wizard.lock_unclosed). 선택 필드, 없으면 false
+  "expires_in": null                  // 무조작 시간 초과까지 남은 초 (올림, Q1·STAY·PASS_Q2·Q3만). 선택 필드
 }
 ```
+- `locked` · `expires_in` (2026-12-03, 세션 잠금 화면 반영): 잠금 중에는 STAY의 `home` 버튼을 "처음부터 다시 확인"으로 그린다(누르면 대기 화면이 아니라 Q1). 잠금 중 남은 시간이 10초 이하가 되면 버튼 위에 "N초 안에 선택하지 않으면 관리자 확인으로 넘어갑니다"를 띄운다(`app.js` `wizardCountdown()`, `#wizard-countdown`). 잠금이 없으면 시간 초과는 조용히 대기 화면으로 돌아가므로 알리지 않는다. 확인을 끝내지 않고 떠나 잠긴 관리자 확인 대기(`reason` `unclosed_loop`)는 설명을 "확인이 끝나지 않았습니다."로 바꿔 SOS·관리자 호출과 구분한다(`output_fsm.py`). 잠긴 CALL_ADMIN의 "아니오, 처음으로"는 C가 `actions`에서 빼므로 화면은 그대로 따른다. 예전 C는 두 키를 보내지 않으며, 화면은 잠금 없음으로 본다.
 
 - `evidence`: 화면은 `WARN_OCCUPIED`·`CALL_ADMIN`·`ADMIN_WAIT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·STAY·검사 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), SCENARIOS E12·E14).
 
@@ -255,7 +258,7 @@ data: {"v":1,"seq":1234,...}
 | `occupied.json` | B 카메라가 사람 1명을 봄 |
 | `unknown.json` | A 카메라 무응답 |
 | `rgb_lost.json` | RGB 카메라 무응답 (Wi-Fi 끊김). `estimate.exterior: null`, 판정 결과는 §8 결정에 따름 |
-| `wizard_*.json` (12개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_unknown` · `call_admin` · `admin_wait`. 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t y u o` |
+| `wizard_*.json` (14개) | 터치 위저드 단계별 화면: `standby` · `q1` · `stay` · `detecting` · `pass_q2` · `q3` · `permit` · `cancelled` · `warn_occupied` · `warn_unknown` · `call_admin` · `admin_wait` · `stay_locked`(잠금, 남은 7초) · `admin_unclosed`(잠금, 미완료로 관리자 확인). 시연 모드(`?demo=1`)에서 키 `a q s w e d r f t y u o g h` |
 
 ---
 

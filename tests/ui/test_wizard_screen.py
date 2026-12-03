@@ -143,7 +143,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 12
+    assert len(files) == 14
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -156,7 +156,7 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
       const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
     """)
-    assert out["ok"] == [None] * 12
+    assert out["ok"] == [None] * 14
     assert out["green_q1"] and out["permit_q2"] and out["bad_action"]
 
 
@@ -218,6 +218,64 @@ def test_contract_rejects_foreign_evidence_url():
         replace(m, wizard=replace(m.wizard, evidence=("http://evil/x.jpg",)))
     with pytest.raises(ContractError, match="evidence"):
         from_json(to_json(ok).replace("/api/evidence/1/A/0", "http://evil/x.jpg"))   # 읽는 쪽(D)에서도 거부
+
+
+def test_contract_carries_lock_and_time_left():
+    m = msg("yellow", "CHECKING", "STAY")
+    locked = replace(m, wizard=replace(m.wizard, actions=("home",), locked=True, expires_in=7))
+    back = from_json(to_json(locked)).wizard
+    assert (back.locked, back.expires_in) == (True, 7)
+    old = to_json(m).replace(',"locked":false,"expires_in":null', "")         # 예전 C: 두 키가 없다
+    assert "locked" not in old and from_json(old).wizard.locked is False and from_json(old).wizard.expires_in is None
+    with pytest.raises(ContractError, match="expires_in"):
+        replace(m, wizard=replace(m.wizard, expires_in=-1))
+    with pytest.raises((TypeError, ContractError)):
+        from_json(to_json(locked).replace('"locked":true', '"locked":"yes"'))
+
+
+def test_state_server_rounds_time_left_up():
+    fsm = OutputFsm()
+    for left, shown in ((7.0, 7), (6.2, 7), (0.05, 1), (0.0, 0), (None, None)):
+        v = Verdict(VerdictKind.CHECKING, "not_ready", NODES, None, 0.0,
+                    wizard=WizardInfo(WizardStep.STAY, 3, False, 0, 3, "not_ready", (), (), ("home",),
+                                      locked=True, expires_in=left))
+        m = compose(fsm.step(v, 0.0), v, 1, "t")
+        assert (m.wizard.locked, m.wizard.expires_in) == (True, shown)
+
+
+def test_admin_wait_after_unclosed_session_says_why():
+    def look(reason):
+        v = Verdict(VerdictKind.UNKNOWN, reason, NODES, None, 0.0,
+                    wizard=WizardInfo(WizardStep.ADMIN_WAIT, 3, False, 0, 3, reason, (), (), ("home",), locked=True))
+        return OutputFsm().step(v, 0.0).display
+    assert look("unclosed_loop").message == "확인이 끝나지 않았습니다."
+    assert look("sos").message == "차량 근처에서 기다려 주십시오."
+    assert look("unclosed_loop").color == "red"
+
+
+@needs_node
+def test_js_lock_labels_countdown_and_validation():
+    stay = json.loads((SCREEN / "samples" / "wizard_stay_locked.json").read_text(encoding="utf-8"))
+    plain = json.loads((SCREEN / "samples" / "wizard_stay.json").read_text(encoding="utf-8"))
+    out = run_js(f"""
+      const L = {json.dumps(stay)}, P = {json.dumps(plain)};
+      const btn = (m) => S.wizardButtons({{ kind: "message", msg: m }}).map((b) => [b.action, b.text]);
+      out.locked = btn(L); out.plain = btn(P);
+      const W = (o) => Object.assign({{}}, L.wizard, o);
+      out.cd = [W({{}}), W({{ expires_in: 11 }}), W({{ expires_in: 0 }}), W({{ locked: false, expires_in: 3 }}),
+                W({{ expires_in: null }}), null].map(S.wizardCountdown);
+      out.bad = [S.validate(Object.assign({{}}, L, {{ wizard: W({{ locked: "yes" }}) }})),
+                 S.validate(Object.assign({{}}, L, {{ wizard: W({{ expires_in: -1 }}) }})),
+                 S.validate(Object.assign({{}}, L, {{ wizard: W({{ expires_in: 1.5 }}) }}))];
+      const old = Object.assign({{}}, L.wizard); delete old.locked; delete old.expires_in;
+      out.old = S.validate(Object.assign({{}}, L, {{ wizard: old }}));
+    """)
+    assert out["locked"] == [["home", "처음부터 다시 확인"]]                      # 잠금 중 STAY home -> Q1
+    assert out["plain"] == [["home", "처음으로"]]
+    assert out["cd"] == ["7초 안에 선택하지 않으면 관리자 확인으로 넘어갑니다", "",
+                         "곧 관리자 확인으로 넘어갑니다", "", "", ""]
+    assert out["bad"] == ["wizard.locked", "wizard.expires_in", "wizard.expires_in"]
+    assert out["old"] is None                                                   # 예전 C 메시지도 받는다
 
 
 @needs_node

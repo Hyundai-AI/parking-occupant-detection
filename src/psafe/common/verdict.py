@@ -70,6 +70,8 @@ class WizardInfo:
     zone: str | None = None                # 주차 구역 (PERMIT의 안내 문구용, 예: A1). 그 밖에는 None
     evidence_id: int | None = None         # 탐지 근거 사진의 검사 번호 (hub/evidence.py). 사진이 없으면 None
     evidence: tuple[str, ...] = ()         # 받은 사진 "노드/번호" (예: "A/0"). C의 Hub.tick이 채운다
+    locked: bool = False                   # 미완료 세션 잠금 중 (lock_unclosed). 화면 문구·남은 시간 안내용
+    expires_in: float | None = None        # 무조작 시간 초과까지 남은 초 (Q1·STAY·PASS_Q2·Q3). 그 밖은 None
 
 
 @dataclass(frozen=True, slots=True)

@@ -26,6 +26,7 @@ Python 표준 라이브러리만 쓴다 (Pi C에 추가 설치 없음).
 
 import json
 import logging
+import math
 import mimetypes
 import queue
 import threading
@@ -91,8 +92,9 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
     if w is None:
         return None
     photos = () if w.evidence_id is None else tuple(f"{EVIDENCE_PREFIX}{w.evidence_id}/{e}" for e in w.evidence)
+    expires = None if w.expires_in is None else math.ceil(w.expires_in - 1e-9)   # 화면에 보이는 초 (올림)
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
-                     w.actions, w.occupied_nodes, w.unknown_nodes, photos)
+                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.locked, expires)
 
 
 def _evidence_key(path: str) -> tuple[int, str, int] | None:

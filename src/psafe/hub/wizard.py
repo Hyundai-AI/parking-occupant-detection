@@ -418,5 +418,13 @@ class WizardFSM:
             unknown_nodes=out.unknown_nodes if show_nodes else (),
             actions=tuple(a.value for a in self._buttons(step)),
             zone=self.cfg.parking_zone if step == _S.PERMIT else None,
+            locked=self.locked,
+            expires_in=self._expires_in(step, now),
         )
         return Verdict(kind, reason, live.nodes, self.confirm_id, now, wizard=info)
+
+    def _expires_in(self, step: WizardStep, now: float) -> float | None:
+        """무조작 시간 초과까지 남은 시간 (화면 안내용). 시간 초과가 없는 단계는 None."""
+        if step not in _INPUT_TIMEOUT or step == self.home:
+            return None
+        return max(0.0, self.cfg.input_timeout_s - (now - self._entered_at))

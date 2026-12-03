@@ -50,6 +50,12 @@
     CALL_ADMIN: { home: "아니오, 처음으로" },
     ADMIN_WAIT: { home: "처음으로 (시연용)" },
   };
+  // 미완료 세션 잠금 중(wizard.locked, PR #44)의 버튼 문구: 잠금 중 STAY의 home은 대기 화면이 아니라 Q1로 간다
+  const WIZARD_LABEL_LOCKED = {
+    STAY: { home: "처음부터 다시 확인" },
+  };
+  // 잠금 중 무조작 시간 초과는 관리자 확인으로 넘어간다. 남은 시간이 이 값 이하일 때만 알린다
+  const COUNTDOWN_S = 10;
   // 버튼 위 질문 (제목이 이미 질문인 단계는 비운다)
   const WIZARD_PROMPTS = {
     PASS_Q2: "주차하시겠습니까?",
@@ -103,6 +109,9 @@
       if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
       if (w.evidence !== undefined && (!Array.isArray(w.evidence) ||
           !w.evidence.every((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX)))) return "wizard.evidence";
+      if (w.locked !== undefined && typeof w.locked !== "boolean") return "wizard.locked";
+      if (w.expires_in !== undefined && w.expires_in !== null &&
+          !(Number.isInteger(w.expires_in) && w.expires_in >= 0)) return "wizard.expires_in";
     }
     if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
     return null;
@@ -158,7 +167,7 @@
   function wizardButtons(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return [];
     const w = cur.msg.wizard;
-    const over = WIZARD_LABEL_BY_STEP[w.step] || {};
+    const over = Object.assign({}, WIZARD_LABEL_BY_STEP[w.step] || {}, (w.locked && WIZARD_LABEL_LOCKED[w.step]) || {});
     return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
       action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
     }));
@@ -241,7 +250,7 @@
     return cids.size ? { cid: [...cids].join(","), nodes } : null;
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, startTapToken,
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, wizardCountdown, startTapToken,
                 layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
@@ -377,6 +386,13 @@
   let wizKey = "", evidKey = "", wizPending = false, wizNoticeTimer = null;
   const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
 
+  // 잠금 중 무조작 시간 초과 직전 안내 (마지막 COUNTDOWN_S초). 잠금이 없으면 대기 화면으로 조용히 돌아가므로 알리지 않는다
+  function wizardCountdown(w) {
+    if (!w || !w.locked || !Number.isInteger(w.expires_in) || w.expires_in > COUNTDOWN_S) return "";
+    return w.expires_in > 0 ? `${w.expires_in}초 안에 선택하지 않으면 관리자 확인으로 넘어갑니다`
+                            : "곧 관리자 확인으로 넘어갑니다";
+  }
+
   function wizardInfoText(w) {
     if (w.step === "DETECTING") return `확인 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
     const parts = [];
@@ -458,6 +474,9 @@
       evidKey = evid;
       renderEvidence(photos);
     }
+    const cd = wizardCountdown(w);                   // 남은 시간은 매 메시지 바뀐다: 버튼은 다시 만들지 않고 글자만 바꾼다
+    if ($("wizard-countdown").textContent !== cd) $("wizard-countdown").textContent = cd;
+    $("wizard-countdown").hidden = cd === "";
         const prompt = wizardPrompt(cur);
     const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w), prompt, buttons.map((b) => b.text).join(",")].join("|") : "none";
     if (key === wizKey) return;
@@ -562,7 +581,8 @@
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", s: "wizard_stay", w: "wizard_detecting",
                            e: "wizard_pass_q2", d: "wizard_q3", r: "wizard_permit", f: "wizard_cancelled",
                            t: "wizard_warn_occupied", y: "wizard_warn_unknown",
-                           u: "wizard_call_admin", o: "wizard_admin_wait" };
+                           u: "wizard_call_admin", o: "wizard_admin_wait",
+                           g: "wizard_stay_locked", h: "wizard_admin_unclosed" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;

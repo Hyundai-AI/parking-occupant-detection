@@ -96,6 +96,8 @@ class WizardMsg:
     occupied_nodes: tuple[str, ...] = ()
     unknown_nodes: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()    # 탐지 근거 사진 주소 ("/api/evidence/<검사번호>/<노드>/<번호>")
+    locked: bool = False              # 미완료 세션 잠금 중 (PR #44). 잠금 중 STAY의 처음으로는 Q1로 간다
+    expires_in: int | None = None     # 무조작 시간 초과까지 남은 초 (올림). 시간 초과가 없는 단계는 None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +152,8 @@ def check(m: StateMessage) -> None:
             raise ContractError("signal.permit is only allowed in wizard step PERMIT")
         if any(not e.startswith(EVIDENCE_PREFIX) for e in w.evidence):
             raise ContractError(f"wizard.evidence must start with {EVIDENCE_PREFIX}: {w.evidence!r}")
+        if w.expires_in is not None and w.expires_in < 0:
+            raise ContractError("wizard.expires_in must be >= 0")
     if s.light == "off" and (w is None or w.step not in WIZARD_OFF):
         raise ContractError(f"light off is only allowed in wizard steps {WIZARD_OFF}")
 
@@ -178,6 +182,7 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
             "max_retries": m.wizard.max_retries, "reason": m.wizard.reason, "actions": list(m.wizard.actions),
             "occupied_nodes": list(m.wizard.occupied_nodes), "unknown_nodes": list(m.wizard.unknown_nodes),
             "evidence": list(m.wizard.evidence),
+            "locked": m.wizard.locked, "expires_in": m.wizard.expires_in,
         },
     }
 
@@ -232,6 +237,8 @@ def _wizard(w: Any) -> WizardMsg | None:
         tuple(_str(a) for a in _strs(w.get("occupied_nodes", []))),
         tuple(_str(a) for a in _strs(w.get("unknown_nodes", []))),
         tuple(_str(a) for a in _strs(w.get("evidence", []))),
+        _bool(w.get("locked", False)),                    # 예전 C는 보내지 않는다: 없으면 잠금 없음
+        _opt(w.get("expires_in"), int),
     )
 
 
