@@ -7,8 +7,11 @@
 #
 # ⚠️ roi: 이용자가 외부 화면(Pi D) 앞에 서 있는 자리가 RGB 화면에 들어오면 Q1 '예'를 누를 때마다 사람으로 잡혀
 #    빨간 경고가 된다. 설치 후 roi에서 화면 앞 자리를 반드시 빼야 한다.
-# 모델: 팀 모델(사람 전용). 자동 검사 사이클(DEC-012)의 차량 검출·퇴장 계수(exit_tracker)는 쓰지 않는다.
-#    그 구성은 config/node_rgb.yaml (PC 시험용)에 남아 있다.
+# 모델: 사람 박스만 있으면 된다 (팀 모델 또는 COCO yolo26n). weights 경로만 바꾸면 된다.
+# 하차 계수(exit_tracker): 출입문 쪽에서 사람이 차 문 영역을 떠나 출구선을 넘으면 +1 (C가 "출입문 하차 감지 N명" 표시).
+#    사람이 내리는 순간은 터치 전(대기 화면)이라 link.rest_on_standby: false 로 대기 중에도 추론한다.
+#    ⚠️ exit_origin_roi·exit_line·exit_axis·exit_direction 은 임시값: 설치 후 RGB 화면을 보고 반드시 채운다
+#       (python -m psafe.tools.exitcheck, docs/RGB_EXIT_COUNT.md)
 
 source:
   name: picamera2
@@ -59,9 +62,24 @@ link:
                                    # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
   # 같은 (boot, confirm_id)로 복구하면 원래 요청 시각을 쓴다.
   confirm_frames: 10
+  rest_on_standby: false           # 하차 계수: 대기 화면 동안에도 추론 (A·B는 기본 true = 쉼)
 
 # 탐지 근거 사진 (node/evidence.py, SCENARIOS E12·E14). 검사 답이 occupied면 감지 박스만 잘라 C로 보낸다.
 # 업로드가 실패해도 판정에는 영향이 없다. 빼면 사진을 보내지 않는다 (화면은 카메라 이름만 표시).
 evidence:
   url: http://C_IP:8080/api/evidence   # C_IP -> C의 IP (link.hub와 같은 IP, 포트는 hub_c.yaml state_server bind)
   max_crops: 3
+
+# 하차 계수 (node/exit_tracker.py). 좌표는 0~1 비율, 사람 위치 = 박스 하단 중앙(발). ⚠️ 아래 좌표는 임시값
+exit_tracker:
+  car_classes: [car, truck, bus]   # 사람 전용 모델이면 차량은 안 잡힌다 (car_present=false). 계수에는 영향 없음
+  car_roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+  exit_origin_roi: [[0.2, 0.3], [0.6, 0.3], [0.6, 0.8], [0.2, 0.8]]   # TODO 현장: 차 문 옆 (사람이 내려서 처음 서는 곳)
+  person_conf_low: 0.25            # 하차 미검출을 줄이도록 낮게
+  exit_axis: x                     # TODO 현장: 출구선이 세로선이면 x, 가로선이면 y
+  exit_line: 0.7                   # TODO 현장: 차 문 영역과 출입문 사이 (차 쪽 -> 출입문 쪽으로 넘으면 하차)
+  exit_direction: 1                # TODO 현장: 좌표가 커지는 쪽이 출입문이면 1, 작아지는 쪽이면 -1
+  exit_hysteresis: 0.05            # 선 앞뒤 흔들림으로 두 번 세지 않게
+  require_car_origin: true         # 차 문 영역을 거친 사람만 센다 (지나가는 행인 제외)
+  max_match_dist: 0.25             # 프레임 간 같은 사람으로 볼 최대 이동 (추론 약 3~5 fps 기준)
+  track_ttl_s: 1.0

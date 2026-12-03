@@ -56,8 +56,9 @@ class SleepyHub(Transport):
         return encode(Control("C", "cb", self._seq, None, active)), HUB
 
 
-def run(hub_kwargs, timeline=None):
+def run(hub_kwargs, timeline=None, rest=True):
     cfg = node_cfg(timeline or [{"from": 0, "to": 4, "objects": []}])
+    cfg.link.rest_on_standby = rest
     clock = FakeClock()
     hub = SleepyHub(clock, **hub_kwargs)
     c = build(cfg, clock=clock, transport=hub)
@@ -146,3 +147,21 @@ def test_threaded_node_rests_then_wakes_and_answers_confirm():
     assert resting and all(rep.reason == "standby" and rep.state == State.INIT for rep in resting)
     assert "empty" in [rep.confirm for t, rep in got if t > 1.6]
     assert c.detector.calls == r.frames                               # 추론은 깨어 있는 동안 처리한 프레임에만
+
+
+def test_rest_on_standby_false_keeps_inferring_while_c_is_in_standby():
+    # RGB 하차 계수: 사람이 내리는 순간은 터치 전(대기)이므로 대기 중에도 검출기를 돌린다
+    hub, c, r = run({"wake_at": 1e9}, [{"from": 0, "to": 4, "objects": ["person"]}], rest=False)
+    assert c.detector.calls == r.frames > 0
+    standby = [rep for t, rep in hub.reports if 0.3 < t < 3.9]
+    assert standby and all(rep.reason != "standby" for rep in standby)
+    assert any(rep.state == State.OCCUPIED for rep in standby)
+
+
+def test_rest_on_standby_must_be_bool():
+    import pytest
+
+    from psafe.common.config import ConfigError
+    with pytest.raises(ConfigError):
+        parse_config({"source": {"name": "dummy"}, "model": {"name": "dummy"},
+                      "link": {"node": "A", "hub": "c:5005", "rest_on_standby": "no"}})

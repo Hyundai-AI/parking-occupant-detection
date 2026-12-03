@@ -33,7 +33,11 @@ def test_field_node_config_needs_real_hub_ip(path):
 def test_field_node_config_builds_once_ips_are_filled(path):
     c = build(parse_config(fill_ips(read_yaml(path))))
     assert c.link is not None and c.link.hub == ("127.0.0.1", 5005)
-    assert c.exit_tracker is None                     # 터치 위저드: RGB도 사람만 본다 (차량·퇴장 계수 없음)
+    is_rgb = path.endswith("node_rgb.yaml")
+    # RGB만 하차 계수 (docs/RGB_EXIT_COUNT.md): 계수기를 켜고, 하차는 터치 전이라 대기 중에도 추론한다.
+    # A·B는 계수 없이 대기 중 쉰다 (프로토콜 v4)
+    assert (c.exit_tracker is not None) == is_rgb
+    assert c.cfg.link.rest_on_standby is (not is_rgb)
 
 
 @pytest.mark.parametrize("path", NODES)

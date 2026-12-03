@@ -18,6 +18,7 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
 wizard.evidence(선택, 기본 [])는 탐지 근거 사진 주소 목록이다 (C의 /api/evidence/...). 판정과 관계없는 표시용이다.
+wizard.exit_count(선택, 기본 null)는 RGB 하차 인원이다 (hub/exit_count.py, docs/RGB_EXIT_COUNT.md). 표시용이며 null = 모름.
 """
 
 import json
@@ -96,6 +97,7 @@ class WizardMsg:
     occupied_nodes: tuple[str, ...] = ()
     unknown_nodes: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()    # 탐지 근거 사진 주소 ("/api/evidence/<검사번호>/<노드>/<번호>")
+    exit_count: int | None = None     # RGB 하차 인원 (표시 전용, "출입문 하차 감지 N명"). 모르면 None = 표시 안 함
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +150,8 @@ def check(m: StateMessage) -> None:
             raise ContractError(f"green is only allowed in wizard steps {WIZARD_GREEN}, got {w.step}")
         if s.permit and w.step != "PERMIT":
             raise ContractError("signal.permit is only allowed in wizard step PERMIT")
+        if w.exit_count is not None and w.exit_count < 0:
+            raise ContractError(f"wizard.exit_count must be >= 0 or null, got {w.exit_count}")
         if any(not e.startswith(EVIDENCE_PREFIX) for e in w.evidence):
             raise ContractError(f"wizard.evidence must start with {EVIDENCE_PREFIX}: {w.evidence!r}")
     if s.light == "off" and (w is None or w.step not in WIZARD_OFF):
@@ -177,7 +181,7 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
             "step": m.wizard.step, "token": m.wizard.token, "failures": m.wizard.failures,
             "max_retries": m.wizard.max_retries, "reason": m.wizard.reason, "actions": list(m.wizard.actions),
             "occupied_nodes": list(m.wizard.occupied_nodes), "unknown_nodes": list(m.wizard.unknown_nodes),
-            "evidence": list(m.wizard.evidence),
+            "evidence": list(m.wizard.evidence), "exit_count": m.wizard.exit_count,
         },
     }
 
@@ -232,6 +236,7 @@ def _wizard(w: Any) -> WizardMsg | None:
         tuple(_str(a) for a in _strs(w.get("occupied_nodes", []))),
         tuple(_str(a) for a in _strs(w.get("unknown_nodes", []))),
         tuple(_str(a) for a in _strs(w.get("evidence", []))),
+        _opt(w.get("exit_count"), int),
     )
 
 

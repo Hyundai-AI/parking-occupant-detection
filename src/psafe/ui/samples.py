@@ -36,10 +36,10 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
 
 def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
             actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
-            unknown: tuple[str, ...] = ()) -> StateMessage:
+            unknown: tuple[str, ...] = (), exit_count: int | None = None) -> StateMessage:
     """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
     info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions,
-                      zone="A1" if step == WizardStep.PERMIT else None)
+                      zone="A1" if step == WizardStep.PERMIT else None, exit_count=exit_count)
     v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
     return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
 
@@ -61,7 +61,8 @@ def sample_messages() -> dict[str, StateMessage]:
         "rgb_lost": _msg(VerdictKind.UNKNOWN, "RGB_timeout", (*clear[:2], _node("RGB", None)), 105),
         # ---- 터치 위저드 (docs/SCENARIOS.md) ----
         "wizard_standby": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "standby", standby, 200, ("start",)),
-        "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 201, ("q1_yes", "q1_no")),
+        "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 201, ("q1_yes", "q1_no"),
+                             exit_count=2),                          # RGB 하차 인원 표시 예시 ("출입문 하차 감지 2명")
         "wizard_stay": _wizard(WizardStep.STAY, VerdictKind.CHECKING, "not_ready", clear, 209, ("home",)),
         "wizard_detecting": _wizard(WizardStep.DETECTING, VerdictKind.CHECKING, "inspecting", clear, 202),
         "wizard_pass_q2": _wizard(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed", clear, 203, ("q2_yes", "q2_no")),

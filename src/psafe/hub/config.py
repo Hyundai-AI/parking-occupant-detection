@@ -59,6 +59,10 @@ class WizardConfig:
     # (admin_reset)까지 대기 화면으로 돌아가지 않는다: 무조작 -> ADMIN_WAIT(unclosed_loop), 처음으로 -> Q1.
     # start_screen=True 필요. 해제는 관리자만 (차량 신호로 자동 해제하지 않는다: 현장 노드는 car_present가 없다)
     lock_unclosed: bool = False
+    # RGB 하차 인원 표시 (hub/exit_count.py). exit_tracker를 켠 노드 이름 (예: [RGB]). 비어 있으면 표시 안 함.
+    # 표시 전용: 판정·허가에 쓰지 않는다
+    exit_nodes: list[str] = field(default_factory=list)
+    exit_window_s: float = 120.0       # 터치 전 이 시간 안의 하차만 센다 (내린 뒤 화면을 누르기까지의 상한, 잠정값)
 
 
 @dataclass
@@ -102,6 +106,9 @@ def parse_hub_config(data: dict[str, Any]) -> HubAppConfig:
         _check_cycle(h.cycle, set(names))
     if h.wizard is not None:
         _check_wizard(h.wizard)
+        unknown = [n for n in h.wizard.exit_nodes if n not in set(names)]
+        if unknown:
+            raise ConfigError(f"config.hub.wizard.exit_nodes: unknown node(s) {unknown} (known: {sorted(names)})")
         if h.wizard.enabled and h.cycle is not None and h.cycle.enabled:
             raise ConfigError("config.hub: wizard and cycle cannot both be enabled")
     return cfg
@@ -120,7 +127,7 @@ def _check_wizard(w: WizardConfig) -> None:
                           "(a session starts with the screen touch)")
     if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:
         raise ConfigError("config.hub.wizard.parking_zone: must be a short text (1..8 chars), e.g. A1")
-    for k in ("input_timeout_s", "parking_step_s", "notice_s"):
+    for k in ("input_timeout_s", "parking_step_s", "notice_s", "exit_window_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
 

@@ -103,6 +103,8 @@
       if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
       if (w.evidence !== undefined && (!Array.isArray(w.evidence) ||
           !w.evidence.every((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX)))) return "wizard.evidence";
+      if (w.exit_count !== undefined && w.exit_count !== null &&
+          !(Number.isInteger(w.exit_count) && w.exit_count >= 0)) return "wizard.exit_count";
     }
     if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
     return null;
@@ -222,6 +224,13 @@
   }
 
 
+  // RGB 하차 인원 (C의 hub/exit_count.py, 표시 전용). 모르면(null·없음) 아무것도 쓰지 않는다: "모름"은 0명이 아니다
+  const EXIT_COUNT_STEPS = ["Q1", "STAY", "PASS_Q2", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"];
+  function exitCountText(w) {
+    if (!w || !EXIT_COUNT_STEPS.includes(w.step) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
+    return `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
+  }
+
   // 탐지 근거 사진: 사람 감지·관리자 호출·관리자 대기 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
   const EVIDENCE_STEPS = ["WARN_OCCUPIED", "CALL_ADMIN", "ADMIN_WAIT"];
   function wizardEvidence(w) {
@@ -241,7 +250,7 @@
     return cids.size ? { cid: [...cids].join(","), nodes } : null;
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, startTapToken,
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, startTapToken,
                 layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
@@ -380,6 +389,8 @@
   function wizardInfoText(w) {
     if (w.step === "DETECTING") return `확인 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
     const parts = [];
+    const exited = exitCountText(w);
+    if (exited) parts.push(exited);
     if (w.occupied_nodes && w.occupied_nodes.length) parts.push("감지: " + w.occupied_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
     if (w.unknown_nodes && w.unknown_nodes.length) parts.push("확인 불가: " + w.unknown_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
     if (w.failures > 0) parts.push(`검사 ${w.failures}/${w.max_retries}회 실패`);
