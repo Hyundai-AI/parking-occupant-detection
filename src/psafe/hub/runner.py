@@ -30,6 +30,7 @@ from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
+from psafe.hub.recap import RecapStore
 from psafe.hub.wizard import WizardFSM
 
 log = logging.getLogger("psafe.hub")
@@ -89,6 +90,9 @@ class Hub:
         self._actions: queue.Queue[ActionTicket] = queue.Queue(maxsize=MAX_PENDING_ACTIONS)
         # 탐지 근거 사진 (메모리 전용). 위저드가 있을 때만: 사진은 위저드의 검사 번호에 묶인다
         self.evidence = EvidenceStore(self.peers) if self.wizard is not None else None
+        self.recap = RecapStore(self.peers, h.recap) if h.recap.enabled else None
+        self._session: int | None = None
+        self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
         # hub가 ui를 import하지 않게 함수로 넘긴다.
         # 위저드가 꺼져 있으면 None을 넘겨 상태 서버가 기존처럼 404(wizard·evidence)·501(sos)로 답하게 한다
@@ -98,6 +102,7 @@ class Hub:
             "submit_action": self.submit_action if self.wizard is not None else None,
             "put_evidence": ev.put if ev is not None else None,
             "get_evidence": ev.get if ev is not None else None,
+            "recap_store": self.recap,
         }
         self.outputs = outputs if outputs is not None else [
             VERDICT_OUTPUTS.create(o.name, inject, **o.options) for o in cfg.outputs
@@ -161,6 +166,11 @@ class Hub:
                 return
             before = self.wizard.current
             t.accepted = self.wizard.handle(t.action, t.token, now)
+            if self.recap is not None:
+                # 같은 틱에 초기화와 기동이 들어와도 이전 회차를 먼저 닫는다.
+                if t.accepted and t.action == "admin_reset":
+                    self._sync_recap_session(False)
+                self._sync_recap_session(self.wizard.nodes_active)
             log.info("wizard action %s token=%s at %s -> %s",
                      t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
             t.done.set()
@@ -185,6 +195,9 @@ class Hub:
                 if self.cycle.take_confirm_reset():
                     self.aggregator.invalidate_confirm()
             confirm_id = self.aggregator.confirm_id
+        if self.recap is not None:
+            self._sync_recap_session(active)
+            verdict = self._attach_recap(verdict)
         self.show_all(verdict)
         self.send_control(confirm_id, active)
         return verdict
@@ -197,6 +210,23 @@ class Hub:
         if verdict.wizard is None or active is None:
             return verdict
         return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
+
+    def _sync_recap_session(self, active: bool) -> None:
+        assert self.recap is not None
+        if active and self._session is None:
+            self._session = self._next_session
+            self._next_session = (self._next_session + 1) % (MAX_SEQ + 1)
+            self.recap.set_active((self.boot, self._session))
+        elif not active and self._session is not None:
+            self.recap.set_active(None)
+            self._session = None
+
+    def _attach_recap(self, verdict: Verdict) -> Verdict:
+        assert self.recap is not None
+        w = verdict.wizard
+        if w is None or self._session is None:
+            return verdict
+        return replace(verdict, wizard=replace(w, recap=self.recap.listing()))
 
     def show_all(self, verdict: Verdict) -> None:
         for o in self.outputs:
@@ -224,7 +254,7 @@ class Hub:
             self._sent[seq] = self.clock.now()
             while len(self._sent) > SENT_HISTORY:
                 self._sent.popitem(last=False)
-        data = encode(Control(self.node, self.boot, seq, confirm_id, active))
+        data = encode(Control(self.node, self.boot, seq, confirm_id, active, self._session if active else None))
         for addr in self.peers.values():
             self.transport.send(data, addr)
 
@@ -289,6 +319,8 @@ class HubRunner:
                     t.join(self.JOIN_TIMEOUT_S)
                     if t.is_alive():
                         log.warning("thread %s did not stop; abandoning it", t.name)
+                if hub.recap is not None:
+                    hub._sync_recap_session(False)
                 hub.show_all(hub.shutdown_verdict())
                 try:
                     hub.send_control(None)

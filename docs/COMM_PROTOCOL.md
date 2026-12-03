@@ -1,7 +1,7 @@
-# ExitGuard 보드 간 통신 보완안 (v3 기준, 초안 r8)
+# ExitGuard 보드 간 통신 보완안 (v3 기준, 초안 r9)
 
-> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-02
-> 통신 보완안은 초안이다. 위저드 POST, 검사 근거 교환, 탐지 근거 사진은 §9.1~9.3의 구현을 따른다.
+> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-03
+> 통신 보완안은 초안이다. 위저드 POST, 검사 근거 교환, 탐지 근거 사진은 §9.1~9.3, v2 하차 장면 요약 통신은 §9.5의 구현을 따른다.
 > 기준은 현행 **보드 간 프로토콜 v3**, [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·012·013, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-012~016이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
 > 이전 판(r1·r2)은 팀 구조와 달라 폐기했다 (작성자 로컬 보관).
 
@@ -19,7 +19,7 @@
 | 4. 핫스팟 | 실제 현장을 가 본 뒤 확정한다 |
 | 5. 위조 방지 | **제안만** 한다 |
 | 6.1 자동 테스트 | **보류** (메인 코드 담당과 나중에 맞춘다) |
-| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 노드 → C → D 탐지 근거 사진, 대기 하트비트·접근 제어 등 후속 제안 |
+| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 노드 → C → D 탐지 근거 사진과 v2 하차 장면 요약, 대기 하트비트·접근 제어 등 후속 제안 |
 
 | 이 문서가 다루는 것 | 다루지 않는 것 |
 | --- | --- |
@@ -355,7 +355,32 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARN_OCCUPIED·CALL_ADMIN·ADMIN
 | 제안(미구현) | 요청 식별·접근 제어 | 서버 기동·회차·개별 요청 식별과 관리자 초기화 인증을 검토한다. 탐지 근거 사진(§9.3)의 업로드·조회도 포함한다 |
 | 구현됨 | 탐지 근거 사진 | §9.3 |
 
+### 9.5 v2 하차 장면 요약 (recap)
+
+**통신 경로 구현.** v2 녹화·분석 결과를 HTTP로 받아 상태 SSE에 싣는다. 이 인원과 사진은 화면 참고용이며 운행 허가에는 기존 검사를 사용한다.
+
+| 구간 | 규칙 |
+|---|---|
+| C → 노드 UDP | `Control`의 선택 필드 `session`은 `active=true`에서만 쓸 수 있는 정수(0…`MAX_SEQ`)다. 값이 없으면 키를 생략해 기존 v4 바이트를 유지한다. `Report`와 640 B 상한은 그대로다. `session`이 있는 Control을 받는 노드는 확장을 지원하는 코드로 함께 갱신한다 |
+| 세션 키 | `(Control.boot, session)`이다. 첫 기동 번호는 0이며 C가 `active=false → true` 전이마다 다음 번호를 발급한다(`MAX_SEQ` 뒤 0). C를 재시작하면 `boot`가 달라진다. 관리자 초기화는 기존 세션을 닫는다. 대기 화면이 없는 설정은 처음부터 새 세션을 열고, 관리자 초기화 때 다시 번호를 발급한다 |
+| 노드 전송 | `psafe_v2.recap_client.hub_session()`으로 분석 대상 세션 키를 가져와 `RecapUploader.submit()`에 넘긴다. C가 무응답이면 세션을 얻을 수 없다. HTTP 스레드가 요청마다 최신 키를 확인한다. 키가 바뀌었거나 큐가 찼으면 버린다 |
+| C 보관 | 현재 세션의 노드별 인원과 사진만 메모리에 둔다. 기본 노드당 4장, 장당 256 KiB이며 사진 번호는 0부터 장수 상한 미만이다. 검사 번호가 바뀌어도 유지하고, 세션 변경·휴면·허브 종료 시 삭제한다 |
+| C → D SSE | 활성 세션의 `wizard.recap`은 `{"count": null, "photos": []}` 형태로 시작한다. `count`에는 수신한 노드별 인원 중 최댓값을 싣고, `photos`에는 `/api/recap/` 사진 주소를 싣는다. 세션이 없으면 키를 생략한다 |
+| 설정 | `hub.recap.enabled` 기본값은 `false`이며 `wizard.enabled: true`일 때만 켤 수 있다. 상한 설정은 `hub.recap.max_photos_per_node`, `hub.recap.max_photo_bytes`이며 노드 업로더에도 같은 한도를 넘긴다. 비활성 상태에서 recap HTTP 경로는 404다 |
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `POST /api/recap/<boot>/<session>/<node>` | JSON `{"count": n}`, 정수 0~99 | 200 `{"accepted":true}` · 409 `stale` · 400 `bad_count`·`unknown_node`·`bad_path`·`bad_length` |
+| `POST /api/recap/<boot>/<session>/<node>/<i>` | 본문 JPEG 1장. 탐지 근거 사진과 같은 JPEG 시작 바이트를 검사한다 | 200 `{"accepted":true}` · 409 `stale` · 400 `bad_index`·`not_jpeg`·`unknown_node`·`bad_path`·`bad_length` · 413 `too_large` |
+| `GET /api/recap/<boot>/<session>/<node>/<i>` | 없음 | 200 `image/jpeg`, `Cache-Control: no-store` · 현재 세션의 저장된 사진이 아니면 404 |
+
+`boot`는 노드 자신의 부팅 ID가 아닌 C의 `Control.boot`를 쓴다. 인원과 사진 경로 둘 다 boot 또는 세션이 현재 키와 다르면 `stale`로 처리한다.
+
 ## 부록. 변경 내역
+
+### r8 → r9 (2026-12-03)
+
+- §9.5 신설. 선택 필드 `Control.session`, 현재 세션의 하차 장면 요약 HTTP·SSE, 메모리 보관과 기본 비활성 설정을 기록했다.
 
 ### r7 → r8 (2026-12-02)
 

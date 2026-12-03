@@ -70,6 +70,9 @@ class WizardInfo:
     zone: str | None = None                # 주차 구역 (PERMIT의 안내 문구용, 예: A1). 그 밖에는 None
     evidence_id: int | None = None         # 탐지 근거 사진의 검사 번호 (hub/evidence.py). 사진이 없으면 None
     evidence: tuple[str, ...] = ()         # 받은 사진 "노드/번호" (예: "A/0"). C의 Hub.tick이 채운다
+    # 하차 장면 요약 (hub/recap.py, 기본 OFF): (노드별 인원의 최댓값 또는 None, 사진 "boot/session/노드/번호").
+    # 켜져 있고 세션이 열려 있을 때만 C의 Hub.tick이 채운다. 판정에는 쓰지 않는다
+    recap: tuple[int | None, tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True, slots=True)

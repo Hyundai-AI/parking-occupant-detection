@@ -57,6 +57,22 @@ class WizardConfig:
 
 
 @dataclass
+class RecapConfig:
+    """하차 장면 요약 통신 설정. 사진은 허브 메모리에만 둔다."""
+    enabled: bool = False
+    max_photos_per_node: int = 4
+    max_photo_bytes: int = 256 * 1024
+
+    def __post_init__(self) -> None:
+        if type(self.enabled) is not bool:
+            raise ConfigError("config.hub.recap.enabled: must be true or false")
+        for k in ("max_photos_per_node", "max_photo_bytes"):
+            value = getattr(self, k)
+            if type(value) is not int or value < 1:
+                raise ConfigError(f"config.hub.recap.{k}: must be an int >= 1")
+
+
+@dataclass
 class HubConfig:
     """C (허브) 설정. 카메라·모델이 없다."""
     nodes: list[HubNodeConfig]
@@ -69,6 +85,11 @@ class HubConfig:
     metrics_interval_s: float = 5.0
     cycle: CycleConfig | None = None
     wizard: WizardConfig | None = None
+    recap: RecapConfig = field(default_factory=RecapConfig)
+
+    def __post_init__(self) -> None:
+        if self.recap.enabled and (self.wizard is None or not self.wizard.enabled):
+            raise ConfigError("config.hub.recap.enabled: requires wizard.enabled")
 
 
 @dataclass
