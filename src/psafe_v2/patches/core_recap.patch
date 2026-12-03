@@ -88,11 +88,11 @@ index 6ce72d8..abe8bb9 100644
  
  @dataclass(frozen=True, slots=True)
 diff --git a/src/psafe/hub/config.py b/src/psafe/hub/config.py
-index 1f522fa..760a63e 100644
+index 7949374..8b40cac 100644
 --- a/src/psafe/hub/config.py
 +++ b/src/psafe/hub/config.py
-@@ -56,6 +56,22 @@ class WizardConfig:
-     notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
+@@ -61,6 +61,22 @@ class WizardConfig:
+     lock_unclosed: bool = False
  
  
 +@dataclass
@@ -114,7 +114,7 @@ index 1f522fa..760a63e 100644
  @dataclass
  class HubConfig:
      """C (허브) 설정. 카메라·모델이 없다."""
-@@ -69,6 +85,11 @@ class HubConfig:
+@@ -74,6 +90,11 @@ class HubConfig:
      metrics_interval_s: float = 5.0
      cycle: CycleConfig | None = None
      wizard: WizardConfig | None = None

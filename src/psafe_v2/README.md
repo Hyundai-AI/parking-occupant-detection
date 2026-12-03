@@ -30,7 +30,7 @@ v2 설계(트랙 2, 하차 장면 녹화 분석)에서 **노드 → C → D로 "
 
 ## 핵심 코드에 필요한 수정 (담당자 반영)
 
-`patches/core_recap.patch`는 팀 `main` `c713a19` 기준이며, 그대로 적용된다(`git apply --check` 확인). 적용하면 전체 테스트가 통과한다(PC, 616 passed, 9 skipped).
+`patches/core_recap.patch`는 팀 `main` `7d2930e`(세션 잠금 PR #44 반영) 기준이며, 그대로 적용된다(`git apply --check` 확인). 적용하면 전체 테스트가 통과한다(PC, 781 passed, 10 skipped).
 
 ```bash
 git apply src/psafe_v2/patches/core_recap.patch
@@ -54,7 +54,7 @@ python -m pytest -q
 
 주의:
 - `session`이 실린 Control은 이전 버전 노드가 `bad_fields`로 거부한다. 켤 때는 Pi 5대를 같은 커밋으로 함께 올린다.
-- 트랙 1(잠금)도 `hub/config.py`를 고친다. `HubConfig` 근처에서 작은 충돌이 날 수 있다.
+- 패치는 트랙 1(잠금, PR #44)이 반영된 `hub/config.py` 위에서 다시 만들었다. 이후 `hub/config.py`·`runner.py`가 바뀌면 다시 만들어야 할 수 있다.
 
 ## C 설정 (`config/field/hub_c.yaml`, 핵심 수정 후)
 
@@ -112,6 +112,6 @@ SSE 상태의 `wizard`에 선택 필드 `recap`이 온다. 세션이 열려 있�
 ## 확인한 것과 남은 것
 
 - 이 브랜치(클라이언트만): PC 전체 테스트 통과. `tests/node/test_recap_client_compat.py`가 핵심 수정 전 동작(`hub_session()` = `None`)을 확인한다.
-- 패치 적용 상태: PC 전체 테스트 616 passed, 9 skipped (실제 HTTP 업로드 → SSE → GET 왕복 포함).
+- 패치 적용 상태(`7d2930e` 기준): PC 전체 테스트 781 passed, 10 skipped (실제 HTTP 업로드 → SSE → GET 왕복 포함).
 - **아직 안 한 것:** 핵심 코드 반영(담당자), 실제 Pi에서 실행, `RecordingSource` 연결, `app.js` 표시, 현장 설정에서 켜기.
 - `session`이 실린 Control은 이 코드 이전 버전 노드가 `bad_fields`로 거부한다. 켤 때는 Pi 5대를 같은 커밋으로 함께 올린다(기존 프로토콜 운용 규칙과 같다).
