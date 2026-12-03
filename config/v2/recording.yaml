@@ -1,0 +1,13 @@
+# psafe_v2 하차 장면 녹화 설정 (docs/V2_FINAL_DESIGN.md §5.2). 카메라 노드 A·B·RGB 공통.
+# 기존 노드 설정(config/field/node_*.yaml)과 함께 쓴다. 값은 잠정치이며 psafe_lab 검증·현장 실측으로 조정한다.
+
+recording:
+  small_side: 160          # 움직임 계산용 흑백 축소의 긴 변 (px)
+  motion_threshold: 3.0    # 연속 프레임 평균 절대 차분(0~255). 정적 노이즈 ~0.2, 노출 흔들림 ~1.0 (EXPERIMENTS E-02)
+  tail_s: 2.5              # 마지막 움직임 뒤 계속 저장하는 시간
+  max_fps: 15              # 저장 속도 상한
+  window_s: 60             # 보관 시간 (가장 새 프레임 기준)
+  max_frames: 900          # 보관 장수 상한 (JPEG 장당 40~55 KB -> 최악 약 45 MB)
+  queue_size: 16           # 인코딩 대기 큐 (가득 차면 버리고 센다)
+  jpeg_quality: 80
+  max_side: 640            # 저장 해상도의 긴 변 (px)
