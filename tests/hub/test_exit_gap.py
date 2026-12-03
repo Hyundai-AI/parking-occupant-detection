@@ -44,14 +44,19 @@ def test_exit_gap_ignores_verdict_without_wizard():
     assert Hub._attach_exit_gap(None, v) is v
 
 
-def test_recap_count_keeps_session_max_across_two_freezes():
+def test_recap_count_is_side_sum_of_per_node_session_max():
     # FIRST(터치) 3명 -> SECOND(검사 요청) 1명: 늦은 적은 값이 앞서 본 인원을 지우지 않는다
     store = RecapStore(["A", "B"], RecapConfig(enabled=True))
     store.set_active(("b", 0))
     assert store.put_count(("b", 0), "A", 3) == "ok"
     assert store.put_count(("b", 0), "A", 1) == "ok"
-    store.put_count(("b", 0), "B", 2)
     assert store.listing()[0] == 3
+    store.put_count(("b", 0), "B", 2)
+    assert store.listing()[0] == 5                   # A 3 + B 2: 측면은 합 (양쪽으로 내리면 최댓값은 한쪽만 센다)
+    for _ in range(40):
+        store.put_count(("b", 0), "A", 99)
+    store.put_count(("b", 0), "B", 99)
+    assert store.listing()[0] == 99                  # 계약 상한
     store.set_active(("b", 1))                       # 새 세션: 처음부터
     assert store.listing()[0] is None
 

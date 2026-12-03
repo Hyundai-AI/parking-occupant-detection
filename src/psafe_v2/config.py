@@ -19,8 +19,8 @@ class RecordingConfig:
     motion_threshold: float = 2.0    # 연속 두 프레임의 평균 절대 차분(0~255)이 이 값 이상이면 움직임
     tail_s: float = 2.5              # 마지막 움직임 뒤 이 시간 동안은 계속 저장 (멈춘 사람도 추적이 끊기지 않게)
     max_fps: float = 15.0            # 저장 속도 상한 (카메라가 30 fps여도 15 fps만 저장)
-    window_s: float = 60.0           # 버퍼가 보관하는 시간 (가장 새 프레임 기준)
-    max_frames: int = 900            # 버퍼 최대 장 수 (window_s × max_fps)
+    window_s: float = 120.0          # 버퍼가 보관하는 시간 (가장 새 프레임 기준). C exit_window_s(120)와 맞춘다
+    max_frames: int = 1800           # 버퍼 최대 장 수 (window_s × max_fps)
     queue_size: int = 16             # 인코딩 대기 큐. 가득 차면 버리고 센다 (capture 스레드를 막지 않음)
     jpeg_quality: int = 80
     max_side: int = 640              # 저장 해상도의 긴 변 (px). 원본이 더 작으면 그대로

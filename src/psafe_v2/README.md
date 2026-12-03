@@ -95,7 +95,7 @@ uploader.close()                          # 종료 시
 - **2차 동결(Q1 예 → DETECTING)은 `link.request(now).key`(`(C boot, confirm_id)`)가 바뀌는 것으로 본다.** `None → int` 전이만 보면 패킷 하나가 빠질 때 놓친다.
 - 업로더는 요청을 보내기 직전마다 세션 키를 다시 확인한다. 그 사이 세션이 바뀌었으면 보내지 않는다(`counts["stale"]`).
 - `hub_session()`은 `NodeLink` 내부(`_lock`, `_tracker`)를 읽는다. `psafe/node`를 수정하지 않기 위해서다. NodeLink 내부가 바뀌면 `tests/node/test_recap_client.py`가 깨져서 알려 준다.
-- 인원을 여러 카메라에서 합치는 일은 C가 한다(노드별 값 중 **최댓값**). 노드는 자기 카메라의 값만 보낸다.
+- 인원을 여러 카메라에서 합치는 일은 C가 한다(측면 노드 값의 **합**, 12-04: 최댓값이면 양쪽 하차를 한쪽만 센다). 노드는 자기 카메라의 값만 보낸다.
 
 ### 2. 화면 담당 (`web/screen/app.js`)
 
