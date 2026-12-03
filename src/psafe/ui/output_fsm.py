@@ -145,6 +145,16 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
                               action="call_admin"),
 }
 
+# 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구
+ANNOUNCE_VOICES = ("window_down", "window_up_exit")
+
+# 확인 불가(WARN_UNKNOWN)의 사유별 문구 (확장 훅 pass_gate의 사유). 단계·색·음성은 그대로
+ENTRY_WARN_TEXT = {
+    "occupants_unverified": ("탑승 인원을 확인하지 못했습니다", "진입 때 차 안 인원을 세지 못했습니다. 차 안을 확인해 주세요."),
+    "occupant_mismatch": ("탑승 인원과 하차 인원이 다릅니다", "차 안을 확인해 주세요."),
+    "exit_count_unknown": ("하차 인원을 확인하지 못했습니다", "출입문 카메라를 확인할 수 없습니다. 차 안을 확인해 주세요."),
+}
+
 WIZARD_OUT_STATES = frozenset({"STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
                                "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"})
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
@@ -211,6 +221,7 @@ class OutputFsm:
         self._voice_name: str | None = None
         self._voice_at: float | None = None        # 마지막으로 말한 시각
         self._pending = False                      # 간격 때문에 미룬 음성이 있음
+        self._announce_id: int | None = None       # 마지막으로 말한 안내 음성 회차 (WizardInfo.announce)
 
     def frame(self, permit: bool = False, look: Look | None = None) -> Frame:
         look = look or self.looks[self.state]
@@ -228,7 +239,19 @@ class OutputFsm:
         # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 PERMIT)과
         # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
         permit = verdict.safe and self.state in PERMIT_STATES
+        self._announce(verdict, now)
         return self.frame(permit, self._look_for(verdict))
+
+    def _announce(self, v: Verdict, now: float) -> None:
+        """단계와 무관한 안내 음성: 회차가 바뀔 때 한 번 말한다 (간격 규칙 없이 바로)."""
+        a = v.wizard.announce if v.wizard is not None else None
+        if a is None or a[1] == self._announce_id:
+            return
+        self._announce_id = a[1]
+        self._pending = False
+        self._voice_seq += 1
+        self._voice_name = a[0]
+        self._voice_at = now
 
     # ---- 상태 결정 ----------------------------------------------------------
 
@@ -272,6 +295,11 @@ class OutputFsm:
         if w is not None:
             if self.state == OutState.PERMIT:
                 return parking_look(w.reason, w.zone) or base
+            if self.state == OutState.WARN_UNKNOWN and w.reason in ENTRY_WARN_TEXT:
+                title, message = ENTRY_WARN_TEXT[w.reason]
+                if w.reason == "occupant_mismatch" and w.occupant_count is not None and w.exit_count is not None:
+                    message = f"탑승 {w.occupant_count}명 · 하차 {w.exit_count}명입니다. {message}"
+                return Look(base.level, title, message, base.action, base.voice)
             if self.state == OutState.CALL_ADMIN and w.failures:
                 return Look(base.level, base.title, f"{w.failures}회 확인을 통과하지 못했습니다.", base.action)
             return base

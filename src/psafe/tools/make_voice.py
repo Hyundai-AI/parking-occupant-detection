@@ -32,6 +32,9 @@ VOICE_TEXTS: dict[str, str] = {
     "blocked": "운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요.",
     "unknown": "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",
     "link_lost": "시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요.",
+    # 진입 확인 안내 (output_fsm.ANNOUNCE_VOICES, psafe_v3)
+    "window_down": "차 안을 확인합니다. 창문을 모두 내려 주세요.",
+    "window_up_exit": "확인되었습니다. 창문을 올리고 시동을 끈 뒤 내려 주세요.",
 }
 
 SAMPLE_RATE = 22050

@@ -104,7 +104,8 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
     summary = w.recap
     recap = None if summary is None else RecapMsg(summary[0], tuple(f"{RECAP_PREFIX}{p}" for p in summary[1]))
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
-                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count, recap, w.exit_gap)
+                     w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count, recap, w.exit_gap,
+                     w.occupant_count, w.entry)
 
 
 def _evidence_key(path: str) -> tuple[int, str, int] | None:
