@@ -1,6 +1,7 @@
 """탐지 근거 사진, C 쪽 (hub/evidence.py) + 상태 서버 경로 + 노드 업로드부터 화면 JSON까지 (SCENARIOS E12·E14)."""
 
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -219,6 +220,25 @@ def _http(port, path, data=None, ctype="image/jpeg"):
         return e.code, e.read(), dict(e.headers)
 
 
+def _raw_post(port, path, declared_len, body=b""):
+    """원시 소켓 POST: Content-Length를 declared_len으로 선언하고 body만 보낸 뒤 쓰기를 닫는다.
+    서버가 본문을 다 읽지 않고 거절하는 경우를 시험할 때 쓴다. urllib는 본문을 끝까지 보내려 해서,
+    서버가 먼저 연결을 닫으면 Windows에서 RST(WinError 10053)로 응답을 못 읽을 때가 있다."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=3)
+    try:
+        head = (f"POST {path} HTTP/1.1", "Host: x", "Content-Type: image/jpeg",
+                f"Content-Length: {declared_len}", "", "")
+        s.sendall("\r\n".join(head).encode() + body)
+        s.shutdown(socket.SHUT_WR)
+        resp = b""
+        while chunk := s.recv(4096):
+            resp += chunk
+    finally:
+        s.close()
+    status_head, _, resp_body = resp.partition(b"\r\n\r\n")
+    return status_head, resp_body
+
+
 @pytest.fixture
 def served():
     b = Bench()
@@ -243,7 +263,6 @@ def test_http_post_and_get_photo(served):
 
 @pytest.mark.parametrize("path, data, status, reason", [
     ("/api/evidence/{cid_old}/A/0", JPG, 409, "stale"),
-    ("/api/evidence/{cid}/A/0", b"\xff\xd8\xff" + b"x" * (256 * 1024), 413, "bad_length"),
     ("/api/evidence/{cid}/A", JPG, 400, "bad_path"),
     ("/api/evidence/{cid}/A/x", JPG, 400, "bad_path"),
     ("/api/evidence/{cid}/../0", JPG, 400, "bad_path"),
@@ -257,23 +276,21 @@ def test_http_post_rejections(served, path, data, status, reason):
     assert (got, json.loads(body)) == (status, {"accepted": False, "reason": reason})
 
 
-def test_http_post_truncated_body_is_rejected(served):
-    # 선언한 길이보다 적게 보내고 끊으면 잘린 JPEG를 받지 않는다 (Gemini R2 권고)
-    import socket
+def test_http_post_too_large_is_rejected_without_reading_body(served):
+    # 선언한 길이가 상한(256 KB)을 넘으면 본문을 읽지 않고 413 + 연결 닫기. 본문은 보내지 않는다 (_raw_post 설명)
     b, server = served
     cid = b.detect_occupied()
-    s = socket.create_connection(("127.0.0.1", server.port), timeout=3)
-    try:
-        head = (f"POST /api/evidence/{cid}/A/0 HTTP/1.1", "Host: x", "Content-Type: image/jpeg",
-                f"Content-Length: {len(JPG) + 50}", "", "")
-        s.sendall("\r\n".join(head).encode() + JPG)
-        s.shutdown(socket.SHUT_WR)
-        resp = b""
-        while chunk := s.recv(4096):
-            resp += chunk
-    finally:
-        s.close()
-    status_head, _, body = resp.partition(b"\r\n\r\n")
+    status_head, body = _raw_post(server.port, f"/api/evidence/{cid}/A/0", 256 * 1024 + 4)
+    assert status_head.startswith(b"HTTP/1.1 413") and b"Connection: close" in status_head
+    assert json.loads(body) == {"accepted": False, "reason": "bad_length"}
+    assert _http(server.port, f"/api/evidence/{cid}/A/0")[0] == 404           # 저장되지 않음
+
+
+def test_http_post_truncated_body_is_rejected(served):
+    # 선언한 길이보다 적게 보내고 끊으면 잘린 JPEG를 받지 않는다 (Gemini R2 권고)
+    b, server = served
+    cid = b.detect_occupied()
+    status_head, body = _raw_post(server.port, f"/api/evidence/{cid}/A/0", len(JPG) + 50, JPG)
     assert status_head.startswith(b"HTTP/1.1 400") and b"Connection: close" in status_head
     assert json.loads(body) == {"accepted": False, "reason": "bad_length"}
     assert _http(server.port, f"/api/evidence/{cid}/A/0")[0] == 404           # 저장되지 않음
