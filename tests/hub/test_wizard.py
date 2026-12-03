@@ -655,7 +655,7 @@ def test_lock_t3_input_timeout_goes_to_admin_wait_not_standby(path):
         w.answer(**ALL_EMPTY) if a == "pass" else w.press(a)
     w.tick(dt=30.0)
     assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop" and not w.v.safe
-    assert w.v.wizard.actions == () and w.fsm.nodes_active and w.fsm.locked
+    assert w.v.wizard.actions == ("home",) and w.fsm.nodes_active and w.fsm.locked   # 처음으로(시연용)만
     w.tick(dt=3600.0)
     assert w.step == S.ADMIN_WAIT                                    # 시간이 지나도 풀리지 않는다
 
@@ -679,12 +679,22 @@ def test_lock_t5_call_admin_only_offers_sos_and_rejects_direct_home():
     assert w.press("sos_yes") and w.step == S.ADMIN_WAIT
 
 
-def test_lock_t6_admin_wait_has_no_buttons_even_after_sos():
-    w = locked_w()
-    w.press("q1_no")
-    assert w.press("sos")                                            # SOS로 와도 같다
-    assert w.step == S.ADMIN_WAIT and w.v.wizard.actions == ()
-    assert not w.press("home") and w.step == S.ADMIN_WAIT
+@pytest.mark.parametrize("how", ["timeout", "sos", "call_admin"])
+def test_lock_t6_admin_wait_home_unlocks_to_standby(how):
+    # 잠금 중에도 ADMIN_WAIT의 처음으로(시연용)는 원래대로 둔다 -> 화면에서 해제 (단위 4)
+    w = locked_w(max_retries=1)
+    if how == "timeout":
+        w.tick(dt=30.0)
+    elif how == "sos":
+        w.press("q1_no")
+        assert w.press("sos")
+    else:
+        w.press("q1_yes")
+        w.answer(A="occupied")
+        assert w.step == S.CALL_ADMIN and w.press("sos_yes")
+    assert w.step == S.ADMIN_WAIT and w.fsm.locked and w.v.wizard.actions == ("home",)
+    assert w.press("home")
+    assert w.step == S.STANDBY and not w.fsm.locked and not w.fsm.nodes_active
 
 
 def test_lock_sos_keeps_unclosed_reason():
@@ -695,10 +705,13 @@ def test_lock_sos_keeps_unclosed_reason():
     assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop"
 
 
-@pytest.mark.parametrize("end", ["permit", "cancel", "admin_reset"])
+@pytest.mark.parametrize("end", ["permit", "cancel", "admin_reset", "admin_wait_home"])
 def test_lock_t7_only_normal_end_or_admin_reset_unlocks(end):
     w = locked_w()
-    if end == "admin_reset":
+    if end == "admin_wait_home":
+        w.tick(dt=30.0)
+        assert w.press("home")
+    elif end == "admin_reset":
         w.tick(dt=30.0)
         assert w.step == S.ADMIN_WAIT
         assert w.press("admin_reset", token=None)
@@ -751,9 +764,9 @@ def test_lock_off_keeps_old_behavior():
 
 
 def test_lock_property_no_path_to_standby_while_locked():
-    """L1: 잠금 중에는 admin_reset을 빼고 어떤 버튼·어떤 순서·어떤 시간 경과로도 대기 화면에 갈 수 없다.
-    대기 화면에 도착했다면 직전 단계는 주차 안내(PERMIT)나 취소 안내(CANCELLED)여야 한다 (정상 종료).
-    관리자 단계도 빠져나갈 수 없다: 잠긴 ADMIN_WAIT는 그대로, 잠긴 CALL_ADMIN은 ADMIN_WAIT로만."""
+    """L1: 잠금 중에는 admin_reset을 빼고 어떤 버튼·어떤 순서·어떤 시간 경과로도 대기 화면에 바로 갈 수 없다.
+    대기 화면에 도착했다면 직전 단계는 주차 안내(PERMIT)·취소 안내(CANCELLED)(정상 종료)이거나
+    관리자 확인 화면(ADMIN_WAIT)의 처음으로여야 한다. 잠긴 CALL_ADMIN은 ADMIN_WAIT로만."""
     import random
     from psafe.hub.wizard import WizardAction
     actions = [a.value for a in WizardAction if a != WizardAction.ADMIN_RESET] + ["bogus"]
@@ -780,17 +793,17 @@ def test_lock_property_no_path_to_standby_while_locked():
                 w.tick(dt=rng.choice([0.2, 1.0, 3.1, 9.5, 29.9, 30.0, 600.0]))
             seen_steps.add(w.step)
             if was_locked and before == S.ADMIN_WAIT:
-                assert w.step == S.ADMIN_WAIT, w.step                # admin_reset은 이 시험에서 보내지 않는다
+                assert w.step in (S.ADMIN_WAIT, S.STANDBY), w.step   # admin_reset은 이 시험에서 보내지 않는다
             if was_locked and before == S.CALL_ADMIN:
                 assert w.step in (S.CALL_ADMIN, S.ADMIN_WAIT), w.step
             assert w.v.wizard.permit == (w.step == S.PERMIT)          # I1 유지
             if w.fsm.locked and w.step == S.ADMIN_WAIT:               # L2를 매 입력마다
-                assert w.v.wizard.actions == ()
+                assert w.v.wizard.actions == ("home",)
             if w.fsm.locked and w.step == S.CALL_ADMIN:
                 assert w.v.wizard.actions == ("sos_yes",)
             if was_locked and w.step == S.STANDBY:
-                assert before in (S.PERMIT, S.CANCELLED), (before, w.step)
-                normal_ends += 1
+                assert before in (S.PERMIT, S.CANCELLED, S.ADMIN_WAIT), (before, w.step)
+                normal_ends += before != S.ADMIN_WAIT
                 assert not w.fsm.locked
                 w.press("start")
     assert normal_ends > 0                                           # 정상 종료 경로도 실제로 지나갔다

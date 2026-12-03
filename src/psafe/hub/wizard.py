@@ -21,8 +21,9 @@
 
     미완료 세션 잠금 (lock_unclosed, 기본 꺼짐. docs/V2_FINAL_DESIGN.md §4): start부터 잠근다. 잠금 중에는
       무조작 시간 초과 ──► ADMIN_WAIT(unclosed_loop)      STAY의 home ──► Q1 (처음부터 다시 확인)
-      CALL_ADMIN은 sos_yes만, ADMIN_WAIT는 버튼 없음 (home은 화면에서 숨기고 handle()에서도 거부)
-    잠금을 푸는 길은 셋뿐이다: 주차 안내 완료 · 취소 안내 완료 · admin_reset (모두 _reset).
+      CALL_ADMIN은 sos_yes만 (home은 화면에서 숨기고 handle()에서도 거부)
+      ADMIN_WAIT의 home(처음으로, 시연용)은 그대로 둔다 -> 잠금을 풀고 STANDBY (현장 시험에서 화면으로 해제)
+    잠금을 푸는 길: 주차 안내 완료 · 취소 안내 완료 · ADMIN_WAIT의 처음으로 · admin_reset (모두 _reset).
 
     start_screen=False면 STANDBY를 쓰지 않는다: Q1이 시작·복귀 지점이고 Q1에는 시간 초과가 없다.
 
@@ -191,8 +192,9 @@ assert set(_ALLOWED) == set(_BUTTONS) == set(WizardStep)
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
 _HOME_REASON = {_S.STANDBY: "standby", _S.Q1: "q1"}
-# 잠금 중에 처음으로(home)를 받지 않는 단계 (CALL_ADMIN은 sos_yes만, ADMIN_WAIT는 버튼 없음)
-_LOCKED_NO_HOME = frozenset({_S.CALL_ADMIN, _S.ADMIN_WAIT})
+# 잠금 중에 처음으로(home)를 받지 않는 단계 (CALL_ADMIN은 sos_yes만).
+# ADMIN_WAIT의 처음으로(시연용)는 원래 설계대로 둔다: 관리자 확인 화면에서 사람이 직접 풀 수 있게
+_LOCKED_NO_HOME = frozenset({_S.CALL_ADMIN})
 # 이용자 입력이 없으면 대기로 돌아가는 단계 (Q1은 STANDBY를 쓸 때만)
 _INPUT_TIMEOUT = frozenset({_S.Q1, _S.STAY, _S.PASS_Q2, _S.Q3})
 # PERMIT 안의 주차 안내 단계 (parking_step_s마다 다음으로). WizardInfo.reason으로 나간다
@@ -301,10 +303,10 @@ class WizardFSM:
         elif action == _A.SOS_YES:
             self._go(_S.ADMIN_WAIT, now, "admin_called")
         elif action == _A.HOME:
-            if self.locked:                                        # T4: STAY의 처음으로 -> 처음부터 다시 확인
+            if self.locked and self.current == _S.STAY:            # T4: STAY의 처음으로 -> 처음부터 다시 확인
                 self._go(_S.Q1, now, "q1")
             else:
-                self._reset(now)
+                self._reset(now)                                   # ADMIN_WAIT의 처음으로는 잠금 중에도 해제 (T6)
         return True
 
     # ---- 하트비트 -----------------------------------------------------------
@@ -388,7 +390,7 @@ class WizardFSM:
 
     def _buttons(self, step: WizardStep) -> tuple[WizardAction, ...]:
         if self.locked and step in _LOCKED_NO_HOME:
-            return tuple(a for a in _BUTTONS[step] if a != _A.HOME)    # T5·T6 (L2)
+            return tuple(a for a in _BUTTONS[step] if a != _A.HOME)    # T5 (L2)
         return _BUTTONS[step]
 
     def _compose(self, live: Verdict, now: float) -> Verdict:
