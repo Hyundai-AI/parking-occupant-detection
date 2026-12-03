@@ -35,9 +35,11 @@ def attach_recording(
     handlers: list[FreezeHandler] = []
     if cfg.dump_dir is not None:
         handlers.append(DumpWriter(cfg.dump_dir, node))
+    if cfg.analysis.debug_pack and cfg.dump_dir is None:
+        log.warning("analysis.debug_pack is true but dump_dir is null -> debug packs are NOT written (E14)")
     if analysis is None and cfg.analysis.enabled:
         out = Path(cfg.dump_dir) / "analysis" if cfg.dump_dir is not None else None
-        analysis = build_analysis(c, cfg.analysis, node, out)
+        analysis = build_analysis(c, cfg.analysis, node, out, cfg.recording.motion_threshold)
     if analysis is not None:
         handlers.append(analysis)
     handlers.extend(extra_handlers or [])

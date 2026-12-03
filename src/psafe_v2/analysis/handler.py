@@ -20,6 +20,7 @@ from psafe.node.app import Components
 from psafe.node.detectors.detector_api import DETECTORS, Detector
 from psafe.node.roi import Roi
 from psafe_v2.analysis.analyze import AnalysisResult, Analyzer
+from psafe_v2.analysis.debugpack import write_pack
 from psafe_v2.config import AnalysisConfig
 from psafe_v2.recording.source import FreezeEvent
 
@@ -60,10 +61,14 @@ def build_detector(c: Components, cfg: AnalysisConfig) -> Detector:
 
 
 class AnalysisHandler:
-    def __init__(self, analyzer: Analyzer, node: str, out_dir: str | Path | None = None):
+    def __init__(self, analyzer: Analyzer, node: str, out_dir: str | Path | None = None,
+                 debug_pack: bool = False, motion_threshold: float | None = None):
         self.analyzer = analyzer
         self.node = node
         self.out_dir = Path(out_dir) if out_dir is not None else None
+        # 디버그 팩은 out_dir(= dump_dir/analysis)가 있을 때만: <out_dir>/packs/<이름>/
+        self.debug_pack = debug_pack and self.out_dir is not None
+        self.motion_threshold = motion_threshold
         self._lock = threading.Lock()
         self._latest: tuple[FreezeEvent, AnalysisResult] | None = None
         self._gen = 0              # clear()마다 1 증가. 분석 도중 대기 복귀하면 끝난 결과를 버린다 (E14)
@@ -124,9 +129,18 @@ class AnalysisHandler:
         doc = {"node": self.node, "session": ev.session, "kind": ev.kind.value, "until": ev.until,
                "flushed": ev.flushed, "dropped_total": ev.dropped_total, **r.summary(), "photo_files": photos}
         (self.out_dir / f"{base}.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        if self.debug_pack:
+            try:
+                meta = {k: doc[k] for k in ("node", "session", "kind", "until", "flushed", "dropped_total")}
+                write_pack(self.out_dir / "packs" / base, ev.frames, r, self.analyzer.roi.polygon, meta,
+                           min(self.analyzer.cfg.select_buckets, self.analyzer.cfg.select_k),   # select.py와 같은 클램프
+                           self.motion_threshold)
+            except Exception:   # 디버그 기록 실패가 분석·녹화를 멈추면 안 된다
+                log.exception("debug pack write failed (%s)", base)
 
 
-def build_analysis(c: Components, cfg: AnalysisConfig, node: str, out_dir: str | Path | None) -> AnalysisHandler:
+def build_analysis(c: Components, cfg: AnalysisConfig, node: str, out_dir: str | Path | None,
+                   motion_threshold: float | None = None) -> AnalysisHandler:
     analyzer = Analyzer(build_detector(c, cfg), Roi(c.cfg.fsm.roi), c.cfg.fsm.person_conf_low, cfg, source_id=node)
-    return AnalysisHandler(analyzer, node, out_dir)
+    return AnalysisHandler(analyzer, node, out_dir, cfg.debug_pack, motion_threshold)
 

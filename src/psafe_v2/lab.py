@@ -33,7 +33,8 @@ from psafe.common.packets import FramePacket
 from psafe.node.detectors.detector_api import Detector
 from psafe.node.evidence import pick_persons
 from psafe.node.roi import Roi
-from psafe_v2.analysis.analyze import MAX_PERSONS_PER_FRAME, Analyzer
+from psafe_v2.analysis.analyze import MAX_PERSONS_PER_FRAME, NEAR_CONF, Analyzer
+from psafe_v2.analysis.debugpack import write_pack
 from psafe_v2.config import AnalysisConfig, RecordingConfig, load_v2_config
 from psafe_v2.recording.buffer import BufferedFrame
 from psafe_v2.recording.encoder import encode_jpeg, resize_max_side
@@ -83,12 +84,15 @@ def run_lab(
     save_frames: bool = False,
     window_s: float | None = None,
     realtime_phase_s: float = 0.0,
+    pack_dir: str | Path | None = None,
 ) -> tuple[dict, list[dict]]:
     """(보고서, 이벤트별 사진 목록) 을 돌려준다. 사진 목록은 save_frames일 때만 채운다.
 
     window_s가 있으면 움직임으로 이벤트를 나누지 않고 영상을 window_s초 고정 창으로 자른다
     (예: 3초 = 평균 문 여는 시간). 창마다 그 창에 저장된 프레임에서 선별 vs 같은 창의 실시간 추론.
-    카메라가 계속 움직이는 영상(손에 든 촬영)에서도 "같은 구간에서 몇 장으로 무엇을 보나"를 비교할 수 있다."""
+    카메라가 계속 움직이는 영상(손에 든 촬영)에서도 "같은 구간에서 몇 장으로 무엇을 보나"를 비교할 수 있다.
+
+    pack_dir가 있으면 이벤트 x 분석기마다 디버그 팩(debugpack.py)을 <pack_dir>/<분석기>/event###_<시작초>s/ 에 쓴다."""
     if window_s is not None and window_s <= 0:
         raise ValueError("window_s must be > 0")
     if realtime_fps <= 0 or event_gap_s < 0 or realtime_phase_s < 0:
@@ -170,6 +174,10 @@ def run_lab(
         pics: dict = {"event": ev.index, "selected": {}, "realtime": []}
         for name, an in analyzers.items():
             res = an.analyze(ev.frames)
+            if pack_dir is not None:
+                write_pack(Path(pack_dir) / name / f"event{ev.index:03d}_{ev.start:07.1f}s", ev.frames, res, roi,
+                           {"event": ev.index, "start_s": round(ev.start, 2), "end_s": round(ev.end, 2),
+                            "analyzer": name}, min(an_cfg.select_buckets, an_cfg.select_k), rec_cfg.motion_threshold)
             row[name] = {"frames": res.selected, "min_count": res.min_count, "errors": res.errors,
                          "frames_with_person": sum(f.persons > 0 for f in res.frames),
                          "infer_ms": round(sum(f.infer_ms for f in res.frames), 1)}
@@ -274,9 +282,20 @@ def write_pictures(out: Path, pictures: list[dict]) -> None:
                 (d / "realtime" / f"{seq:06d}_p{persons}.jpg").write_bytes(data)
 
 
-def _onnx(weights: str, threads: int) -> Detector:
+def roi_from_rect(text: str) -> list[list[float]]:
+    """'x,y,w,h' (0~1 비율) -> ROI 다각형. 예: 0.15,0.20,0.70,0.35 = 창문 영역."""
+    try:
+        x, y, w, h = (float(v) for v in text.split(","))
+    except ValueError:
+        raise ValueError(f"--roi must be 'x,y,w,h' in 0..1, got {text!r}") from None
+    if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 - x + 1e-9 and 0 < h <= 1 - y + 1e-9):
+        raise ValueError(f"--roi out of range: {text!r}")
+    return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+
+
+def _onnx(weights: str, threads: int, conf_threshold: float = 0.20) -> Detector:
     from psafe.node.detectors.yolo_onnx import YoloOnnxDetector
-    d = YoloOnnxDetector(weights, threads=threads)
+    d = YoloOnnxDetector(weights, threads=threads, conf_threshold=conf_threshold)
     d.load()
     d.warmup()
     return d
@@ -299,6 +318,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--threads", type=int, default=2, help="ONNX 스레드 (노트북 부하 제한)")
     ap.add_argument("--out", default="runs/v2_lab")
     ap.add_argument("--save-frames", action="store_true", help="이벤트별 선별·실시간 사진 저장 (눈으로 확인)")
+    ap.add_argument("--roi", help="창문 영역 'x,y,w,h' (0~1). 없으면 전체 화면 (차 밖 사람도 센다)")
+    ap.add_argument("--det-conf", type=float,
+                    help="검출기 conf_threshold (기본 0.20 = 현장, --pack 이면 0.10: 못 센 후보까지 보이게)")
+    ap.add_argument("--pack", action="store_true",
+                    help="이벤트마다 선별 8장 디버그 팩 (<out>/packs/<분석기>/, 각 폴더 index.html)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -307,19 +331,22 @@ def main(argv: list[str] | None = None) -> int:
     v2 = load_v2_config(args.recording)
     dets: dict[str, Detector] = {}
     try:
-        dets["sel320"] = _onnx(args.model, args.threads)
+        det_conf = args.det_conf if args.det_conf is not None else (NEAR_CONF if args.pack else 0.20)
+        dets["sel320"] = _onnx(args.model, args.threads, det_conf)
         if args.model640:
-            dets["sel640"] = _onnx(args.model640, args.threads)
+            dets["sel640"] = _onnx(args.model640, args.threads, det_conf)
         report, pics = run_lab(
             video_frames(args.video, args.start, args.end), dets, None if args.no_realtime else dets["sel320"],
-            v2.recording, v2.analysis, person_conf_low=args.conf_low, realtime_fps=args.realtime_fps,
+            v2.recording, v2.analysis, roi=roi_from_rect(args.roi) if args.roi else FULL_ROI,
+            person_conf_low=args.conf_low, realtime_fps=args.realtime_fps,
             event_gap_s=args.event_gap, save_frames=args.save_frames, window_s=args.window,
-            realtime_phase_s=args.phase)
+            realtime_phase_s=args.phase, pack_dir=Path(args.out) / "packs" if args.pack else None)
     finally:
         for d in dets.values():
             d.close()
     report["video"] = {"path": args.video, "start_s": args.start, "end_s": args.end}
     report["models"] = {k: getattr(d, "name", k) for k, d in dets.items()}
+    report["detector_conf_threshold"] = det_conf
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
