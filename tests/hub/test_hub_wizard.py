@@ -244,6 +244,7 @@ def test_field_hub_config_runs_wizard():
     cfg = parse_hub_config(read_yaml("config/field/hub_c.yaml"))
     h = cfg.hub
     assert h.wizard.enabled and h.cycle is None
+    assert h.wizard.lock_unclosed and h.wizard.start_screen          # 현장은 미완료 세션 잠금 (트랙 1)
     assert (h.node_timeout_ms, h.max_evidence_age_ms, h.confirm_timeout_s) == (2500, 3000, 8.0)
 
 

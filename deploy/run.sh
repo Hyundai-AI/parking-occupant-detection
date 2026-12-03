@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # 보드 실행을 한 줄로.   사용: deploy/run.sh <a|b|rgb|c|d> [--no-pull] [--install]
+#                        잠금 해제: deploy/run.sh reset   (어느 보드·노트북에서든. C에 관리자 초기화를 보낸다.
+#                                   옵션 없음. C 주소가 기본값과 다르면 PSAFE_C_IP=<C_IP> deploy/run.sh reset)
 #
 #   1) 최신 코드 받기 (git pull --ff-only. 설정 파일의 로컬 수정(IP·crop·roi)은 autostash로 지킨다)
 #   2) 카메라(a·b·rgb): 설정의 link.hub · evidence.url 두 곳을 C 주소로 채운다 (C_IP 자리표시자든 예전 IP든)
@@ -27,11 +29,34 @@ done
 C_IP="${PSAFE_C_IP:-192.168.20.42}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# ---- 잠금 해제 (관리자 초기화). 코드를 받거나 실행하지 않고 C에 요청만 보낸다 ----
+if [ "$ROLE" = reset ]; then
+  if [ $# -gt 0 ]; then                # --install·--no-pull을 붙여도 조용히 초기화하지 않는다
+    echo "[run] reset에는 옵션을 붙이지 않습니다 (받은 것: $*). C 주소는 PSAFE_C_IP=<C_IP> $0 reset"; exit 2
+  fi
+  URL="http://${C_IP}:8080/api/wizard/admin_reset"
+  echo "[run] 관리자 초기화: $URL"
+  if ! resp=$(curl -sS --max-time 5 -X POST "$URL" -H "Content-Type: application/json" -d "{}" -w $'\n%{http_code}'); then
+    echo "[run] C에 연결하지 못했습니다 (C가 켜져 있는지, PSAFE_C_IP=${C_IP}가 맞는지 확인)"; exit 1
+  fi
+  code="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+  body="${body%$'\r'}"                 # Windows curl이 빈 본문 뒤에 남기는 \r
+  echo "[run] 응답: HTTP $code $body"
+  compact="${body//[[:space:]]/}"      # JSON 공백 형식이 바뀌어도 같게 판정
+  case "$code:$compact" in
+    200:*'"accepted":true'*)  echo "[run] 잠금을 풀고 대기 화면으로 돌아갔습니다"; exit 0 ;;
+    200:*'"accepted":false'*) echo "[run] 이미 대기 화면입니다 (풀 잠금이 없음)"; exit 0 ;;
+    *) echo "[run] 처리하지 못했습니다 (404 = C의 위저드가 꺼져 있음, 503 = C가 바쁨: 잠시 뒤 다시)"; exit 1 ;;
+  esac
+fi
+
 case "$ROLE" in
   a|b|rgb) CFG="config/field/node_${ROLE}.yaml"; NEED="import onnxruntime, cv2, numpy, yaml" ;;
   c)       CFG="config/field/hub_c.yaml";        NEED="import numpy, yaml" ;;
   d)       CFG="";                               NEED="import yaml; from PyQt5.QtWebEngineWidgets import QWebEngineView" ;;
-  *) echo "사용: $0 <a|b|rgb|c|d> [--no-pull] [--install]"; exit 2 ;;
+  *) echo "사용: $0 <a|b|rgb|c|d> [--no-pull] [--install]"
+     echo "      $0 reset            (잠금 해제. C 주소: PSAFE_C_IP=<C_IP> $0 reset)"; exit 2 ;;
 esac
 
 if [ "$INSTALL" = 1 ]; then
