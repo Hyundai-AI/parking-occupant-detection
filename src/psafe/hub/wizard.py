@@ -183,6 +183,8 @@ assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 _INPUT_TIMEOUT = frozenset({_S.WELCOME, _S.Q1, _S.WARN_UNKNOWN})
 # 조명(ESP32)을 켜 두는 단계: 분석 중, 그리고 곧 다시 분석할 수 있는 경고·확인 단계
 LIGHT_ON = frozenset({_S.ANALYZING, _S.WARNING, _S.Q1, _S.WARN_UNKNOWN, _S.ALERT})
+# voice_hold_s에서 입고 진행(INBOUND inbound_go) 음성 길이의 키 (단계 안의 전환이라 단계 대신 이 이름)
+INBOUND_GO_HOLD = "inbound_go"
 # 관리자 호출 화면 (시연용). 기록을 남기지 않으므로 C의 로그(콘솔·버튼 입력)에도 찍지 않는다
 ADMIN_CALL_STEPS = frozenset({_S.ALERT, _S.MANAGER})
 # 감지 사진을 보여 주는 단계 (마지막 분석이 사람 감지로 끝났을 때만)
@@ -203,7 +205,7 @@ class WizardFSM:
         confirm_timeout_s: float,
         max_evidence_age_ms: float = MAX_EVIDENCE_AGE_MS,
         first_confirm_id: int | None = None,
-        voice_hold_s: Mapping[WizardStep, float] | None = None,
+        voice_hold_s: Mapping[WizardStep | str, float] | None = None,
     ):
         if not nodes or len(set(nodes)) != len(nodes):
             raise ValueError(f"nodes must be non-empty and unique, got {nodes!r}")
@@ -212,7 +214,7 @@ class WizardFSM:
         self.confirm_timeout_s = confirm_timeout_s
         self.max_evidence_age_ms = max_evidence_age_ms
         # 단계 음성의 길이 (D가 재생하는 assets/voice/*.wav). 자동으로 넘어가는 단계는 음성이 끝날 때까지 기다린다
-        self.voice_hold_s: dict[WizardStep, float] = dict(voice_hold_s or {})
+        self.voice_hold_s: dict[WizardStep | str, float] = dict(voice_hold_s or {})
         self._next_id = secrets.randbelow(2**31) if first_confirm_id is None else first_confirm_id
         self.home = WizardStep.STANDBY                            # 시작·복귀 지점 (C가 재시작해도 여기부터: E6)
         self.current = self.home
@@ -328,8 +330,9 @@ class WizardFSM:
         elif step == _S.WARNING and elapsed >= max(cfg.notice_s, hold):
             self._go(_S.Q1, now, "exit_check", keep_outcome=True)  # 감지 결과·사진은 Q1에서도 보여 준다
         elif step == _S.INBOUND:
-            # 번호 입력 안내 음성은 INBOUND에 들어갈 때 한 번. 입고 진행(inbound_go)은 같은 단계라 음성이 없다
-            limit = cfg.notice_s if self._reason == "inbound_go" else cfg.inbound_timeout_s
+            # 번호 입력 안내 음성은 INBOUND에 들어갈 때, 입고 진행 음성은 번호를 입력했을 때 (끝날 때까지 기다림)
+            limit = (max(cfg.notice_s, self.voice_hold_s.get(INBOUND_GO_HOLD, 0.0)) if self._reason == "inbound_go"
+                     else cfg.inbound_timeout_s)
             if elapsed >= limit:
                 self._reset(now)                                  # 입고 진행 안내 끝 / 번호 입력 무조작 -> 대기
         elif step == _S.ALERT and elapsed >= max(cfg.alert_s, hold):

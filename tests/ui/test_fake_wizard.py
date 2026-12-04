@@ -76,9 +76,9 @@ def test_second_detection_calls_admin_demo(fw):
     assert run(fw, 4.5).wizard.step == S.Q1
     press(fw, "exited")
     assert run(fw, 1.0).wizard.step == S.ALERT
-    assert run(fw, 5.2).wizard.step == S.MANAGER
-    assert run(fw, 5.2).wizard.step == S.MANAGER                         # manager.wav(5.9초)
-    assert run(fw, 1.0).wizard.step == S.STANDBY
+    assert run(fw, 4.6).wizard.step == S.ALERT                           # 관리자 음성 manager.wav(5.9초)
+    assert run(fw, 1.4).wizard.step == S.MANAGER
+    assert run(fw, 5.2).wizard.step == S.STANDBY                         # 완료 화면은 무음, manager_s 5초
 
 
 def test_slow_node_still_passes_within_confirm_timeout(fw):

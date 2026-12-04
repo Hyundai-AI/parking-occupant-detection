@@ -17,12 +17,12 @@
     WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          welcome
     ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          analysis
     SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          safe
-    INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound
+    INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound_car_num -> inbound
     WARNING            하차를 확인해주십시오                BLOCKED   red     X          warning
     Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          q1
     WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          unknown
-    ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          -
-    MANAGER            관리자 호출 완료                    BLOCKED   red     X          manager
+    ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          manager
+    MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
 
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
@@ -36,7 +36,8 @@
        - 같은 상태가 계속될 때: voice_repeat_s[상태]마다 반복 (설정한 상태만)
        - 위저드 단계: 단계가 바뀔 때마다 즉시 (화면과 동시에. D는 재생 중인 이전 음성을 끊는다).
          C의 위저드는 자동으로 넘어가는 단계를 그 단계 음성이 끝날 때까지 유지한다 (hub.wizard.voice_dir)
-       - 음성이 없는 위저드 단계(STANDBY·ALERT)와 입고 진행(INBOUND inbound_go)에 들어가면 voice.name=null로
+       - 입고 진행(INBOUND inbound_go)은 같은 단계 안이지만 inbound 음성을 새로 낸다
+       - 음성이 없는 위저드 단계(STANDBY·MANAGER)에 들어가면 voice.name=null로
          seq를 올린다: D는 재생 중인 이전 단계 음성을 멈춘다 (화면은 바뀌었는데 이전 안내가 계속 나오지 않게)
 """
 
@@ -128,7 +129,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
                            voice="welcome"),
     OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="analysis"),
     OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="safe"),
-    OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다.", voice="inbound"),
+    OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다.", voice="inbound_car_num"),
     OutState.WARNING: Look("BLOCKED", "하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
                            action="check_inside", voice="warning"),
     OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
@@ -136,9 +137,10 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
                                 action="check_inside", voice="unknown"),
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
-    OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin"),
-    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin",
-                           voice="manager"),
+    # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
+    OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
+                         voice="manager"),
+    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin"),
 }
 
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구
@@ -156,10 +158,14 @@ WIZARD_OUT_STATES = frozenset({"STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOU
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
 
 
+# 번호 입력 뒤 입고 진행 안내 음성 ("입고를 진행합니다."). 같은 INBOUND 단계 안의 전환이라 따로 낸다
+INBOUND_GO_VOICE = "inbound"
+
+
 def inbound_look(plate: str | None) -> Look:
     """INBOUND에서 차량 번호를 입력한 뒤의 입고 진행 안내 (허가가 나가는 동안)."""
     head = f"{plate} " if plate else ""
-    return Look("IDLE", f"{head}입고를 진행합니다", "차량에서 떨어져 주십시오.")
+    return Look("IDLE", f"{head}입고를 진행합니다", "차량에서 떨어져 주십시오.", voice=INBOUND_GO_VOICE)
 
 
 @dataclass
@@ -216,7 +222,7 @@ class OutputFsm:
         self._voice_at: float | None = None        # 마지막으로 말한 시각
         self._pending = False                      # 간격 때문에 미룬 음성이 있음
         self._announce_id: int | None = None       # 마지막으로 말한 안내 음성 회차 (WizardInfo.announce)
-        self._inbound_go = False                   # INBOUND에서 입고 진행(inbound_go) 음성 정지를 이미 보냈는가
+        self._inbound_go = False                   # INBOUND에서 입고 진행(inbound_go) 음성을 이미 냈는가
 
     def frame(self, permit: bool = False, look: Look | None = None) -> Frame:
         look = look or self.looks[self.state]
@@ -233,7 +239,7 @@ class OutputFsm:
             self._on_stay(now)
         go = verdict.wizard is not None and self.state == OutState.INBOUND and verdict.wizard.reason == "inbound_go"
         if go and not self._inbound_go:
-            self._silence()                        # 번호 입력 안내 음성을 멈춘다 (입고 진행 화면은 무음)
+            self._speak_name(INBOUND_GO_VOICE, now)  # "입고를 진행합니다." (번호 입력 안내 음성은 끊긴다)
         self._inbound_go = go
         # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 입고 허가)과
         # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
@@ -342,6 +348,12 @@ class OutputFsm:
         self._pending = False
         self._voice_seq += 1
         self._voice_name = None
+
+    def _speak_name(self, name: str, now: float) -> None:
+        self._pending = False
+        self._voice_seq += 1
+        self._voice_name = name
+        self._voice_at = now
 
     def _speak(self, now: float) -> None:
         self._pending = False

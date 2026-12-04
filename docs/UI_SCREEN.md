@@ -214,12 +214,12 @@ data: {"v":1,"seq":1234,...}
 | `WELCOME` | **`OFF` / `off`** | 안녕하세요. / 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. (화면에는 그리지 않고 안내 문구와 [AI 분석 시작]만 가운데에. 화면을 누르면 `analyze`, 30초 무조작이면 STANDBY) | `null` | `welcome` | `false` |
 | `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, ESP32 조명 켬 → 0.5초 뒤 3초 분석) | `null` | `analysis` | `false` |
 | `SAFE` | `IDLE` / `green` | 사람이 감지되지 않았습니다! / 승강기 이용이 가능합니다! (조명 끔, 음성이 끝난 뒤(3.6초) INBOUND) | `null` | `safe` | `false` |
-| `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | `inbound` | 번호 입력 뒤 **`true`** |
+| `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | `inbound_car_num` → 번호 입력 뒤 `inbound` | 번호 입력 뒤 **`true`** |
 | `WARNING` | `BLOCKED` / `red` | 하차를 확인해주십시오. / 입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요. (+ 근거 사진 배너, 음성이 끝난 뒤(6.9초) Q1) | `check_inside` | `warning` | `false` |
 | `Q1` | `BLOCKED` / `red` | 사람이 전부 하차했나요? (버튼 하차했습니다 / 첫 화면으로, 30초 무조작이면 STANDBY) | `check_inside` | `q1` | `false` |
 | `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 (버튼 다시 확인 / 첫 화면으로) | `check_inside` | `unknown` | `false` |
-| `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 5초 뒤 MANAGER) | `call_admin` | — | `false` |
-| `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (조명 끔, 음성이 끝난 뒤(5.9초) STANDBY) | `call_admin` | `manager` | `false` |
+| `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 음성이 끝난 뒤(5.9초) MANAGER) | `call_admin` | `manager` | `false` |
+| `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (조명 끔, 5초 뒤 STANDBY) | `call_admin` | — | `false` |
 
 설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(이미지 `web/screen/assets/hyundai_aic_logo.png`, 제목 "멈춰 시스템"), `WELCOME`은 상태 카드 없이 안내 문구와 [AI 분석 시작] 버튼만 가운데(`#root.lay-welcome`), `ANALYZING`은 로고 + 로딩, `INBOUND`는 차량 번호 키패드(숫자 0~9, 한글 40자, 지우기·입고), 나머지는 상태 카드 + 버튼(`WARNING`·`Q1`·`ALERT`·`MANAGER`에서는 근거 사진 포함). 버튼 문구와 키패드만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
 
@@ -238,7 +238,8 @@ data: {"v":1,"seq":1234,...}
 - 더 엄격한 상태에 음성이 지정돼 있으면 즉시 재생을 요청합니다.
 - 음성이 지정된 상태로 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(자동 모드).
 - **위저드 단계는 바뀔 때마다 즉시 말합니다(화면과 동시).** D는 재생 중인 이전 음성을 끊고 새 음성을 냅니다. C의 위저드는 자동으로 넘어가는 단계(`SAFE`→`INBOUND`, `WARNING`→`Q1`, `ALERT`→`MANAGER`, `MANAGER`→`STANDBY`)를 그 단계 음성이 끝날 때까지 유지합니다(`hub.wizard.voice_dir`, 현장 `assets/voice`: 시간 설정과 음성 길이 중 긴 쪽). 분석 결과는 3초 판정대로 바로 나오므로 `analysis` 음성은 결과 화면에서 끊길 수 있습니다.
-- 음성이 없는 위저드 단계(`STANDBY`·`ALERT`)와 입고 진행(번호 입력 뒤)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: Q1 음성 중 '첫 화면으로', 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
+- 번호를 입력하면(입고 진행) 같은 `INBOUND` 단계 안이지만 `inbound` 음성을 새로 냅니다(음성이 끝날 때까지 입고 진행 화면 유지).
+- 음성이 없는 위저드 단계(`STANDBY`·`MANAGER`)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: Q1 음성 중 '첫 화면으로', 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
 - 같은 상태가 계속되면 `voice_repeat_s`에 적은 상태만 그 간격으로 반복합니다(기본: 반복 없음).
 
 설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `confirmed_hold_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).
@@ -375,12 +376,13 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 | `welcome.wav` | `WELCOME` (첫 터치 뒤 인사 화면) | 6.9 s | 안녕하세요. 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. |
 | `analysis.wav` | `ANALYZING` | 6.1 s | 잔류인원 감지 AI 분석중입니다. 잠시만 기다려주십시오. (결과가 나오면 끊김) |
 | `safe.wav` | `SAFE` (3.6초 동안 유지 뒤 INBOUND) | 3.6 s | 사람이 감지되지 않았습니다! 승강기 이용이 가능합니다! |
-| `inbound.wav` | `INBOUND` 들어갈 때 (번호 입력) | 3.0 s | 차량 번호를 입력해 주세요. |
+| `inbound_car_num.wav` | `INBOUND` 들어갈 때 (번호 입력) | 3.0 s | 차량 번호를 입력해주십시오. |
+| `inbound.wav` | 번호 입력 뒤 입고 진행 (`INBOUND` `inbound_go`) | 2.4 s | 입고를 진행합니다. |
 | `warning.wav` | `WARNING` (6.9초 동안 유지 뒤 Q1) | 6.9 s | 입고 전 모든 사람의 하차를 확인해주십시오. 확인 후 단말기에 버튼을 눌러주세요. |
 | `q1.wav` | `Q1` | 4.8 s | 사람이 전부 하차했나요? 모든 인원이 하차했을 시 버튼을 눌러주세요. |
-| `manager.wav` | `MANAGER` (5.9초 동안 유지 뒤 STANDBY) | 5.9 s | 관리자 호출 완료 안내 |
+| `manager.wav` | `ALERT` 관리자 호출중 (5.9초 동안 유지 뒤 MANAGER) | 5.9 s | 관리자 호출 안내 |
 
-`STANDBY`와 `ALERT`(관리자 호출중 5초)에는 음성이 없습니다. 입고 진행 안내(번호 입력 뒤)도 같은 `INBOUND` 단계라 새 음성이 없습니다.
+`STANDBY`와 `MANAGER`(관리자 호출 완료 5초)에는 음성이 없습니다. 이 단계로 바뀌면 이전 음성을 멈춥니다.
 
 자동 모드·공통 음성 (TTS)
 

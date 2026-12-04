@@ -20,7 +20,7 @@ from pathlib import Path
 
 from psafe.tools.make_voice import check_wav
 from psafe.ui.contract import FAILSAFE_VOICE
-from psafe.ui.output_fsm import DEFAULT_LOOKS, WIZARD_OUT_STATES, OutState
+from psafe.ui.output_fsm import DEFAULT_LOOKS, INBOUND_GO_VOICE, WIZARD_OUT_STATES, OutState
 from psafe.ui.voice import CommandPlayer
 
 REPO = Path(__file__).resolve().parents[3]
@@ -30,7 +30,10 @@ def wizard_voices() -> list[tuple[str, str]]:
     """(위저드 단계, 음성 이름) 흐름 순서. 음성 없는 단계는 빠진다."""
     order = ["WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN", "ALERT", "MANAGER", "STANDBY"]
     assert set(order) == WIZARD_OUT_STATES
-    return [(s, DEFAULT_LOOKS[OutState(s)].voice) for s in order if DEFAULT_LOOKS[OutState(s)].voice]
+    out = [(s, DEFAULT_LOOKS[OutState(s)].voice) for s in order if DEFAULT_LOOKS[OutState(s)].voice]
+    i = next(k for k, (s, _) in enumerate(out) if s == "INBOUND") + 1
+    out.insert(i, ("INBOUND(입고)", INBOUND_GO_VOICE))          # 번호 입력 뒤 입고 진행
+    return out
 
 
 def duration(path: Path) -> float:
@@ -64,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         hold = wizard_voice_hold(str(root))
         print("위저드 자동 전환 대기 (시간 설정과 이 값 중 긴 쪽):")
         for s, t in hold.items():
-            print(f"  {s.value:13s} {t:.2f} s")
+            print(f"  {getattr(s, 'value', s):13s} {t:.2f} s")
         print("OK")
         return 0
     if args.dry:

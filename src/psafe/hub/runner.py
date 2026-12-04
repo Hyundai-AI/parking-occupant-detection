@@ -36,7 +36,7 @@ from psafe.hub.exit_count import ExitCounter
 from psafe.hub.extension import HubExtension
 from psafe.hub.light import LightControl, NoLight
 from psafe.hub.recap import RecapStore
-from psafe.hub.wizard import ADMIN_CALL_STEPS, WizardFSM
+from psafe.hub.wizard import ADMIN_CALL_STEPS, INBOUND_GO_HOLD, WizardFSM
 
 log = logging.getLogger("psafe.hub")
 
@@ -49,20 +49,21 @@ SENT_HISTORY = 64
 MAX_PENDING_ACTIONS = 16
 
 
-def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep, float]:
+def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep | str, float]:
     """위저드 단계별 음성 길이(초). 출력 FSM(ui/output_fsm.py)이 그 단계에서 내는 음성 파일을 읽는다.
     파일이 없거나 읽지 못하면 그 단계는 기다리지 않는다 (시간 설정만)."""
     if not voice_dir:
         return {}
-    from psafe.ui.output_fsm import DEFAULT_LOOKS, OutState   # ui는 C 안에서만 쓰므로 여기서 늦게 읽는다
+    from psafe.ui.output_fsm import DEFAULT_LOOKS, INBOUND_GO_VOICE, OutState   # ui는 C 안에서만 쓰므로 늦게 읽는다
     root = Path(voice_dir)
     if not root.is_absolute() and not root.is_dir():          # 저장소 밖에서 실행해도 저장소의 폴더를 찾는다
         alt = Path(__file__).resolve().parents[3] / voice_dir
         if alt.is_dir():
             root = alt
-    hold: dict[WizardStep, float] = {}
-    for step in WizardStep:
-        name = DEFAULT_LOOKS[OutState(step.value)].voice
+    hold: dict[WizardStep | str, float] = {}
+    pairs: list[tuple[WizardStep | str, str | None]] = [(s, DEFAULT_LOOKS[OutState(s.value)].voice) for s in WizardStep]
+    pairs.append((INBOUND_GO_HOLD, INBOUND_GO_VOICE))
+    for step, name in pairs:
         if not name:
             continue
         path = root / f"{name}.wav"
@@ -71,7 +72,7 @@ def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep, float]:
                 hold[step] = w.getnframes() / float(w.getframerate())
         except (OSError, EOFError, wave.Error, ZeroDivisionError) as e:
             log.warning("wizard voice %s: %s (자동 전환은 시간 설정만 따른다)", path, e)
-    log.info("wizard voice hold: %s", ", ".join(f"{s.value} {t:.1f}s" for s, t in hold.items()) or "none")
+    log.info("wizard voice hold: %s", ", ".join(f"{getattr(s, 'value', s)} {t:.1f}s" for s, t in hold.items()) or "none")
     return hold
 
 

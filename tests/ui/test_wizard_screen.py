@@ -338,12 +338,13 @@ def test_voices_per_step():
     assert v(WizardStep.WELCOME, VerdictKind.CHECKING) == "welcome"
     assert v(WizardStep.ANALYZING, VerdictKind.CHECKING) == "analysis"
     assert v(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed") == "safe"
-    assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input") == "inbound"
+    assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input") == "inbound_car_num"
+    assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456") == "inbound"   # 입고 진행
     assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
     assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") == "q1"
     assert v(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "fault_A") == "unknown"
-    assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") is None     # 관리자 음성은 MANAGER에서
-    assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") == "manager"
+    assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "manager"   # 관리자 음성은 호출중에서
+    assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") is None
     assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None
 
 
@@ -357,7 +358,7 @@ def test_wizard_voice_plays_on_every_step_change_without_gap():
         w = WizardInfo(step, 1, False, 0, 2, "r", (), (), ())
         f = fsm.step(Verdict(kind, "r", NODES, None, t, wizard=w), t)
         said.append((f.voice_name, f.voice_seq))
-    assert [n for n, _ in said] == [None, "welcome", "analysis", "safe", "inbound"]
+    assert [n for n, _ in said] == [None, "welcome", "analysis", "safe", "inbound_car_num"]
     assert [s for _, s in said] == [0, 1, 2, 3, 4]
 
 
@@ -390,7 +391,7 @@ def test_js_layouts_tap_actions_prompts_and_buttons():
 
 
 def test_voiceless_wizard_steps_stop_previous_voice():
-    # Q1 음성 중 '첫 화면으로' -> STANDBY, 분석 음성 중 ALERT, 번호 안내 중 입고 -> 이전 음성을 멈추는 신호(null)를 보낸다
+    # 분석 음성 중 ALERT -> 관리자 음성, MANAGER·STANDBY -> 이전 음성을 멈추는 신호(null), 번호 입력 뒤 -> 입고 진행 음성
     fsm, t, out = OutputFsm(), 0.0, []
     seq = [(WizardStep.WELCOME, "welcome"), (WizardStep.ANALYZING, "analyzing"), (WizardStep.ALERT, "sos"),
            (WizardStep.MANAGER, "manager"), (WizardStep.STANDBY, "standby"), (WizardStep.WELCOME, "welcome"),
@@ -403,5 +404,5 @@ def test_voiceless_wizard_steps_stop_previous_voice():
         kind = VerdictKind.EMPTY if step in (WizardStep.SAFE, WizardStep.INBOUND) else VerdictKind.CHECKING
         f = fsm.step(Verdict(kind, reason, NODES, None, t, wizard=w), t)
         out.append((f.voice_name, f.voice_seq))
-    assert out == [("welcome", 1), ("analysis", 2), (None, 3), ("manager", 4), (None, 5), ("welcome", 6),
-                   ("analysis", 7), ("safe", 8), ("inbound", 9), (None, 10), (None, 10), (None, 11)]
+    assert out == [("welcome", 1), ("analysis", 2), ("manager", 3), (None, 4), (None, 5), ("welcome", 6),
+                   ("analysis", 7), ("safe", 8), ("inbound_car_num", 9), ("inbound", 10), ("inbound", 10), (None, 11)]

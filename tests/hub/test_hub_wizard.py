@@ -357,7 +357,7 @@ def test_auto_advance_waits_for_step_voice(tmp_path):
             w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 9))) for i in range(int(22050 * secs))))
     wav("safe", 4.0); wav("warning", 7.0); wav("manager", 6.0)
     hold = wizard_voice_hold(str(tmp_path))
-    assert hold == pytest.approx({S.SAFE: 4.0, S.WARNING: 7.0, S.MANAGER: 6.0}, abs=0.01)   # 없는 파일은 기다리지 않음
+    assert hold == pytest.approx({S.SAFE: 4.0, S.WARNING: 7.0, S.ALERT: 6.0}, abs=0.01)    # manager.wav는 ALERT 음성   # 없는 파일은 기다리지 않음
     assert wizard_voice_hold(None) == {}
     b = Bench(voice_dir=str(tmp_path))
     assert b.hub.wizard.voice_hold_s == hold

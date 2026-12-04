@@ -694,3 +694,17 @@ def test_voice_dir_config():
     for bad in ("", "  ", 3):
         with pytest.raises(ConfigError, match="voice_dir"):
             _hub(wizard={"enabled": True, "voice_dir": bad})
+
+
+def test_inbound_go_waits_for_its_voice():
+    from psafe.hub.wizard import INBOUND_GO_HOLD
+    w = W()
+    w.fsm.voice_hold_s = {INBOUND_GO_HOLD: 4.0}
+    w.analyze(**ALL_EMPTY)
+    w.wait(3.2)
+    assert w.step == S.INBOUND
+    assert w.press("inbound", plate="12가3456")
+    w.wait(3.6)
+    assert w.step == S.INBOUND and w.v.wizard.reason == "inbound_go"          # 음성(4초)이 끝날 때까지
+    w.wait(0.6)
+    assert w.step == S.STANDBY

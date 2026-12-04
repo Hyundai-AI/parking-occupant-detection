@@ -11,8 +11,8 @@
     "action": "call_admin"
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "manager",
+    "seq": 1
   },
   "signal": {
     "light": "red",
