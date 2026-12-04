@@ -18,14 +18,10 @@ dev = ["pytest"]
 # 카메라 Pi (A·B·RGB): 영상 처리와 YOLO 추론.
 # Pi에는 화면이 없으므로 headless. 개발 PC에서 화면 표시(viewer)가 필요하면 opencv-python을 따로 설치한다.
 node = ["opencv-python-headless", "onnxruntime"]
-# Coral 카메라 Pi (Python 3.12): pip install -e ".[node,tflite]" -c requirements/tpu-py312.txt
-tflite = ["tflite-runtime"]
-# 최신 Python / Windows에서 TFLite 실행 (Edge TPU delegate 호환은 미검증)
-litert = ["ai-edge-litert"]
 # 판정 Pi (C) 판정부: 추가 라이브러리 없음 (순수 Python)
 hub = []
-# 출력 계층 (C: 상태 서버·콘솔은 표준 라이브러리만 / D: 신호등 ESP32 시리얼)
-ui = ["pyserial"]
+# 출력 계층 (C: 상태 서버·콘솔, D: 음성·LED. 표준 라이브러리만, Pi D LED는 gpiozero(apt))
+ui = []
 
 [tool.setuptools.packages.find]
 where = ["src"]

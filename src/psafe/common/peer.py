@@ -1,6 +1,6 @@
 """노드별 수신 추적 (DESIGN.md §7.4.4 수신 규칙). 순수 로직: 시각은 인자로 받는다.
 
-ESP32 쪽 Receiver(outputs/protocol.py)의 네트워크판이다. A·B(Control 수신)와
+노드·허브 사이 무응답 감시다. A·B(Control 수신)와
 C(Report 수신)가 같이 쓴다.
 
     * 같은 boot에서 seq가 이전보다 작거나 같으면 무시 (지연 도착·중복)

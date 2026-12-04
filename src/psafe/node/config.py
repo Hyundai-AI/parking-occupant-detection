@@ -47,7 +47,7 @@ class RunnerConfig:
     heartbeat_ms: float = 200.0
     max_decision_age_ms: float = 600.0   # heartbeat가 보낼 판단이 이보다 오래되면 N (worker 멈춤 감지)
     metrics_interval_s: float = 5.0
-    # worker가 이 시간 동안 판단을 하나도 새로 내지 못하면(예: Coral invoke() hang) 실행을 오류로 끝낸다
+    # worker가 이 시간 동안 판단을 하나도 새로 내지 못하면(예: 추론 호출 hang) 실행을 오류로 끝낸다
     # -> 종료 코드 1 -> systemd가 재시작. 그동안 N은 max_decision_age_ms가 이미 보장한다 (복구용, 안전용 아님).
     # 카메라 고장·암전 중에는 worker가 매번 새 FAULT 판단을 내므로 발동하지 않는다. None = 끔.
     fatal_stale_s: float | None = None

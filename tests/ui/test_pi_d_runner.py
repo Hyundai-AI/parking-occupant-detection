@@ -33,7 +33,6 @@ def test_voice_and_led_overrides_make_a_valid_output_config():
     cfg = runner.build_output_config(BASE, "http://c:8080", voice_player="command", light="led",
                                      led_pins=pins, permit_pin=26)
     sinks = {s["name"]: s["options"] for s in cfg["sinks"]}
-    assert "light" not in sinks                                                  # 신호등은 하나만
     assert sinks["led"] == {"backend": "gpiozero", "pins": {"red": 5, "yellow": 6, "green": 13}, "permit_pin": 26}
     assert sinks["voice"]["player"] == "command"
     assert sinks["voice"]["options"]["directory"].endswith(str(Path("assets") / "voice"))
@@ -43,11 +42,8 @@ def test_voice_and_led_overrides_make_a_valid_output_config():
 def test_light_choices():
     mock = runner.build_output_config(BASE, "http://c:8080", light="mock")
     assert [s for s in mock["sinks"] if s["name"] == "led"][0]["options"]["backend"] == "mock"
-    esp = runner.build_output_config(BASE, "http://c:8080", light="esp32", light_port="/dev/ttyUSB0")
-    names = [s["name"] for s in esp["sinks"]]
-    assert "light" in names and "led" not in names
     with pytest.raises(ValueError):
-        runner.build_output_config(BASE, "http://c:8080", light="esp32")                # 포트 없음
+        runner.build_output_config(BASE, "http://c:8080", light="esp32")                # 지원 안 함
     with pytest.raises(ValueError):
         runner.parse_pins("17,27")
 

@@ -12,12 +12,11 @@ from psafe.common.config import ConfigError
 from psafe.common.packets import State
 from psafe.common.verdict import NodeView, Verdict, VerdictKind
 from psafe.ui.client import (
-    LightSink, OutputApp, StateReceiver, VoiceSink, parse_output_config, read_events, signal_decision,
+    OutputApp, StateReceiver, VoiceSink, parse_output_config, read_events,
 )
 from psafe.ui.contract import (
     VERSION, ContractError, Display, Estimate, Signal, StateMessage, Voice, from_json, to_dict, to_json,
 )
-from psafe.ui.esp32.protocol import Receiver
 from psafe.ui.output_fsm import OutputFsm, OutputFsmConfig, OutState
 from psafe.ui.samples import render, sample_messages
 from psafe.ui.state_server import StateServer, compose
@@ -206,14 +205,6 @@ def test_compose_estimate_uses_max_per_role_and_none_when_unknown():
 
 # ---- 출력 프로그램 (D) ----------------------------------------------------
 
-def test_signal_to_esp32_packet():
-    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("green", True), 0)) == (State.CLEAR, True)
-    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("green", False), 0)) == (State.CLEAR, False)
-    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("off", False), 0)) == (State.INIT, False)   # 대기: 허가 없음
-    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("yellow", False), 0)) == (State.VERIFYING, False)
-    assert (lambda d: (d.state, d.safe))(signal_decision(Signal("red", True), 0)) == (State.FAULT, False)
-
-
 def test_receiver_goes_red_when_stale_or_bad():
     clock = FakeClock()
     rx = StateReceiver(clock, stale_ms=1000)
@@ -229,20 +220,6 @@ def test_receiver_goes_red_when_stale_or_bad():
     assert rx.current()[1] == "ok"
     rx.feed('{"v": 99}')
     assert rx.current() == (None, "bad_message")
-
-
-def test_light_sink_follows_signal_and_fails_safe():
-    clock = FakeClock()
-    sink = LightSink(clock, output="mock_mcu")
-    mcu = sink.inner
-    for _ in range(3):
-        sink.render(msg(), "ok")
-        clock.advance(0.2)
-    assert mcu.gate is True
-    sink.render(None, "link_lost")
-    assert mcu.gate is False
-    sink.render(msg(kind="OCCUPIED", level="WARNING", color="yellow", permit=False), "ok")
-    assert mcu.gate is False
 
 
 def test_voice_sink_plays_on_seq_change_and_once_on_loss():
@@ -279,8 +256,8 @@ def test_fsm_exterior_occupied_omits_check_inside_action():
 
 def test_output_config_parsing():
     cfg = parse_output_config({"output_client": {"server": "http://10.0.0.3:8080"},
-                               "sinks": [{"name": "light"}, {"name": "voice", "options": {"player": "log"}}]})
-    assert cfg.client.stale_ms == 1000 and [s.name for s in cfg.sinks] == ["light", "voice"]
+                               "sinks": [{"name": "led"}, {"name": "voice", "options": {"player": "log"}}]})
+    assert cfg.client.stale_ms == 1000 and [s.name for s in cfg.sinks] == ["led", "voice"]
     for bad in ({"output_client": {}}, {"output_client": {"server": "10.0.0.3:8080"}},
                 {"output_client": {"server": "http://c:1", "typo": 1}},
                 {"output_client": {"server": "http://c:1", "heartbeat_ms": 600}},
@@ -293,7 +270,7 @@ def test_repo_output_config_loads():
     from psafe.common.config import read_yaml
     cfg = parse_output_config(read_yaml("config/output_d.yaml"))
     app = OutputApp(cfg, FakeClock())
-    assert [type(s).__name__ for s in app.sinks] == ["LedSink", "VoiceSink"]     # 신호등: Pi D GPIO LED (ESP32 대신)
+    assert [type(s).__name__ for s in app.sinks] == ["LedSink", "VoiceSink"]     # 신호등: Pi D GPIO LED
 
 
 def test_server_exterior_default_and_empty_list():
@@ -354,22 +331,22 @@ def test_server_streams_to_client_and_shutdown_is_last(server):
 
 
 def test_end_to_end_c_to_d_light_goes_red_when_c_stops(server):
-    """C 상태 서버 -> D 출력 프로그램 -> 가짜 ESP32. C가 멈추면 1초 뒤 D가 빨간불."""
+    """C 상태 서버 -> D 출력 프로그램 -> LED(mock). C가 멈추면 1초 뒤 D가 빨간불."""
     clock = RealClock()
     cfg = parse_output_config({"output_client": {"server": f"http://127.0.0.1:{server.port}", "stale_ms": 300,
                                                  "heartbeat_ms": 50, "reconnect_s": 0.1},
-                               "sinks": [{"name": "light"}]})
+                               "sinks": [{"name": "led", "options": {"backend": "mock"}}]})
     app = OutputApp(cfg, clock)
-    mcu = app.sinks[0].inner
+    led = app.sinks[0]
     t = threading.Thread(target=app.run, kwargs={"max_seconds": 5}, daemon=True)
     t.start()
     stop = threading.Event()
     for _ in range(20):                                      # C: 1초 동안 EMPTY
         server.show(verdict(K.EMPTY))
         stop.wait(0.05)
-    assert mcu.gate is True
+    assert (led.color, led.permitted) == ("green", True)
     stop.wait(0.8)                                           # C가 판정을 멈춤 (서버는 살아 있음)
-    assert mcu.gate is False and app.receiver.current()[1] == "link_lost"
+    assert (led.color, led.permitted) == ("red", False) and app.receiver.current()[1] == "link_lost"
     app.stop()
     t.join(3)
-    assert mcu.transitions[-1][1] is False
+    assert led.permitted is False

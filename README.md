@@ -169,7 +169,8 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
-| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 사용자 확인 기반 위저드와 기존 DEC-012 사이클의 상태 전이 |
+| [docs/CODE_STATUS.md](./docs/CODE_STATUS.md) | 코드 상태: psafe(핵심) · psafe_v2(하차 장면 녹화·분석) · psafe_v3(진입 확인)의 역할, 실행, 설정, 한계 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 터치 위저드(+ 잠금), v2 동결 트리거, v3 진입 확인, 기존 DEC-012 사이클 |
 | [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 위저드 흐름, 안전 불변식, 엣지 케이스 및 현장 시험 기준 |
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
 | [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |
@@ -177,8 +178,6 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
 | [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
 | [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |
-| [docs/coral/edge_tpu_research.md](./docs/coral/edge_tpu_research.md) | 비교군 모델과 Edge TPU INT8 변환 조사, Pi 4 + Coral 실행 제약 |
-| [docs/coral/coral_sw_design.md](./docs/coral/coral_sw_design.md) | Coral 소프트웨어 설계: 변환·배포 파이프라인, 검출기 구조, 시험 계획과 현재 상태 |
 | [comm_data/README.md](./comm_data/README.md) | 보드 연결, 통신 비교 및 진단용 카메라 전송 자료 |
 
 ---

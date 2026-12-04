@@ -1,7 +1,7 @@
 """ViewerOutput: 실시간 창 + 선택적 주석 녹화. 시연 화면으로도 쓴다.
 
 ROI, 검출 결과(빨강 = ROI 안의 사람, 주황 = ROI 밖의 사람, 회색 = 다른 클래스),
-Y/N 배너를 그린다. 배너는 하트비트 판단(ESP32가 받는 값)을 보여 준다. worker가
+Y/N 배너를 그린다. 배너는 하트비트 판단(C로 보내는 값)을 보여 준다. worker가
 멈추면 프레임별 판단과 달라질 수 있는데, 시연에서 보여 주고 싶은 것이 바로 이 점이다.
 """
 
@@ -97,7 +97,7 @@ class ViewerOutput(Output):
         if frame is not None and (fresh or hb is not None):
             shown = frame.copy()
             if hb is not None:
-                draw_banner(shown, hb)  # 지금 ESP32가 실제로 받는 값
+                draw_banner(shown, hb)  # 지금 하트비트로 나가는 값
             cv2.imshow(self.window, shown)
         key = cv2.waitKey(1) & 0xFF
         return key not in (ord("q"), 27)  # q / Esc -> 종료

@@ -1,8 +1,7 @@
-"""YOLO(v8 / 11, Ultralytics export) 공통 전처리·후처리. 런타임(ONNX, TFLite/Edge TPU)과 무관한 순수 함수.
+"""YOLO(v8 / 11, Ultralytics export) 공통 전처리·후처리. 런타임과 무관한 순수 함수.
 
 검출기마다 다른 것은 "텐서를 어떻게 실행하나"뿐이고, letterbox -> (실행) -> decode -> NMS는
-같다. 그래서 여기 한 곳에 두고 YoloOnnxDetector와 YoloTFLiteDetector가 같이 쓴다. 두 검출기
-결과가 다르면 전·후처리가 아니라 런타임·양자화 차이라는 뜻이 된다 (docs/CORAL_DESIGN.md §3).
+같다. 그래서 YoloOnnxDetector 밖에 따로 둔다.
 """
 
 import ast

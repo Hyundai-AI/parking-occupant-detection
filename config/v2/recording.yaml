@@ -29,7 +29,6 @@ analysis:
   # COCO로 바꿀 때는 640 (ultralytics export imgsz=640 end2end=False, Pi에 복사). 8장 x 약 0.5 s = 약 4 s
   model_weights: null
   threads: 1               # 분석 검출기 스레드. 현장 worker threads 3 + 1 = Pi 4 코어 4개 (12/05 stale_frame 0건 확인 후 조정)
-  # 노드가 Coral(yolo_tflite + edgetpu)이면 model_weights에 .onnx 필수 (장치 하나를 두 번 열 수 없음)
   max_photos: 3            # 최소 인원을 보인 프레임의 사람 사진 수
   photo_pad: 0.1
   photo_max_side: 320

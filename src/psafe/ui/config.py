@@ -15,7 +15,7 @@ from psafe.common.config import ComponentConfig, ConfigError, build_dataclass, r
 class OutputClientConfig:
     server: str                       # C 상태 서버 주소 http://<C>:8080
     stale_ms: float = 1000.0          # 이보다 오래 메시지가 없으면 빨간 표시
-    heartbeat_ms: float = 200.0       # sink에 넘기는 주기 (ESP32 워치독 500 ms보다 짧게)
+    heartbeat_ms: float = 200.0       # sink에 넘기는 주기 (LED 워치독 500 ms보다 짧게)
     reconnect_s: float = 1.0
     metrics_interval_s: float = 5.0
 
@@ -41,7 +41,7 @@ def parse_output_config(data: dict[str, Any]) -> OutputAppConfig:
         if getattr(client, k) <= 0:
             raise ConfigError(f"config.output_client.{k}: must be > 0")
     if client.heartbeat_ms >= 500:
-        raise ConfigError("config.output_client.heartbeat_ms: must be < 500 (ESP32 watchdog)")
+        raise ConfigError("config.output_client.heartbeat_ms: must be < 500 (LED watchdog)")
     return cfg
 
 

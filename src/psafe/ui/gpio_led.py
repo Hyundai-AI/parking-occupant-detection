@@ -1,4 +1,4 @@
-"""신호등 LED를 출력 Pi(D)의 GPIO로 직접 켠다 (ESP32 없이). 출력 프로그램의 sink "led".
+"""신호등 LED를 출력 Pi(D)의 GPIO로 직접 켠다. 출력 프로그램의 sink "led".
 
     sinks:
       - name: led
@@ -12,7 +12,7 @@
 D는 판정하지 않는다. C가 보낸 signal.light(green/yellow/red/off)를 그대로 켜고, 믿을 수 없으면 빨강이다:
     * off(위저드 대기 화면에서만 contract가 허용) -> 세 색 모두 끔
     * msg 없음(연결 중·1초 끊김·규격 위반·종료) -> 빨강          (client.py가 msg=None으로 알려 줌)
-    * render가 watchdog_ms 넘게 안 불림(출력 프로그램 멈춤) -> 빨강   (ESP32 워치독을 대신하는 내부 감시)
+    * render가 watchdog_ms 넘게 안 불림(출력 프로그램 멈춤) -> 빨강   (내부 감시)
     * 종료(Ctrl+C, 실행기 종료) -> 빨강을 켠 채로 끝냄
     * 많아야 한 색만 켠다. 초록은 signal.light가 green일 때만 (contract가 EMPTY일 때만 green을 허용)
 
