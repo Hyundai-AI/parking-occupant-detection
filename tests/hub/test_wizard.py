@@ -656,3 +656,41 @@ def test_light_settle_cancelled_by_sos_and_home():
     assert w.step == S.ALERT
     w.wait(1.0, **ALL_EMPTY)
     assert w.fsm.confirm_id is None and w.step == S.ALERT          # 대기 중이던 분석이 뒤늦게 시작하지 않는다
+
+
+def test_auto_advance_waits_until_step_voice_ends():
+    # 음성이 notice_s보다 길면 그 길이만큼 (SAFE 3.6초, WARNING 6.9초). 짧으면 notice_s 그대로
+    w = W()
+    w.fsm.voice_hold_s = {S.SAFE: 3.6, S.WARNING: 6.9, S.MANAGER: 5.9, S.ALERT: 1.0}
+    w.analyze(**ALL_EMPTY)
+    assert w.step == S.SAFE
+    w.wait(3.4)
+    assert w.step == S.SAFE
+    w.wait(0.4)
+    assert w.step == S.INBOUND
+    w = W()
+    w.fsm.voice_hold_s = {S.WARNING: 6.9}
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.WARNING
+    w.wait(6.6)
+    assert w.step == S.WARNING
+    w.wait(0.4)
+    assert w.step == S.Q1
+    w = W()
+    w.fsm.voice_hold_s = {S.MANAGER: 5.9, S.ALERT: 1.0}
+    assert w.press("sos") and w.step == S.ALERT
+    w.wait(5.2)
+    assert w.step == S.MANAGER                                     # ALERT는 alert_s(5초)가 더 길다
+    w.wait(5.4)
+    assert w.step == S.MANAGER
+    w.wait(0.6)
+    assert w.step == S.STANDBY
+
+
+def test_voice_dir_config():
+    from psafe.common.config import ConfigError
+    assert _hub(wizard={"enabled": True}).hub.wizard.voice_dir is None          # 기본: 음성 길이를 보지 않음
+    assert _hub(wizard={"enabled": True, "voice_dir": "assets/voice"}).hub.wizard.voice_dir == "assets/voice"
+    for bad in ("", "  ", 3):
+        with pytest.raises(ConfigError, match="voice_dir"):
+            _hub(wizard={"enabled": True, "voice_dir": bad})

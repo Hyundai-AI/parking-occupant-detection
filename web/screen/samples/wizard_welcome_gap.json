@@ -11,8 +11,8 @@
     "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "welcome",
+    "seq": 1
   },
   "signal": {
     "light": "off",

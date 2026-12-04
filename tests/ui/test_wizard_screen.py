@@ -313,7 +313,7 @@ def test_standby_and_welcome_turn_light_off():
     for step in (WizardStep.STANDBY, WizardStep.WELCOME):
         m = _frame(step, VerdictKind.CHECKING, step.value.lower())
         assert (m.display.level, m.signal.light, m.signal.permit) == ("OFF", "off", False)
-        assert m.voice.name is None
+        assert m.voice.name == ("welcome" if step == WizardStep.WELCOME else None)   # 인사 음성은 첫 터치 뒤
 
 
 def test_texts_follow_ui_spec():
@@ -335,11 +335,30 @@ def test_texts_follow_ui_spec():
 
 def test_voices_per_step():
     v = lambda *a, **k: _frame(*a, **k).voice.name
-    assert v(WizardStep.ANALYZING, VerdictKind.CHECKING) == "checking"
-    assert v(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed") == "confirmed"
-    assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "occupied"
-    assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "blocked"
-    assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") is None
+    assert v(WizardStep.WELCOME, VerdictKind.CHECKING) == "welcome"
+    assert v(WizardStep.ANALYZING, VerdictKind.CHECKING) == "analysis"
+    assert v(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed") == "safe"
+    assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input") == "inbound"
+    assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
+    assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") == "q1"
+    assert v(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "fault_A") == "unknown"
+    assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") is None     # 관리자 음성은 MANAGER에서
+    assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") == "manager"
+    assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None
+
+
+def test_wizard_voice_plays_on_every_step_change_without_gap():
+    # 위저드 단계는 voice_gap_s(3초)와 관계없이 바뀔 때마다 바로 말한다 (화면과 동시에)
+    fsm, t, said = OutputFsm(), 0.0, []
+    for step, kind in [(WizardStep.STANDBY, VerdictKind.CHECKING), (WizardStep.WELCOME, VerdictKind.CHECKING),
+                       (WizardStep.ANALYZING, VerdictKind.CHECKING), (WizardStep.SAFE, VerdictKind.EMPTY),
+                       (WizardStep.INBOUND, VerdictKind.EMPTY)]:
+        t += 0.5
+        w = WizardInfo(step, 1, False, 0, 2, "r", (), (), ())
+        f = fsm.step(Verdict(kind, "r", NODES, None, t, wizard=w), t)
+        said.append((f.voice_name, f.voice_seq))
+    assert [n for n, _ in said] == [None, "welcome", "analysis", "safe", "inbound"]
+    assert [s for _, s in said] == [0, 1, 2, 3, 4]
 
 
 @needs_node

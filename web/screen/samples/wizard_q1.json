@@ -11,8 +11,8 @@
     "action": "check_inside"
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "q1",
+    "seq": 1
   },
   "signal": {
     "light": "red",

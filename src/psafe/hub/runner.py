@@ -15,14 +15,16 @@ import logging
 import queue
 import secrets
 import threading
+import wave
 from collections import OrderedDict
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from psafe.common.clock import Clock, FakeClock, RealClock
 from psafe.common.config import parse_address, require_ip
 from psafe.hub.config import HubAppConfig
-from psafe.common.verdict import NodeView, Verdict, VerdictKind
+from psafe.common.verdict import NodeView, Verdict, VerdictKind, WizardStep
 from psafe.common.messages import MAX_SEQ, Control, Report, decode, encode, new_boot_id
 from psafe.common.peer import PeerTracker
 from psafe.common.transport import Address, Transport, UdpTransport
@@ -45,6 +47,26 @@ SENT_HISTORY = 64
 
 # 처리를 기다리는 버튼 입력 수. 넘치면 새 입력을 받지 않는다 (HTTP 503 -> D가 다시 누르라고 안내)
 MAX_PENDING_ACTIONS = 16
+
+
+def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep, float]:
+    """위저드 단계별 음성 길이(초). 출력 FSM(ui/output_fsm.py)이 그 단계에서 내는 음성 파일을 읽는다.
+    파일이 없거나 읽지 못하면 그 단계는 기다리지 않는다 (시간 설정만)."""
+    if not voice_dir:
+        return {}
+    from psafe.ui.output_fsm import DEFAULT_LOOKS, OutState   # ui는 C 안에서만 쓰므로 여기서 늦게 읽는다
+    hold: dict[WizardStep, float] = {}
+    for step in WizardStep:
+        name = DEFAULT_LOOKS[OutState(step.value)].voice
+        if not name:
+            continue
+        path = Path(voice_dir) / f"{name}.wav"
+        try:
+            with wave.open(str(path), "rb") as w:
+                hold[step] = w.getnframes() / float(w.getframerate())
+        except (OSError, EOFError, wave.Error, ZeroDivisionError) as e:
+            log.warning("wizard voice %s: %s (자동 전환은 시간 설정만 따른다)", path, e)
+    return hold
 
 
 @dataclass
@@ -83,7 +105,8 @@ class Hub:
         self.wizard = None
         if h.wizard is not None and h.wizard.enabled:
             self.wizard = WizardFSM(list(self.peers), h.wizard, h.confirm_timeout_s,
-                                    h.max_evidence_age_ms, first_confirm_id=first_confirm_id)
+                                    h.max_evidence_age_ms, first_confirm_id=first_confirm_id,
+                                    voice_hold_s=wizard_voice_hold(h.wizard.voice_dir))
         # 위저드가 켜져 있으면 확인 요청은 위저드만 보낸다. Aggregator는 노드별 실시간 상태만 만든다
         self.aggregator = Aggregator(
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,

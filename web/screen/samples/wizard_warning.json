@@ -11,7 +11,7 @@
     "action": "check_inside"
   },
   "voice": {
-    "name": "occupied",
+    "name": "warning",
     "seq": 1
   },
   "signal": {

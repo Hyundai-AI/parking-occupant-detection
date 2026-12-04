@@ -30,7 +30,29 @@ def _sine(path: Path, secs=1.0, rate=22050, channels=1):
 
 def test_voice_texts_cover_every_name_the_system_plays():
     fsm_names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice}
-    assert set(make_voice.VOICE_TEXTS) == fsm_names | {FAILSAFE_VOICE} | set(ANNOUNCE_VOICES)
+    assert set(make_voice.ALL_TEXTS) == fsm_names | {FAILSAFE_VOICE} | set(ANNOUNCE_VOICES)
+    assert not set(make_voice.VOICE_TEXTS) & set(make_voice.RECORDED_VOICES)
+
+
+def test_every_voice_file_the_system_plays_is_in_the_repo():
+    # D의 aplay가 재생할 단계 음성 파일이 저장소에 있고 재생 가능한 형식인지 (위저드 녹음 파일 포함).
+    # 안내 음성(window_*)은 psafe_v3를 쓸 때 make_voice로 만든다
+    root = Path(__file__).resolve().parents[2] / "assets" / "voice"
+    names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {FAILSAFE_VOICE}
+    for name in names:
+        ok, info = make_voice.check_wav(root / f"{name}.wav")
+        assert ok, (name, info)
+
+
+def test_default_run_does_not_overwrite_recorded_wizard_voices(tmp_path, monkeypatch):
+    made = []
+    monkeypatch.setitem(make_voice.ENGINES, "fake", lambda items, out, rate: (made.extend(items), [_sine(out / f"{n}.wav") for n in items], "fake")[2])
+    monkeypatch.setattr("sys.argv", ["make_voice", "--engine", "fake", "--out", str(tmp_path)])
+    assert make_voice.main() == 0
+    assert set(made) == set(make_voice.VOICE_TEXTS)
+    made.clear()
+    monkeypatch.setattr("sys.argv", ["make_voice", "--engine", "fake", "--out", str(tmp_path), "--only", "q1"])
+    assert make_voice.main() == 0 and made == ["q1"]
 
 
 def test_make_voice_writes_playable_files(tmp_path, monkeypatch, capsys):

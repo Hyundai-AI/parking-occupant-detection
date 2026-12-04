@@ -14,15 +14,15 @@
 
     터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
     STANDBY            멈춰 시스템 (로고, 화면 터치)       OFF       off     X          -
-    WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          -
-    ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          checking
-    SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          confirmed
-    INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) -
-    WARNING            하차를 확인해주십시오                BLOCKED   red     X          occupied
-    Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          -
+    WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          welcome
+    ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          analysis
+    SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          safe
+    INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound
+    WARNING            하차를 확인해주십시오                BLOCKED   red     X          warning
+    Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          q1
     WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          unknown
-    ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          blocked
-    MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
+    ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          -
+    MANAGER            관리자 호출 완료                    BLOCKED   red     X          manager
 
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
@@ -34,6 +34,8 @@
        - 더 엄격해질 때: 즉시
        - 풀어질 때·같은 수준으로 바뀔 때: 마지막 음성에서 voice_gap_s가 지난 뒤 (빠르게 오갈 때 겹치지 않게)
        - 같은 상태가 계속될 때: voice_repeat_s[상태]마다 반복 (설정한 상태만)
+       - 위저드 단계: 단계가 바뀔 때마다 즉시 (화면과 동시에. D는 재생 중인 이전 음성을 끊는다).
+         C의 위저드는 자동으로 넘어가는 단계를 그 단계 음성이 끝날 때까지 유지한다 (hub.wizard.voice_dir)
 """
 
 from dataclasses import dataclass, field
@@ -120,20 +122,21 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     # ---- 터치 위저드 (문구: 2026-12-04 UI 상태 로직). 음성은 기존 녹음만 쓴다
     # 대기·인사 화면은 신호등을 끈다 (초록 아님, 허가 없음). 대기 화면은 로고 레이아웃으로 따로 그린다 (web/screen)
     OutState.STANDBY: Look("OFF", "멈춰 시스템", "화면을 터치하면 시작합니다."),
-    OutState.WELCOME: Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다."),
-    OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="checking"),
-    OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="confirmed"),
-    OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다."),
+    OutState.WELCOME: Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
+                           voice="welcome"),
+    OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="analysis"),
+    OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="safe"),
+    OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다.", voice="inbound"),
     OutState.WARNING: Look("BLOCKED", "하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
-                           action="check_inside", voice="occupied"),
+                           action="check_inside", voice="warning"),
     OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
-                      action="check_inside"),
+                      action="check_inside", voice="q1"),
     OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
                                 action="check_inside", voice="unknown"),
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
-    OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
-                         voice="blocked"),
-    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin"),
+    OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin"),
+    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin",
+                           voice="manager"),
 }
 
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구
@@ -307,7 +310,8 @@ class OutputFsm:
         self._pending = False
         if self.looks[self.state].voice is None:
             return
-        if SEVERITY[self.state] > SEVERITY[old] or self._gap_ok(now):
+        # 위저드 단계는 화면과 동시에 말한다 (이용자가 넘기는 단계라 빠르게 오가며 겹칠 일이 없고, 늦게 말하면 화면과 어긋난다)
+        if self.state.value in WIZARD_OUT_STATES or SEVERITY[self.state] > SEVERITY[old] or self._gap_ok(now):
             self._speak(now)
         else:
             self._pending = True

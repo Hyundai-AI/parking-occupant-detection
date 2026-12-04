@@ -46,14 +46,14 @@ def wizard_cfg(**wizard):
 class Bench:
     """Hub + 루프백 노드 A·B. 노드는 마지막으로 받은 Control을 echo해 왕복 시간을 알려 준다."""
 
-    def __init__(self):
+    def __init__(self, **wizard):
         self.clock = FakeClock()
         net = LoopbackNetwork(self.clock)
         self.ep = {"A": net.endpoint(("a", 5006)), "B": net.endpoint(("b", 5007))}
         for e in self.ep.values():
             e.open()
         self.rec = Rec()
-        self.hub = Hub(wizard_cfg(), self.clock, transport=net.endpoint(("c", 5005)),
+        self.hub = Hub(wizard_cfg(**wizard), self.clock, transport=net.endpoint(("c", 5005)),
                        outputs=[self.rec], first_confirm_id=CID)
         self.hub.transport.open()
         self.ctl: dict[str, Control] = {}
@@ -345,3 +345,19 @@ def test_admin_call_is_not_logged(caplog):
         assert "ALERT" not in caplog.text and "MANAGER" not in caplog.text and "sos" not in caplog.text
         assert b.press("admin_reset", token=None)[0]
         assert "wizard=STANDBY" in caplog.text                              # 호출이 끝난 뒤에는 다시 남긴다
+
+
+def test_auto_advance_waits_for_step_voice(tmp_path):
+    # hub.wizard.voice_dir가 있으면 SAFE·WARNING·MANAGER의 자동 전환을 그 단계 음성이 끝날 때까지 미룬다
+    import math, struct, wave
+    from psafe.hub.runner import wizard_voice_hold
+    def wav(name, secs):
+        with wave.open(str(tmp_path / f"{name}.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+            w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 9))) for i in range(int(22050 * secs))))
+    wav("safe", 4.0); wav("warning", 7.0); wav("manager", 6.0)
+    hold = wizard_voice_hold(str(tmp_path))
+    assert hold == pytest.approx({S.SAFE: 4.0, S.WARNING: 7.0, S.MANAGER: 6.0}, abs=0.01)   # 없는 파일은 기다리지 않음
+    assert wizard_voice_hold(None) == {}
+    b = Bench(voice_dir=str(tmp_path))
+    assert b.hub.wizard.voice_hold_s == hold

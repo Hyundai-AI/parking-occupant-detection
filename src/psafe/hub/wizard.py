@@ -203,6 +203,7 @@ class WizardFSM:
         confirm_timeout_s: float,
         max_evidence_age_ms: float = MAX_EVIDENCE_AGE_MS,
         first_confirm_id: int | None = None,
+        voice_hold_s: Mapping[WizardStep, float] | None = None,
     ):
         if not nodes or len(set(nodes)) != len(nodes):
             raise ValueError(f"nodes must be non-empty and unique, got {nodes!r}")
@@ -210,6 +211,8 @@ class WizardFSM:
         self.cfg = cfg
         self.confirm_timeout_s = confirm_timeout_s
         self.max_evidence_age_ms = max_evidence_age_ms
+        # 단계 음성의 길이 (D가 재생하는 assets/voice/*.wav). 자동으로 넘어가는 단계는 음성이 끝날 때까지 기다린다
+        self.voice_hold_s: dict[WizardStep, float] = dict(voice_hold_s or {})
         self._next_id = secrets.randbelow(2**31) if first_confirm_id is None else first_confirm_id
         self.home = WizardStep.STANDBY                            # 시작·복귀 지점 (C가 재시작해도 여기부터: E6)
         self.current = self.home
@@ -317,19 +320,21 @@ class WizardFSM:
     def _expire(self, now: float) -> None:
         """시간 제한에 의한 전이. step()과 handle() 모두 먼저 부른다 (입력이 먼저 처리되는 틱에도 같은 결과)."""
         step, elapsed, cfg = self.current, now - self._entered_at, self.cfg
+        hold = self.voice_hold_s.get(step, 0.0)                   # 자동 전환은 그 단계의 음성이 끝난 뒤에
         if step in _INPUT_TIMEOUT and elapsed >= cfg.input_timeout_s:
             self._reset(now)                                      # 무조작 -> 대기 (관리자 대기로 가지 않는다)
-        elif step == _S.SAFE and elapsed >= cfg.notice_s:
+        elif step == _S.SAFE and elapsed >= max(cfg.notice_s, hold):
             self._go(_S.INBOUND, now, "plate_input")
-        elif step == _S.WARNING and elapsed >= cfg.notice_s:
+        elif step == _S.WARNING and elapsed >= max(cfg.notice_s, hold):
             self._go(_S.Q1, now, "exit_check", keep_outcome=True)  # 감지 결과·사진은 Q1에서도 보여 준다
         elif step == _S.INBOUND:
+            # 번호 입력 안내 음성은 INBOUND에 들어갈 때 한 번. 입고 진행(inbound_go)은 같은 단계라 음성이 없다
             limit = cfg.notice_s if self._reason == "inbound_go" else cfg.inbound_timeout_s
             if elapsed >= limit:
                 self._reset(now)                                  # 입고 진행 안내 끝 / 번호 입력 무조작 -> 대기
-        elif step == _S.ALERT and elapsed >= cfg.alert_s:
+        elif step == _S.ALERT and elapsed >= max(cfg.alert_s, hold):
             self._go(_S.MANAGER, now, "manager", keep_outcome=True)
-        elif step == _S.MANAGER and elapsed >= cfg.manager_s:
+        elif step == _S.MANAGER and elapsed >= max(cfg.manager_s, hold):
             self._reset(now)
 
     def _start_inspection(self, now: float) -> None:

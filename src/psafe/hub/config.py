@@ -50,6 +50,9 @@ class WizardConfig:
     analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
     # ANALYZING에 들어간 뒤 조명(ESP32)이 안정될 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다
     light_settle_s: float = 0.5
+    # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 SAFE·WARNING·ALERT·MANAGER의 자동 전환을 그 단계 음성이
+    # 끝날 때까지 미룬다 (화면과 음성을 맞춘다). 없음(null)이면 시간 설정만 쓴다
+    voice_dir: str | None = None
     # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): WELCOME · Q1 · WARN_UNKNOWN
     input_timeout_s: float = 30.0
     inbound_timeout_s: float = 60.0    # INBOUND 번호 입력 무조작 시간 초과 -> STANDBY (허가 없음)
@@ -143,6 +146,8 @@ def _check_wizard(w: WizardConfig) -> None:
               "exit_window_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
+    if w.voice_dir is not None and (not isinstance(w.voice_dir, str) or not w.voice_dir.strip()):
+        raise ConfigError("config.hub.wizard.voice_dir: must be a non-empty string or null")
     s = w.light_settle_s
     if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 10:
         raise ConfigError("config.hub.wizard.light_settle_s: must be a number in [0, 10]")

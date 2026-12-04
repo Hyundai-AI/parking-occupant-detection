@@ -41,7 +41,9 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
     assert v.wizard.step == S.ANALYZING                                  # 조명 안정 0.5초 + 3초 분석
     v = run(fw, 1.0)
     assert v.wizard.step == S.SAFE and not v.safe                        # 초록이지만 허가는 번호 입력 뒤
-    v = run(fw, 3.0)
+    v = run(fw, 2.8)
+    assert v.wizard.step == S.SAFE                                       # safe.wav(3.6초)가 끝날 때까지
+    v = run(fw, 1.0)
     assert v.wizard.step == S.INBOUND
     ticket = fw.hub.queue_action("inbound", fw.hub.wizard.token, "12가3456")
     v = run(fw, 0.2)
@@ -70,11 +72,13 @@ def test_second_detection_calls_admin_demo(fw):
     press(fw, "start")
     press(fw, "analyze")
     run(fw, 1.0)
-    assert run(fw, 3.0).wizard.step == S.Q1
+    assert run(fw, 3.0).wizard.step == S.WARNING                         # warning.wav(6.9초)가 끝날 때까지
+    assert run(fw, 4.5).wizard.step == S.Q1
     press(fw, "exited")
     assert run(fw, 1.0).wizard.step == S.ALERT
     assert run(fw, 5.2).wizard.step == S.MANAGER
-    assert run(fw, 5.2).wizard.step == S.STANDBY
+    assert run(fw, 5.2).wizard.step == S.MANAGER                         # manager.wav(5.9초)
+    assert run(fw, 1.0).wizard.step == S.STANDBY
 
 
 def test_slow_node_still_passes_within_confirm_timeout(fw):
