@@ -319,6 +319,7 @@ def test_standby_and_welcome_turn_light_off():
 def test_texts_follow_ui_spec():
     t = lambda *a, **k: _frame(*a, **k).display
     assert t(WizardStep.WELCOME, VerdictKind.CHECKING).message == "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다."
+    assert t(WizardStep.STANDBY, VerdictKind.CHECKING).title == "멈춰 시스템"
     assert t(WizardStep.ANALYZING, VerdictKind.CHECKING).title == "잔류인원 감지 AI 분석중입니다."
     d = t(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed")
     assert (d.title, d.message) == ("사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!")
@@ -361,7 +362,8 @@ def test_js_layouts_tap_actions_prompts_and_buttons():
     assert out["fault_tap"] is None
     L = out["layout"]
     assert (L["wizard_standby"], L["wizard_analyzing"], L["wizard_inbound"]) == ("idle", "loading", "inbound")
-    assert L["wizard_inbound_go"] == L["wizard_welcome"] == L["wizard_q1"] == out["fault_layout"] == "card"
+    assert L["wizard_welcome"] == L["wizard_welcome_gap"] == "welcome"                   # 인사 카드 없이 버튼만 가운데
+    assert L["wizard_inbound_go"] == L["wizard_q1"] == out["fault_layout"] == "card"
     assert out["prompt"]["wizard_welcome"].startswith("화면을 터치하면") and out["prompt"]["wizard_q1"] == ""
     assert out["buttons"]["wizard_welcome"] == ["AI 분석 시작"]
     assert out["buttons"]["wizard_inbound"] == []                    # 입고 버튼은 키패드가 그린다

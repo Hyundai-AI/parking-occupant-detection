@@ -204,11 +204,13 @@
     return action && w.actions.includes(action) ? { action: action, token: w.token } : null;
   }
 
-  // 화면 배치: "idle"(로고 대기) | "loading"(분석 중) | "inbound"(차량 번호 입력) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
+  // 화면 배치: "idle"(로고 대기) | "welcome"(안내 문구 + 분석 시작 버튼만 가운데) | "loading"(분석 중) |
+  //           "inbound"(차량 번호 입력) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
   function layoutOf(cur) {
     const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
     if (!w) return "card";
     if (w.step === "STANDBY") return "idle";
+    if (w.step === "WELCOME") return "welcome";
     if (w.step === "ANALYZING") return "loading";
     if (w.step === "INBOUND" && w.actions.includes("inbound")) return "inbound";
     return "card";
@@ -392,7 +394,8 @@
     const layout = layoutOf(cur);
     $("idle-view").hidden = layout !== "idle";
     $("card-loading").hidden = layout !== "loading";
-    $("card-status").hidden = layout === "loading" || layout === "inbound";
+    $("card-status").hidden = layout === "loading" || layout === "inbound" || layout === "welcome";
+    $("root").classList.toggle("lay-welcome", layout === "welcome");   // 상태 카드 없이 안내 문구·버튼을 가운데로
     if (layout === "loading") {
       $("card-action").hidden = true;
       $("loading-title").textContent = title;
@@ -406,7 +409,7 @@
     renderInbound();
     if (layout === "idle") {
       const h = idleHealth(cur.msg);
-      $("idle-title").textContent = title;           // C의 display.title ("기계식 주차장")
+      $("idle-title").textContent = title;           // C의 display.title ("멈춰 시스템")
       $("idle-hint-text").textContent = message.replace(/[.。]$/, "");
       $("idle-pill").classList.toggle("warn", !h.ok);
       $("idle-pill-text").textContent = h.pill;

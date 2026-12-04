@@ -210,8 +210,8 @@ data: {"v":1,"seq":1234,...}
 
 | `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|
-| `STANDBY` | **`OFF` / `off`** (신호등 끔) | 기계식 주차장 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
-| `WELCOME` | **`OFF` / `off`** | 안녕하세요. / 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. (화면을 누르면 `analyze`, 30초 무조작이면 STANDBY) | `null` | — | `false` |
+| `STANDBY` | **`OFF` / `off`** (신호등 끔) | 멈춰 시스템 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
+| `WELCOME` | **`OFF` / `off`** | 안녕하세요. / 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. (화면에는 그리지 않고 안내 문구와 [AI 분석 시작]만 가운데에. 화면을 누르면 `analyze`, 30초 무조작이면 STANDBY) | `null` | — | `false` |
 | `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, ESP32 조명 켬 → 0.5초 뒤 3초 분석) | `null` | `checking` | `false` |
 | `SAFE` | `IDLE` / `green` | 사람이 감지되지 않았습니다! / 승강기 이용이 가능합니다! (조명 끔, 3초 뒤 INBOUND) | `null` | `confirmed` | `false` |
 | `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | — | 번호 입력 뒤 **`true`** |
@@ -221,7 +221,7 @@ data: {"v":1,"seq":1234,...}
 | `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 5초 뒤 MANAGER) | `call_admin` | `blocked` | `false` |
 | `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (조명 끔, 5초 뒤 STANDBY) | `call_admin` | — | `false` |
 
-설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다. 화면 배치는 단계로 정한다: `STANDBY`·`WELCOME`은 로고 대기 화면(이미지 `web/screen/assets/hyundai_aic_logo.png`, `WELCOME`은 인사 문구), `ANALYZING`은 로고 + 로딩, `INBOUND`는 차량 번호 키패드(숫자 0~9, 한글 40자, 지우기·입고), 나머지는 상태 카드 + 버튼(`WARNING`·`Q1`·`ALERT`·`MANAGER`에서는 근거 사진 포함). 버튼 문구와 키패드만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
+설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(이미지 `web/screen/assets/hyundai_aic_logo.png`, 제목 "멈춰 시스템"), `WELCOME`은 상태 카드 없이 안내 문구와 [AI 분석 시작] 버튼만 가운데(`#root.lay-welcome`), `ANALYZING`은 로고 + 로딩, `INBOUND`는 차량 번호 키패드(숫자 0~9, 한글 40자, 지우기·입고), 나머지는 상태 카드 + 버튼(`WARNING`·`Q1`·`ALERT`·`MANAGER`에서는 근거 사진 포함). 버튼 문구와 키패드만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
 
 신호등 `off`는 위저드 `STANDBY`·`WELCOME`에서만 규격이 허용한다. GPIO LED는 세 색을 모두 끈다. D가 C의 메시지를 믿을 수 없으면 꺼 둔 상태에서도 빨강을 켠다.
 
@@ -290,7 +290,7 @@ data: {"v":1,"seq":1234,...}
 | 구현됨(2026-12-04) | 대기 화면을 누르면 인사(`WELCOME`), 한 번 더 누르면 분석(`ANALYZING`)을 시작합니다. 위저드 버튼은 C의 `wizard.actions` 순서로 표시합니다(Q1: 하차했습니다 / 첫 화면으로, 확인 불가: 다시 확인 / 첫 화면으로). 분석 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `tapAction()`·`renderWizard()`·`pressWizard()` |
 | 구현됨(2026-12-04) | `SAFE` 뒤 `INBOUND`에서 차량 번호 키패드를 그립니다. 형식(`12가3456`·`123가4567`)이 맞을 때만 '입고' 버튼이 켜지고 `inbound {plate}`를 보냅니다. 번호는 C·D 어디에도 기록하지 않습니다. | `app.js`의 `buildKeypad()`·`renderInbound()`·`validPlate()`, `index.html`의 `#inbound-view` |
 | 구현됨 | 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `ALERT`(관리자 호출중, 시연용)로 전환하고 5초 뒤 `MANAGER`, 다시 5초 뒤 대기 화면입니다. 이미 `ALERT`·`MANAGER`이면 그대로입니다. | `hub/wizard.py`의 `WizardFSM.handle()`, `app.js`의 `requestSos()` |
-| 구현됨 | 감지 경고·Q1·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 새 흐름 기준입니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
+| 구현됨 | 감지 경고·Q1·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 노란 화면(AI 분석) · 초록 화면(사람 없음·입고) · 빨간 화면(관리자 호출, 두 칸 너비) 세 항목입니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 시연용 | 관리자 호출은 화면 전환만 하고 알림·기록을 남기지 않습니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) |
 | 구현 전 | ESP32 조명 HTTP 송신(`hub/light.py` `NoLight` 자리). | `hub/runner.py` `_sync_light()` |
 

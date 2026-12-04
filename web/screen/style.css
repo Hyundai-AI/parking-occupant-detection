@@ -101,6 +101,12 @@ svg.ic-red { color: #ef4444; }
 .evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
 .evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
+/* 인사 화면(WELCOME): 상태 카드를 빼고 안내 문구와 '분석 시작' 버튼만 화면 가운데에 둔다 */
+#root.lay-welcome .body { display: none; }
+#root.lay-welcome .wizard { flex: 1; justify-content: center; align-items: center; gap: 26px; padding-bottom: 0; }
+#root.lay-welcome .wizard-prompt { font-size: 34px; }
+#root.lay-welcome .wizard-buttons { width: 600px; }
+#root.lay-welcome .btn-wiz { min-height: 96px; font-size: 32px; }
 .wizard-buttons:empty { display: none; }
 .btn-wiz { flex: 1; min-height: 78px; font-size: 28px; font-weight: 900; border-radius: 18px; }
 .btn-wiz:disabled { opacity: 0.45; }
@@ -158,6 +164,7 @@ svg.ic-red { color: #ef4444; }
 .modal-title { margin: 0; font-size: 28px; font-weight: 900; }
 .modal-text { margin: 0; font-size: 18px; line-height: 1.5; color: #d1d5db; }
 .help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
+.help-item.help-wide { grid-column: 1 / -1; }   /* 두 칸을 합친 넓은 안내 */
 .help-item { background: #1f2937; border: 1px solid #374151; border-left-width: 6px; border-radius: 16px; padding: 14px 18px; }
 .help-item p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: #e5e7eb; }
 .help-h { font-size: 17px; font-weight: 900; }

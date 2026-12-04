@@ -6,7 +6,7 @@
   "display": {
     "level": "OFF",
     "color": "off",
-    "title": "기계식 주차장",
+    "title": "멈춰 시스템",
     "message": "화면을 터치하면 시작합니다.",
     "action": null
   },

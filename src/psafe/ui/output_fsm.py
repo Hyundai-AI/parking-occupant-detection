@@ -13,7 +13,7 @@
     SHUTDOWN           C 종료 (판정 사유 shutdown)       BLOCKED   red     X          -
 
     터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
-    STANDBY            기계식 주차장 (로고, 화면 터치)     OFF       off     X          -
+    STANDBY            멈춰 시스템 (로고, 화면 터치)       OFF       off     X          -
     WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          -
     ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          checking
     SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          confirmed
@@ -119,7 +119,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.SHUTDOWN: Look("BLOCKED", "확인할 수 없습니다", "시스템이 멈췄습니다. 관리자에게 문의해 주세요."),
     # ---- 터치 위저드 (문구: 2026-12-04 UI 상태 로직). 음성은 기존 녹음만 쓴다
     # 대기·인사 화면은 신호등을 끈다 (초록 아님, 허가 없음). 대기 화면은 로고 레이아웃으로 따로 그린다 (web/screen)
-    OutState.STANDBY: Look("OFF", "기계식 주차장", "화면을 터치하면 시작합니다."),
+    OutState.STANDBY: Look("OFF", "멈춰 시스템", "화면을 터치하면 시작합니다."),
     OutState.WELCOME: Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다."),
     OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="checking"),
     OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="confirmed"),
