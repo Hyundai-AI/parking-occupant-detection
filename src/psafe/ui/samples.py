@@ -70,7 +70,7 @@ def sample_messages() -> dict[str, StateMessage]:
         "wizard_welcome_gap": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 202, ("analyze",),
                                       exit_count=2, recap=(3, ("b0/0/A/0",)), exit_gap=1),
         "wizard_analyzing": _wizard(WizardStep.ANALYZING, VerdictKind.CHECKING, "analyzing", clear, 203),
-        "wizard_safe": _wizard(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed", clear, 204),
+        "wizard_safe": _wizard(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed", clear, 204, ("proceed",)),
         "wizard_inbound": _wizard(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input", clear, 205, ("inbound",)),
         "wizard_inbound_go": _wizard(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", clear, 206,
                                      plate="12가3456"),

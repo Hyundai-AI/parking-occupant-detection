@@ -37,7 +37,7 @@ VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
 WIZARD_STEPS = ("STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
                 "ALERT", "MANAGER")
-WIZARD_ACTIONS = ("start", "analyze", "exited", "recheck", "home", "inbound", "sos", "admin_reset")
+WIZARD_ACTIONS = ("start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset")
 WIZARD_GREEN = ("SAFE", "INBOUND")
 WIZARD_OFF = ("STANDBY", "WELCOME")
 EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)

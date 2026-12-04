@@ -3,7 +3,7 @@
     노드 ──POST /api/evidence/<confirm_id>/<node>/<i>──► EvidenceStore.put ──► (화면) GET 같은 주소
 
 * 지금 화면에 보여 줄 검사 번호(active) 하나의 사진만 받는다. WizardFSM.evidence_id가 정한다:
-  ANALYZING 동안은 진행 중인 분석, WARNING·Q1·ALERT·MANAGER에서는 그 결과를 낸 분석(사람 감지일 때만), 그 밖은 None.
+  ANALYZING 동안은 진행 중인 분석, WARNING·Q1·ALERT에서는 그 결과를 낸 분석(사람 감지일 때만), 그 밖은 None.
 * active가 바뀌면 (새 검사 시작, Q1 복귀, 통과) 이전 사진을 모두 지운다 (E14). 파일로 저장하지 않는다.
 * 판정에는 쓰지 않는다. 사진이 없어도 화면은 카메라 이름만으로 빨강을 보여 준다 (E12).
 스레드: put·get은 HTTP 스레드, set_active·listing은 heartbeat 스레드. 락 하나로 보호한다.

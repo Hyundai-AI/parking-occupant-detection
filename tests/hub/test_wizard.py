@@ -290,7 +290,7 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
     assert w.fsm.token > first and w.fsm.light_on and w.fsm.evidence_id == CID + 1   # 2차 분석의 사진
     assert not w.v.safe and w.v.wizard.actions == ()
     w.wait(5.2)
-    assert (w.step, w.fsm.light_on, w.fsm.evidence_id) == (S.MANAGER, False, CID + 1)   # 호출 완료: 조명 끔
+    assert (w.step, w.fsm.light_on, w.fsm.evidence_id) == (S.MANAGER, False, None)   # 호출 완료: 조명 끔, 사진 없음
     w.wait(5.2)
     assert (w.step, w.fsm.evidence_id, w.fsm.nodes_active) == (S.STANDBY, None, False)
 
@@ -506,9 +506,9 @@ def test_nodes_light_and_photos_follow_step(step):
     w = _to(step)
     assert w.fsm.nodes_active == (step != S.STANDBY)
     assert w.fsm.light_on == (step in LIGHT_ON)
-    occupied = step in (S.WARNING, S.Q1, S.ALERT, S.MANAGER)
+    occupied = step in (S.WARNING, S.Q1, S.ALERT)                  # 호출 완료(MANAGER)는 사진 없음
     assert (w.fsm.evidence_id is not None) == (occupied or step == S.ANALYZING)
-    assert set(EVIDENCE_STEPS) == {S.WARNING, S.Q1, S.ALERT, S.MANAGER}
+    assert set(EVIDENCE_STEPS) == {S.WARNING, S.Q1, S.ALERT}                   # 호출 완료에는 사진 없음
 
 
 @pytest.mark.parametrize("step", list(S))
@@ -708,3 +708,23 @@ def test_inbound_go_waits_for_its_voice():
     assert w.step == S.INBOUND and w.v.wizard.reason == "inbound_go"          # 음성(4초)이 끝날 때까지
     w.wait(0.6)
     assert w.step == S.STANDBY
+
+
+def test_safe_proceed_button_goes_to_plate_input_at_once():
+    w = W()
+    w.fsm.voice_hold_s = {S.SAFE: 3.6}
+    w.analyze(**ALL_EMPTY)
+    assert w.step == S.SAFE and w.v.wizard.actions == ("proceed",)
+    w.wait(0.4)
+    assert w.press("proceed")
+    assert w.step == S.INBOUND and w.v.wizard.reason == "plate_input" and not w.v.safe   # 허가는 번호 입력 뒤
+    assert not w.press("proceed")                                                     # INBOUND에서는 받지 않음
+
+
+def test_manager_has_no_evidence():
+    w = W()
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.WARNING and w.fsm.evidence_id is not None
+    assert w.press("sos") and w.step == S.ALERT and w.fsm.evidence_id is not None   # 호출중: 사진 유지
+    w.wait(5.2)
+    assert w.step == S.MANAGER and w.fsm.evidence_id is None                         # 호출 완료: 사진 없음

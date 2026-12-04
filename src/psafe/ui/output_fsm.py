@@ -140,7 +140,8 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
     OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
                          voice="manager"),
-    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin"),
+    # 호출 완료: 사진도 요청 카드도 없이 상태 카드 하나 (곧 처음 화면으로 돌아간다)
+    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다."),
 }
 
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구

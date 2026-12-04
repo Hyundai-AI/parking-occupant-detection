@@ -16,7 +16,7 @@
 | 구현됨 | 무조작·SOS | WELCOME · Q1 · WARN_UNKNOWN 무조작 30초, INBOUND 60초 → 대기 화면. 화면 위 SOS는 대기 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`은 어디서든 대기 화면. 미완료 세션 잠금(`lock_unclosed`)은 이 흐름에서 뺐다 |
 | 범위 밖(팀 결정) | 통과 뒤 재진입 감지 | `SAFE`·`INBOUND` 도중에는 노드 상태가 달라져도 분석 결과를 유지한다(DEC-013) |
 | 구현됨 | 통과 전 관문 (`pass_gate`) | 확장 훅. 기본 None. 모든 노드가 `empty`여도 훅이 사유를 돌려주면 `WARN_UNKNOWN`(그 사유)이다. 실패 횟수·관리자 호출은 기존 규칙 그대로. v3 진입 확인이 쓴다(아래 "v3 진입 확인") |
-| 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 분석 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 사진만 메모리에 두고, `WARNING`·`Q1`·`ALERT`·`MANAGER` 화면에 표시한다. 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
+| 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 분석 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 사진만 메모리에 두고, `WARNING`·`Q1`·`ALERT` 화면에 표시한다(호출 완료 `MANAGER`에는 없음). 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
 | 구현됨(장치 연동 전) | 조명 (ESP32) | `WizardFSM.light_on`: ANALYZING · WARNING · Q1 · WARN_UNKNOWN · ALERT에서 켬. Hub가 값이 바뀔 때 `hub/light.py`의 장치에 보낸다. ESP32 HTTP 규격은 구현 예정이라 지금은 `NoLight`(아무것도 안 함) |
 | 구현 전 | 차량 내부 가시성 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별은 남아 있다(SCENARIOS E10) |
 
@@ -31,7 +31,7 @@ stateDiagram-v2
     ANALYZING --> WARNING: 1차 감지
     ANALYZING --> WARN_UNKNOWN: 1차 fault · 시간 초과 · 통과 관문 사유
     ANALYZING --> ALERT: 감지·확인 불가 max_retries(2)회째
-    SAFE --> INBOUND: 3초 (조명 끔)
+    SAFE --> INBOUND: [차량 번호 입력] 또는 음성이 끝난 뒤 (조명 끔)
     INBOUND --> STANDBY: 번호 입력 → 입고 진행 안내(허가) 3초 / 무조작 60초
     WARNING --> Q1: 3초
     Q1 --> ANALYZING: 하차했습니다
@@ -62,7 +62,7 @@ stateDiagram-v2
 | `STANDBY` | 대기 화면 | 꺼짐 | 로고 + 화면을 터치하면 시작합니다 | (화면 터치) |
 | `WELCOME` | 인사 화면 | 꺼짐 | 안녕하세요. 멈춰 솔루션입니다 | AI 분석 시작 (화면 터치도 됨) |
 | `ANALYZING` | 분석 중 | 노랑 | 잔류인원 감지 AI 분석중입니다 | (없음) |
-| `SAFE` | 사람 없음 | 초록, 허가 없음 | 사람이 감지되지 않았습니다! | (없음, 3초) |
+| `SAFE` | 사람 없음 | 초록, 허가 없음 | 사람이 감지되지 않았습니다! | 차량 번호 입력 (누르지 않으면 음성이 끝난 뒤 자동) |
 | `INBOUND` | 입고 | 초록 (번호 입력 뒤 허가) | 차량 번호를 입력해 주세요 → {번호} 입고를 진행합니다 | 번호 키패드 · 입고 |
 | `WARNING` | 하차 확인 경고 | 빨강 | 하차를 확인해주십시오 | (없음, 3초) |
 | `Q1` | 하차 확인 | 빨강 | 사람이 전부 하차했나요? | 하차했습니다 / 첫 화면으로 |

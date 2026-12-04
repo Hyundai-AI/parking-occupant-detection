@@ -121,8 +121,8 @@ def test_unknown_outcome_keeps_no_evidence_even_after_sos():
     assert (w.current, w.evidence_id) == (S.ALERT, None)
 
 
-def test_photo_stays_through_alert_and_manager():
-    # 1차 감지 -> 경고 -> 하차했습니다 -> 2차 감지 -> ALERT -> (5초) MANAGER. 마지막 감지 사진을 계속 보여 준다
+def test_photo_stays_through_alert_not_manager():
+    # 1차 감지 -> 경고 -> 하차했습니다 -> 2차 감지 -> ALERT(사진 유지) -> (5초) MANAGER(사진 없음)
     w = _started()
     w.handle("analyze", w.token, 1.0)
     _answer(w, "occupied", 1.2)
@@ -133,7 +133,7 @@ def test_photo_stays_through_alert_and_manager():
     _answer(w, "occupied", 4.6)
     assert (w.current, w.evidence_id) == (S.ALERT, CID + 1)
     w.step(_live(), {}, 9.7)
-    assert (w.current, w.evidence_id) == (S.MANAGER, CID + 1)
+    assert (w.current, w.evidence_id) == (S.MANAGER, None)
     w.step(_live(), {}, 14.8)
     assert (w.current, w.evidence_id) == (S.STANDBY, None)
 

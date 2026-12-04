@@ -27,7 +27,7 @@
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
   const WIZARD_STEPS = ["STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
                         "ALERT", "MANAGER"];
-  const WIZARD_ACTIONS = ["start", "analyze", "exited", "recheck", "home", "inbound", "sos", "admin_reset"];
+  const WIZARD_ACTIONS = ["start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset"];
   const WIZARD_GREEN = ["SAFE", "INBOUND"];
   const WIZARD_OFF = ["STANDBY", "WELCOME"];
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
@@ -38,6 +38,7 @@
   const WIZARD_LABELS = {
     start: { text: "시작하기", cls: "btn-go" },
     analyze: { text: "AI 분석 시작", cls: "btn-go" },
+    proceed: { text: "차량 번호 입력", cls: "btn-go" },
     exited: { text: "하차했습니다", cls: "btn-go" },
     recheck: { text: "예, 다시 확인합니다", cls: "btn-go" },
     home: { text: "첫 화면으로", cls: "btn-gray" },
@@ -261,7 +262,7 @@
   }
 
   // 탐지 근거 사진: 사람 감지 경고·하차 확인·관리자 호출 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
-  const EVIDENCE_STEPS = ["WARNING", "Q1", "ALERT", "MANAGER"];
+  const EVIDENCE_STEPS = ["WARNING", "Q1", "ALERT"];   // 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다
   function wizardEvidence(w) {
     if (!w || !EVIDENCE_STEPS.includes(w.step) || !Array.isArray(w.evidence)) return [];
     return w.evidence.filter((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX));

@@ -289,7 +289,7 @@ hub:
 
 | 경로 | 동작 및 요청 본문 |
 |---|---|
-| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `analyze`, `exited`, `recheck`, `home`, `inbound`, `sos`, `admin_reset`(2026-12-04 흐름). JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다. `inbound`는 문자열 `plate`(차량 번호, 예 `12가3456`)가 함께 있어야 한다. 형식이 틀리면 FSM이 `accepted:false`로 거절한다. C는 번호를 로그·파일에 남기지 않는다 |
+| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `analyze`, `exited`, `recheck`, `home`, `proceed`, `inbound`, `sos`, `admin_reset`(2026-12-04 흐름). JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다. `inbound`는 문자열 `plate`(차량 번호, 예 `12가3456`)가 함께 있어야 한다. 형식이 틀리면 FSM이 `accepted:false`로 거절한다. C는 번호를 로그·파일에 남기지 않는다 |
 | `POST /api/sos` | D의 별도 SOS 버튼은 `{}`를 보낸다(`requestSos()`). C는 위저드가 켜져 있으면 `sos`를 token 검사 없이 접수한다. SOS가 허가를 내는 경로는 없다 |
 
 | HTTP | 응답 JSON | 조건 |
@@ -330,7 +330,7 @@ hub:
    └─ 업로드 스레드 ── POST http://<C>:8080/api/evidence/<confirm_id>/<node>/<i> ──► C ui/state_server.py
                                                                                      └─ hub/evidence.py EvidenceStore.put
 C heartbeat: Hub.tick() → WizardFSM.evidence_id로 보관함 갱신(바뀌면 삭제) → wizard.evidence에 주소 목록
-D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT·MANAGER에서만 <img>)
+D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img>)
 ```
 
 | 경로 | 요청 | 응답 |
@@ -343,7 +343,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT·MANAGER에�
 | 노드: 언제 | 같은 `confirm_id`에 한 번. 그 프레임에 고른 박스가 없으면 같은 번호 동안 다음 프레임에서 다시 시도한다. `fault`·`empty`·`pending`에는 보내지 않는다 |
 | 노드: 무엇 | FSM의 사람 판단과 같은 기준(person, `person_conf_low` 이상, ROI에 닿음)으로 신뢰도 높은 순 최대 `max_crops`(3)장. 박스 크기의 10% 여백, 긴 변 320 px, JPEG 품질 70 |
 | 노드: 실패 | 큐(8장)가 차면 버린다. 연결 실패·시간 초과(2초)·409는 세기만 하고 다시 보내지 않는다. 판정 루프는 네트워크를 기다리지 않는다 |
-| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `ANALYZING`은 진행 중 분석, 사람 감지로 끝난 뒤의 `WARNING`·`Q1`·`ALERT`·`MANAGER`는 그 분석, 그 밖(`STANDBY`·`WELCOME`·`SAFE`·`INBOUND`·`WARN_UNKNOWN`, 확인 불가 뒤 `ALERT`, 분석 없이 SOS)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
+| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `ANALYZING`은 진행 중 분석, 사람 감지로 끝난 뒤의 `WARNING`·`Q1`·`ALERT`는 그 분석, 그 밖(`STANDBY`·`WELCOME`·`SAFE`·`INBOUND`·`WARN_UNKNOWN`·`MANAGER`, 확인 불가 뒤 `ALERT`, 분석 없이 SOS)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
 | 상태 JSON | `wizard.evidence`: `/api/evidence/...` 주소 목록(없으면 `[]`). C·D 양쪽 규격 검사가 다른 주소를 거부한다([UI_SCREEN.md](UI_SCREEN.md)) |
 | 설정 | 노드 `evidence.url: http://<C IP>:8080/api/evidence`(`config/field/node_*.yaml`). 항목을 빼면 사진을 보내지 않는다. C는 위저드가 켜져 있으면 자동으로 받는다 |
 | 접근 제어 | 없음. 같은 LAN의 누구나 올리고 볼 수 있다(지금 검사 번호를 알아야 함). §9.4 요청 식별·접근 제어와 함께 다룬다 |

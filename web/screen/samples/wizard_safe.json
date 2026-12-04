@@ -61,7 +61,9 @@
     "failures": 0,
     "max_retries": 2,
     "reason": "confirmed",
-    "actions": [],
+    "actions": [
+      "proceed"
+    ],
     "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],

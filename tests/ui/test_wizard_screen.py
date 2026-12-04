@@ -208,8 +208,8 @@ def test_js_evidence_only_from_c_and_only_on_detection_screens():
     """)
     two = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
     assert out["valid"] is None
-    assert out["warn"] == out["q1"] == out["alert"] == out["manager"] == two     # 경고·하차 확인·호출 화면
-    assert out["safe"] == out["unknown"] == out["old"] == []                     # 통과·확인 불가·예전 C: 사진 없음
+    assert out["warn"] == out["q1"] == out["alert"] == two                       # 경고·하차 확인·호출중 화면
+    assert out["safe"] == out["unknown"] == out["old"] == out["manager"] == []   # 통과·확인 불가·예전 C·호출 완료                     # 통과·확인 불가·예전 C: 사진 없음
     assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
 
 

@@ -143,6 +143,7 @@ class WizardAction(str, Enum):
     EXITED = "exited"                # Q1: "하차했습니다" -> ANALYZING (2차)
     RECHECK = "recheck"              # WARN_UNKNOWN: "다시 확인" -> ANALYZING
     HOME = "home"                    # Q1·WARN_UNKNOWN: "첫 화면으로" -> STANDBY
+    PROCEED = "proceed"              # SAFE: "차량 번호 입력" -> INBOUND (자동 전환을 기다리지 않고 바로)
     INBOUND = "inbound"              # INBOUND: 차량 번호 입력 완료 (plate 필요) -> 입고 진행 안내 (허가)
     SOS = "sos"
     ADMIN_RESET = "admin_reset"
@@ -154,7 +155,7 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
     _S.STANDBY: frozenset({_A.START}),
     _S.WELCOME: frozenset({_A.ANALYZE}),
     _S.ANALYZING: frozenset(),
-    _S.SAFE: frozenset(),
+    _S.SAFE: frozenset({_A.PROCEED}),
     _S.INBOUND: frozenset({_A.INBOUND}),
     _S.WARNING: frozenset(),
     _S.Q1: frozenset({_A.EXITED, _A.HOME}),
@@ -168,7 +169,7 @@ _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
     _S.STANDBY: (_A.START,),                     # 화면은 이 버튼 말고 빈 곳을 눌러도 start를 보낸다
     _S.WELCOME: (_A.ANALYZE,),                   # 화면은 빈 곳을 눌러도 analyze를 보낸다
     _S.ANALYZING: (),
-    _S.SAFE: (),
+    _S.SAFE: (_A.PROCEED,),                      # 누르지 않아도 safe 음성이 끝나면(notice_s 이상) INBOUND
     _S.INBOUND: (_A.INBOUND,),                   # 화면은 번호 키패드를 그리고, 입력이 끝나면 번호와 함께 보낸다
     _S.WARNING: (),
     _S.Q1: (_A.EXITED, _A.HOME),
@@ -188,7 +189,8 @@ INBOUND_GO_HOLD = "inbound_go"
 # 관리자 호출 화면 (시연용). 기록을 남기지 않으므로 C의 로그(콘솔·버튼 입력)에도 찍지 않는다
 ADMIN_CALL_STEPS = frozenset({_S.ALERT, _S.MANAGER})
 # 감지 사진을 보여 주는 단계 (마지막 분석이 사람 감지로 끝났을 때만)
-EVIDENCE_STEPS = frozenset({_S.WARNING, _S.Q1, _S.ALERT, _S.MANAGER})
+# 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다 (2026-12-05 팀 검토)
+EVIDENCE_STEPS = frozenset({_S.WARNING, _S.Q1, _S.ALERT})
 # 차량 번호: 숫자 2~3자리 + 한글 1자 + 숫자 4자리 (예: 12가3456, 123가4567)
 _PLATE_RE = re.compile(r"[0-9]{2,3}[가-힣][0-9]{4}")
 
@@ -295,6 +297,8 @@ class WizardFSM:
             self._start_inspection(now)
         elif action == _A.HOME:
             self._reset(now)
+        elif action == _A.PROCEED:
+            self._go(_S.INBOUND, now, "plate_input")
         elif action == _A.INBOUND:
             if self._reason != "plate_input" or not valid_plate(plate):
                 return False                                       # 이미 입고 진행 중이거나 번호 형식이 틀림
