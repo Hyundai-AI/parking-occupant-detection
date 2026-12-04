@@ -20,7 +20,7 @@
     INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound_car_num -> inbound
     WARNING            하차를 확인해주십시오                BLOCKED   red     X          warning
     Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          q1
-    WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          unknown
+    WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          warn_unknown
     ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          manager
     MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
 
@@ -135,7 +135,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
                       action="check_inside", voice="q1"),
     OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
-                                action="check_inside", voice="unknown"),
+                                action="check_inside", voice="warn_unknown"),
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
     # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
     OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",

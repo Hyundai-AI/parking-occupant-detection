@@ -342,7 +342,7 @@ def test_voices_per_step():
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456") == "inbound"   # 입고 진행
     assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
     assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") == "q1"
-    assert v(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "fault_A") == "unknown"
+    assert v(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "fault_A") == "warn_unknown"   # 팀 녹음
     assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "manager"   # 관리자 음성은 호출중에서
     assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") is None
     assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None

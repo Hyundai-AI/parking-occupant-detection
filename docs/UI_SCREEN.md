@@ -217,7 +217,7 @@ data: {"v":1,"seq":1234,...}
 | `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | `inbound_car_num` → 번호 입력 뒤 `inbound` | 번호 입력 뒤 **`true`** |
 | `WARNING` | `BLOCKED` / `red` | 하차를 확인해주십시오. / 입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요. (+ 근거 사진 배너, 음성이 끝난 뒤(6.9초) Q1) | `check_inside` | `warning` | `false` |
 | `Q1` | `BLOCKED` / `red` | 사람이 전부 하차했나요? (버튼 하차했습니다 / 첫 화면으로, 30초 무조작이면 STANDBY) | `check_inside` | `q1` | `false` |
-| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 (버튼 다시 확인 / 첫 화면으로) | `check_inside` | `unknown` | `false` |
+| `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 (버튼 다시 확인 / 첫 화면으로) | `check_inside` | `warn_unknown` | `false` |
 | `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 음성이 끝난 뒤(5.9초) MANAGER) | `call_admin` | `manager` | `false` |
 | `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (조명 끔, 5초 뒤 STANDBY) | `call_admin` | — | `false` |
 
@@ -380,6 +380,7 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 | `inbound.wav` | 번호 입력 뒤 입고 진행 (`INBOUND` `inbound_go`) | 2.4 s | 입고를 진행합니다. |
 | `warning.wav` | `WARNING` (6.9초 동안 유지 뒤 Q1) | 6.9 s | 입고 전 모든 사람의 하차를 확인해주십시오. 확인 후 단말기에 버튼을 눌러주세요. |
 | `q1.wav` | `Q1` | 4.8 s | 사람이 전부 하차했나요? 모든 인원이 하차했을 시 버튼을 눌러주세요. |
+| `warn_unknown.wav` | `WARN_UNKNOWN` (확인 불가) | 2.8 s | 내부를 확인할 수 없습니다. |
 | `manager.wav` | `ALERT` 관리자 호출중 (5.9초 동안 유지 뒤 MANAGER) | 5.9 s | 관리자 호출 안내 |
 
 `STANDBY`와 `MANAGER`(관리자 호출 완료 5초)에는 음성이 없습니다. 이 단계로 바뀌면 이전 음성을 멈춥니다.
@@ -392,7 +393,7 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 | `checking.wav` | 자동 모드 `CHECKING` (노랑) | 확인 중입니다. 잠시만 기다려 주세요. |
 | `occupied.wav` | 자동 모드 `OCCUPIED`(노랑) | 차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요. |
 | `blocked.wav` | 자동 모드에서 `OCCUPIED`가 `occupied_block_s` 이상 계속 (빨강, 기본 비활성) | 운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요. |
-| `unknown.wav` | 위저드 `WARN_UNKNOWN` · 자동 모드 `UNKNOWN` (빨강) | 차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요. |
+| `unknown.wav` | 자동 모드 `UNKNOWN` (빨강) | 차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요. |
 | `link_lost.wav` | D가 무수신 또는 규격 오류를 감지 | 시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요. |
 
 Pi에서 미리 점검: D에서 `python -m psafe.tools.voice_check`(파일 검사 → 하나씩 재생 → 재생 중 끊고 바로 다음 재생, 마지막 줄 `OK`), C에서 `python -m psafe.tools.voice_check --hold`(자동 전환이 기다릴 음성 길이). 저장소 폴더에서 `PYTHONPATH=src`로 실행합니다.

@@ -36,5 +36,5 @@ def test_missing_player_is_reported(capsys):
 
 def test_wizard_voice_order_covers_all_wizard_voices():
     names = [n for _, n in voice_check.wizard_voices()]
-    assert names == ["welcome", "analysis", "safe", "inbound_car_num", "inbound", "warning", "q1", "unknown",
+    assert names == ["welcome", "analysis", "safe", "inbound_car_num", "inbound", "warning", "q1", "warn_unknown",
                      "manager"]   # manager = ALERT
