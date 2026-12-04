@@ -521,7 +521,7 @@ flowchart TD
 - 무조작은 언제나 `STANDBY`로 돌아가며 관리자 대기로 가지 않는다. 미완료 세션 잠금은 없앴다.
 - 관리자 호출은 **시연용**: 알림·기록을 남기지 않고, C 로그(콘솔·버튼 입력)에도 `ALERT`·`MANAGER`·SOS를 찍지 않는다. 차량 번호도 기록하지 않는다.
 - 사람 감지 화면(`WARNING`·`Q1`)은 확인 불가와 같은 빨강이다(팀 검토 2026-12-04). 분석 중만 노랑이다.
-- 단계 음성(팀 녹음 `assets/voice/{welcome,analysis,safe,inbound,warning,q1,manager}.wav`)은 단계가 바뀔 때 화면과 동시에 재생한다. 인사 음성은 첫 터치 뒤(`WELCOME`), 관리자 음성은 `MANAGER`(호출 완료)에서, `STANDBY`·`ALERT`는 무음. 자동 전환(SAFE·WARNING·ALERT·MANAGER)은 그 단계 음성이 끝날 때까지 기다린다(`hub.wizard.voice_dir`). 분석 음성은 결과 화면에서 끊길 수 있다.
+- 단계 음성(팀 녹음 `assets/voice/{welcome,analysis,safe,inbound,warning,q1,manager}.wav`)은 단계가 바뀔 때 화면과 동시에 재생한다. 인사 음성은 첫 터치 뒤(`WELCOME`), 관리자 음성은 `MANAGER`(호출 완료)에서, `STANDBY`·`ALERT`는 무음. 자동 전환(SAFE·WARNING·ALERT·MANAGER)은 그 단계 음성이 끝날 때까지 기다린다(`hub.wizard.voice_dir`). 분석 음성은 결과 화면에서 끊길 수 있다. 음성 없는 단계(STANDBY·ALERT)와 입고 진행에 들어가면 이전 음성을 멈춘다(`voice.name: null`).
 - ESP32 조명은 C가 HTTP로 켜고 끈다(`ANALYZING`·`WARNING`·`Q1`·`WARN_UNKNOWN`·`ALERT`에서 켬). HTTP 송신은 구현 예정이며 지금은 `hub/light.py` `NoLight`다.
 
 **근거:** 2026-12-04 팀 UI 상태 로직. 이용자가 먼저 질문에 답하지 않고 화면 터치만으로 분석을 시작하게 하고, 사람이 감지됐을 때만 하차 확인을 묻는다.

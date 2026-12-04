@@ -11,8 +11,8 @@
     "action": null
   },
   "voice": {
-    "name": "inbound",
-    "seq": 1
+    "name": null,
+    "seq": 2
   },
   "signal": {
     "light": "green",

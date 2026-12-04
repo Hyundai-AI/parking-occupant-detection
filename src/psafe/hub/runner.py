@@ -55,17 +55,23 @@ def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep, float]:
     if not voice_dir:
         return {}
     from psafe.ui.output_fsm import DEFAULT_LOOKS, OutState   # ui는 C 안에서만 쓰므로 여기서 늦게 읽는다
+    root = Path(voice_dir)
+    if not root.is_absolute() and not root.is_dir():          # 저장소 밖에서 실행해도 저장소의 폴더를 찾는다
+        alt = Path(__file__).resolve().parents[3] / voice_dir
+        if alt.is_dir():
+            root = alt
     hold: dict[WizardStep, float] = {}
     for step in WizardStep:
         name = DEFAULT_LOOKS[OutState(step.value)].voice
         if not name:
             continue
-        path = Path(voice_dir) / f"{name}.wav"
+        path = root / f"{name}.wav"
         try:
             with wave.open(str(path), "rb") as w:
                 hold[step] = w.getnframes() / float(w.getframerate())
         except (OSError, EOFError, wave.Error, ZeroDivisionError) as e:
             log.warning("wizard voice %s: %s (자동 전환은 시간 설정만 따른다)", path, e)
+    log.info("wizard voice hold: %s", ", ".join(f"{s.value} {t:.1f}s" for s, t in hold.items()) or "none")
     return hold
 
 

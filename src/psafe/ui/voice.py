@@ -19,11 +19,16 @@ from psafe.common.registry import Registry
 
 log = logging.getLogger("psafe.ui.voice")
 
+STOP_WAIT_S = 0.3        # 이전 음성 프로세스가 끝나기를 기다리는 최대 시간 (하트비트 200 ms 루프를 오래 막지 않게)
+
 
 class Player(ABC):
     @abstractmethod
     def play(self, name: str) -> None:
         """막히지 않아야 한다 (하트비트 루프에서 호출된다)."""
+
+    def stop(self) -> None:
+        """재생 중인 음성을 멈춘다 (없으면 아무것도 하지 않는다)."""
 
     def close(self) -> None: ...
 
@@ -34,11 +39,15 @@ PLAYERS: Registry[Player] = Registry("voice player")
 @PLAYERS.register("log")
 class LogPlayer(Player):
     def __init__(self):
-        self.played: list[str] = []
+        self.played: list[str | None] = []      # None = 멈춤
 
     def play(self, name: str) -> None:
         self.played.append(name)
         log.info("voice: %s", name)
+
+    def stop(self) -> None:
+        self.played.append(None)
+        log.info("voice: (stop)")
 
 
 @PLAYERS.register("command")
@@ -63,9 +72,22 @@ class CommandPlayer(Player):
             log.warning("voice player failed (%s): %s", self.command[0], e)
 
     def _stop(self) -> None:
+        p, self._proc = self._proc, None
+        if p is None or p.poll() is not None:
+            return
+        p.terminate()
+        # 이전 aplay가 사운드 장치를 놓을 때까지 잠깐 기다린다. 기다리지 않으면 장치를 혼자 쓰는 구성(dmix 없는
+        # USB 스피커 등)에서 새 aplay가 "Device or resource busy"로 조용히 실패할 수 있다. aplay는 보통 수십 ms
+        try:
+            p.wait(timeout=STOP_WAIT_S)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            log.warning("voice player did not stop in %.1f s -> killed", STOP_WAIT_S)
+
+    def stop(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
-            self._proc.terminate()
-        self._proc = None
+            log.info("voice: (stop)")
+        self._stop()
 
     def close(self) -> None:
         self._stop()
@@ -92,6 +114,9 @@ class WinsoundPlayer(Player):
         # SND_ASYNC: 새 소리가 이전 소리를 끊고 바로 시작한다
         winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         log.info("voice: %s", name)
+
+    def stop(self) -> None:
+        self.close()
 
     def close(self) -> None:
         try:

@@ -28,7 +28,7 @@ hub:
     light_settle_s: 0.5            # 잠정. ANALYZING 진입(조명 켬) 0.5초 뒤부터 3초 분석을 센다
     input_timeout_s: 30.0          # 잠정. WELCOME·Q1·WARN_UNKNOWN 무조작 30초 -> STANDBY
     inbound_timeout_s: 60.0        # 잠정. 차량 번호 입력 무조작 60초 -> STANDBY (허가 없음)
-    notice_s: 3.0                  # SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY 자동 전환 시간
+    notice_s: 3.0                  # SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY 자동 전환 시간 (단계 음성이 더 길면 음성 길이)
     alert_s: 5.0                   # "관리자 호출중" -> "관리자 호출 완료" (시연용: 실제 호출·기록 없음)
     manager_s: 5.0                 # "관리자 호출 완료" -> STANDBY
     # RGB 하차 인원 표시 (hub/exit_count.py, 표시 전용: 판정·허가에 쓰지 않음). 분석·경고 화면 등에 "출입문 하차 감지 N명".

@@ -49,6 +49,7 @@
 sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk \
                     python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
 aplay assets/voice/confirmed.wav  # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
+PYTHONPATH=src python3 -m psafe.tools.voice_check   # 위저드 음성 전부 재생 + 끊고 바로 다음 재생 점검 (마지막 줄 OK)
 ```
 
 **스피커 선택:** USB 스피커가 기본 출력이 아니면 `aplay -l`로 카드 번호를 확인하고, 작업 표시줄 소리 아이콘(오른쪽 클릭)에서 USB 장치를 고르거나 `~/.asoundrc`에 기본 카드를 지정합니다.
@@ -62,7 +63,7 @@ python -m psafe --config config/field/hub_c.yaml
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 q~u, 0 = 수신 중단). 음성·LED는 나오지 않음
+# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t s y u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 
@@ -125,7 +126,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 
 ## 음성이 화면보다 늦게 나오는 경우
 
-판정 Pi(C)의 출력 FSM은 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생을 요청합니다. 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 재연결 뒤에는 현재 음성이 다시 나올 수 있습니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
+위저드(현장)에서는 단계가 바뀌는 즉시 음성을 요청하므로 화면과 같이 나옵니다(모의 시험에서 화면·음성 모두 C 전환 뒤 0.05초 안. 실기는 aplay 시작·ALSA 버퍼만큼 더). 음성이 늦거나 끊기면 `voice_check`의 2번 항목을 봅니다. 아래는 자동 모드 규칙입니다. 판정 Pi(C)의 출력 FSM은 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생을 요청합니다. 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 재연결 뒤에는 현재 음성이 다시 나올 수 있습니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
 
 ## 부팅 시 자동 실행
 

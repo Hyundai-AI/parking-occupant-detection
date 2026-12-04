@@ -387,3 +387,21 @@ def test_js_layouts_tap_actions_prompts_and_buttons():
     assert out["buttons"]["wizard_welcome"] == ["AI 분석 시작"]
     assert out["buttons"]["wizard_inbound"] == []                    # 입고 버튼은 키패드가 그린다
     assert out["buttons"]["wizard_warning"] == out["buttons"]["wizard_alert"] == out["buttons"]["wizard_manager"] == []
+
+
+def test_voiceless_wizard_steps_stop_previous_voice():
+    # Q1 음성 중 '첫 화면으로' -> STANDBY, 분석 음성 중 ALERT, 번호 안내 중 입고 -> 이전 음성을 멈추는 신호(null)를 보낸다
+    fsm, t, out = OutputFsm(), 0.0, []
+    seq = [(WizardStep.WELCOME, "welcome"), (WizardStep.ANALYZING, "analyzing"), (WizardStep.ALERT, "sos"),
+           (WizardStep.MANAGER, "manager"), (WizardStep.STANDBY, "standby"), (WizardStep.WELCOME, "welcome"),
+           (WizardStep.ANALYZING, "analyzing"), (WizardStep.SAFE, "confirmed"), (WizardStep.INBOUND, "plate_input"),
+           (WizardStep.INBOUND, "inbound_go"), (WizardStep.INBOUND, "inbound_go"), (WizardStep.STANDBY, "standby")]
+    for step, reason in seq:
+        t += 0.4
+        permit = reason == "inbound_go"
+        w = WizardInfo(step, 1, permit, 0, 2, reason, (), (), ())
+        kind = VerdictKind.EMPTY if step in (WizardStep.SAFE, WizardStep.INBOUND) else VerdictKind.CHECKING
+        f = fsm.step(Verdict(kind, reason, NODES, None, t, wizard=w), t)
+        out.append((f.voice_name, f.voice_seq))
+    assert out == [("welcome", 1), ("analysis", 2), (None, 3), ("manager", 4), (None, 5), ("welcome", 6),
+                   ("analysis", 7), ("safe", 8), ("inbound", 9), (None, 10), (None, 10), (None, 11)]

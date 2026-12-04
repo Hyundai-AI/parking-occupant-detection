@@ -28,9 +28,12 @@ class VoiceSink(StateSink):
             return
         self._lost = False
         if msg.voice.seq != self._last_seq:
+            first = self._last_seq is None
             self._last_seq = msg.voice.seq
             if msg.voice.name:
                 self.player.play(msg.voice.name)
+            elif not first:
+                self.player.stop()             # C가 음성 없는 단계로 바꿨다: 이전 단계 음성을 멈춘다
 
     def on_reconnect(self) -> None:
         """C가 재시작해 voice.seq가 1부터 다시 시작할 때 첫 음성을 놓치지 않도록 초기화한다.

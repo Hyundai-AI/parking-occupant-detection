@@ -350,3 +350,13 @@ def test_end_to_end_c_to_d_light_goes_red_when_c_stops(server):
     app.stop()
     t.join(3)
     assert led.permitted is False
+
+
+def test_voice_sink_stops_when_c_sends_silence():
+    # 음성 없는 위저드 단계(STANDBY·ALERT·입고 진행): C가 name=null로 seq를 올리면 이전 음성을 멈춘다
+    sink = VoiceSink(player="log")
+    sink.render(msg(voice=Voice(None, 3)), "ok")                 # 처음 받은 무음: 멈출 것이 없다
+    sink.render(msg(voice=Voice("q1", 4)), "ok")
+    sink.render(msg(voice=Voice(None, 5)), "ok")
+    sink.render(msg(voice=Voice(None, 5)), "ok")
+    assert sink.player.played == ["q1", None]

@@ -98,3 +98,19 @@ def test_committed_voice_files_are_playable():
     for f in files:
         ok, info = make_voice.check_wav(f)
         assert ok, f"{f.name}: {info}"
+
+
+def test_command_player_waits_for_previous_process_before_next(tmp_path):
+    # 이전 aplay가 장치를 놓은 뒤 다음 aplay를 띄운다 (dmix 없는 장치에서 Device busy 방지)
+    _sine(tmp_path / "a.wav"); _sine(tmp_path / "b.wav")
+    p = PLAYERS.create("command", None, directory=str(tmp_path), command=["sh", "-c", "sleep 5", "player"])
+    p.play("a")
+    first = p._proc
+    assert first.poll() is None
+    p.play("b")
+    assert first.poll() is not None                              # 새 음성 전에 이전 프로세스는 끝났다
+    second = p._proc
+    p.stop()
+    assert second.poll() is not None and p._proc is None
+    p.stop()                                                     # 두 번 멈춰도 문제 없음
+    p.close()

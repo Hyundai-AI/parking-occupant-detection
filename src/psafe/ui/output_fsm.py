@@ -36,6 +36,8 @@
        - 같은 상태가 계속될 때: voice_repeat_s[상태]마다 반복 (설정한 상태만)
        - 위저드 단계: 단계가 바뀔 때마다 즉시 (화면과 동시에. D는 재생 중인 이전 음성을 끊는다).
          C의 위저드는 자동으로 넘어가는 단계를 그 단계 음성이 끝날 때까지 유지한다 (hub.wizard.voice_dir)
+       - 음성이 없는 위저드 단계(STANDBY·ALERT)와 입고 진행(INBOUND inbound_go)에 들어가면 voice.name=null로
+         seq를 올린다: D는 재생 중인 이전 단계 음성을 멈춘다 (화면은 바뀌었는데 이전 안내가 계속 나오지 않게)
 """
 
 from dataclasses import dataclass, field
@@ -214,6 +216,7 @@ class OutputFsm:
         self._voice_at: float | None = None        # 마지막으로 말한 시각
         self._pending = False                      # 간격 때문에 미룬 음성이 있음
         self._announce_id: int | None = None       # 마지막으로 말한 안내 음성 회차 (WizardInfo.announce)
+        self._inbound_go = False                   # INBOUND에서 입고 진행(inbound_go) 음성 정지를 이미 보냈는가
 
     def frame(self, permit: bool = False, look: Look | None = None) -> Frame:
         look = look or self.looks[self.state]
@@ -228,6 +231,10 @@ class OutputFsm:
             self._on_enter(old, now)
         else:
             self._on_stay(now)
+        go = verdict.wizard is not None and self.state == OutState.INBOUND and verdict.wizard.reason == "inbound_go"
+        if go and not self._inbound_go:
+            self._silence()                        # 번호 입력 안내 음성을 멈춘다 (입고 진행 화면은 무음)
+        self._inbound_go = go
         # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 입고 허가)과
         # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
         permit = verdict.safe and self.state in PERMIT_STATES
@@ -309,6 +316,8 @@ class OutputFsm:
     def _on_enter(self, old: OutState, now: float) -> None:
         self._pending = False
         if self.looks[self.state].voice is None:
+            if self.state.value in WIZARD_OUT_STATES and self._voice_seq > 0:
+                self._silence()                    # 음성 없는 위저드 단계: 이전 단계 음성을 멈춘다
             return
         # 위저드 단계는 화면과 동시에 말한다 (이용자가 넘기는 단계라 빠르게 오가며 겹칠 일이 없고, 늦게 말하면 화면과 어긋난다)
         if self.state.value in WIZARD_OUT_STATES or SEVERITY[self.state] > SEVERITY[old] or self._gap_ok(now):
@@ -327,6 +336,12 @@ class OutputFsm:
 
     def _gap_ok(self, now: float) -> bool:
         return self._voice_at is None or now - self._voice_at >= self.cfg.voice_gap_s
+
+    def _silence(self) -> None:
+        """D에게 '지금 나오는 음성을 멈춰라'를 보낸다 (voice.name=null, seq 증가)."""
+        self._pending = False
+        self._voice_seq += 1
+        self._voice_name = None
 
     def _speak(self, now: float) -> None:
         self._pending = False
