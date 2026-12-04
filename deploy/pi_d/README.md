@@ -1,6 +1,6 @@
 # 출력 Pi(D) 실행: 화면 + 음성 + 신호등 LED
 
-출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. 신호등은 기본이 Pi D GPIO LED이고, ESP32 신호등은 `--light esp32 --light-port /dev/ttyUSB0`로 고를 수 있습니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
+출력 Pi(D)는 판정하지 않고, 판정 Pi(C)가 정한 내용을 **라즈베리파이 디스플레이 · USB 스피커 · 신호등 LED(GPIO)로 동시에** 출력합니다. 신호등은 Pi D GPIO LED입니다. 규격은 [docs/UI_SCREEN.md](../../docs/UI_SCREEN.md)를 따릅니다.
 
 | 상태 | 현장 위저드 기능 |
 |---|---|
@@ -41,7 +41,7 @@
 
 **LED 안전 동작:** 시작 시 빨강을 켭니다. 무수신 1초 초과 또는 규격 오류 뒤 다음 출력 틱에서 빨강으로 바꿉니다. 내부 감시 스레드는 100 ms마다 확인하며, 출력 갱신이 500 ms를 넘겨 멈추면 빨강을 요청합니다. 키오스크 실행기는 500 ms마다 자식 종료를 확인하고, 감지 뒤 `RedHold`로 빨강 유지를 시도합니다.
 
-**GPIO 직접 구동의 범위:** Pi D 전체가 멈추면 마지막 색이 남을 수 있고, 전원이 차단되면 LED가 꺼질 수 있습니다. 별도 전원의 ESP32 구성에는 500 ms 펌웨어 워치독이 있습니다.
+**GPIO 직접 구동의 범위:** Pi D 전체가 멈추면 마지막 색이 남을 수 있고, 전원이 차단되면 LED가 꺼질 수 있습니다.
 
 ## 설치 (Pi D, 한 번)
 
@@ -69,7 +69,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 | 옵션 | 뜻 |
 |---|---|
 | `--server` | 판정 Pi(C) 주소. 화면·음성·LED가 **같은 주소**를 씁니다 |
-| `--light led` | 신호등: `led`=GPIO LED(Pi 기본), `mock`=로그만(PC 기본), `esp32`=ESP32 시리얼(`--light-port` 필요) |
+| `--light led` | 신호등: `led`=GPIO LED(Pi 기본), `mock`=로그만(PC 기본) |
 | `--led-pins 17,27,22` | LED BCM 핀 빨강,노랑,초록 |
 | `--permit-pin` | 모의 운행 허가 출력 핀 (선택) |
 | `--voice command` | 음성 재생기: `command`=aplay(Pi 기본), `winsound`(Windows PC), `log`(소리 없이 로그) |

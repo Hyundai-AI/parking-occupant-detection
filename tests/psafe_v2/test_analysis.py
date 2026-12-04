@@ -389,25 +389,6 @@ def capture_create(monkeypatch):
     return made
 
 
-def test_coral_node_requires_onnx_analysis_model(monkeypatch):
-    """리뷰 4-#3: Coral 장치는 하나 -> 노드 모델을 그대로 두 번 열지 않는다."""
-    capture_create(monkeypatch)
-    c = fake_components("yolo_tflite", {"weights": "m_edgetpu.tflite", "delegate": "edgetpu"})
-    with pytest.raises(ValueError, match="Coral"):
-        build_detector(c, AnalysisConfig())
-    with pytest.raises(ValueError, match="tflite"):
-        build_detector(c, AnalysisConfig(model_weights="other.tflite"))
-
-
-def test_onnx_weights_on_tflite_node_switch_detector_and_drop_node_only_options(monkeypatch):
-    made = capture_create(monkeypatch)
-    c = fake_components("yolo_tflite", {"weights": "m.tflite", "delegate": "edgetpu", "manifest": "x.json",
-                                        "class_map": {"minifig": "person"}, "classes": ["person"], "threads": 2})
-    build_detector(c, AnalysisConfig(model_weights="models/yolo11n_320.onnx", threads=1))
-    assert made["name"] == "yolo_onnx"
-    assert made["options"] == {"weights": "models/yolo11n_320.onnx", "threads": 1}
-
-
 def test_onnx_node_keeps_its_options_without_override(monkeypatch):
     made = capture_create(monkeypatch)
     c = fake_components("yolo_onnx", {"weights": "team.onnx", "input_size": [256, 640], "classes": ["person"],

@@ -138,7 +138,7 @@ stateDiagram-v2
 | ④ | **출력 FSM** | C | `ui/output_fsm.py:167` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
 | ⑤ | 화면 수신 | D (화면 실행기가 띄운 웹 화면) | `web/screen/app.js` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
-| ⑦ | 신호등 | D | **기본: GPIO LED** `ui/gpio_led.py:58` `LedSink` (+ `deploy/pi_d/output_runner.py:93` `RedHold`) · 선택: ESP32 `ui/sinks.py:14` `signal_decision` → `firmware/esp32/psafe_gate/psafe_gate.ino` | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다. 별도 전원이 유지되는 ESP32는 500 ms 초과 무수신 시 N |
+| ⑦ | 신호등 | D | **GPIO LED** `ui/gpio_led.py` `LedSink` (+ `deploy/pi_d/output_runner.py` `RedHold`) | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다 |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:196` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
 DEC-012의 RGB 추적기(`node/exit_tracker.py`)는 카운터를 보고한다. C는 카운터의 기준선 대비 변화를 사용하고 RGB 재부팅으로 `boot`가 바뀌면 이전 기준선은 무효다. 현장 위저드의 RGB는 `exit_tracker` 없이 외부 사람을 감지하며 모든 검사에 참여한다. 역할 최종 확정은 팀 결정이다. [RGB 현장 설정](../config/field/node_rgb.yaml)
@@ -155,7 +155,7 @@ DEC-012의 RGB 추적기(`node/exit_tracker.py`)는 카운터를 보고한다. C
 | ③ 판정 | → | ②' 재확인 응답 | **Control**: 현재 confirm_id (없으면 null) | 200 ms | 무수신 500 ms 초과 시 작업 스레드에 요청을 주지 않는다. 작업 스레드가 이를 관찰하면 응답·카운터를 초기화한다. 같은 `(boot, confirm_id)`로 복구하면 원래 요청 시각을 쓴다 |
 | ③ 판정 | → | ④ 출력 FSM | **Verdict**: 종류, 사유, 카메라별 상태 | 200 ms (같은 프로세스) | — |
 | ④ 출력 FSM | → | ⑤·⑥ | **상태 JSON v1**: display, voice, signal(light·permit), verdict, nodes | 200 ms, 바뀌지 않아도 보냄 | 1초 무수신 → D가 스스로 **빨강** |
-| ⑥ 출력 프로그램 | → | ⑦ 신호등 | GPIO LED: `signal.light` 색 그대로 · ESP32: 5바이트 패킷 (STATE, SAFE) | 200 ms | 500 ms 초과 무갱신 → 다음 감시 틱에서 **빨강** (전원 유지 ESP32는 500 ms 초과 무수신 시 N) |
+| ⑥ 출력 프로그램 | → | ⑦ 신호등 | GPIO LED: `signal.light` 색 그대로 | 200 ms | 500 ms 초과 무갱신 → 다음 감시 틱에서 **빨강** |
 
 판정 ③과 출력 ④는 `hub/runner.py`의 `Hub.tick()`에서 이어진다. 위저드가 비활성인 경우
 `Aggregator.step()` → (`CycleFSM.step()`, 활성 시) → `StateServer.show(verdict)` → `OutputFsm.step(verdict)` → JSON → SSE 순서로 부른다.
@@ -196,7 +196,7 @@ DEC-012의 RGB 추적기(`node/exit_tracker.py`)는 카운터를 보고한다. C
 - **초록 출력 상태는 두 가지다: IDLE(대기)과 CONFIRMED(검사 완료).** 판정은 둘 다 EMPTY이고 허가도 같다. 다른 것은 이력뿐이다. 시스템이 차가 들어왔는지 모르기 때문에 "사람을 봤는가"로 나눈 것이다 (2026-11-30). `confirmed_hold_s`를 주면 CONFIRMED가 그만큼 이어진 뒤 IDLE로 돌아간다(차가 떠났다고 봄). 기본은 다음 사람이 나타날 때까지 CONFIRMED 유지.
   - 한계: 차가 떠난 것을 모르므로 기본 설정에서는 다음 차가 올 때까지 "확인이 끝났습니다"가 남는다. 선팅으로 사람이 안 보이는 차는 들어와도 IDLE로 보인다(§5-4·5-5).
   - 샘플 파일: `idle.json` = 출력 상태 IDLE, `confirmed.json` = 출력 상태 CONFIRMED.
-- 신호등: 기본 구성(GPIO LED)은 빨강·노랑·초록을 그대로 켠다. ESP32 구성은 지금 펌웨어가 Y/N 두 가지만 켜므로 노랑이 빨강처럼 보인다 (ARCHITECTURE §10 W7).
+- 신호등: GPIO LED는 빨강·노랑·초록을 그대로 켠다.
 
 ---
 
@@ -272,7 +272,6 @@ stateDiagram-v2
 |---|---|---|---|
 | C가 멈춤 / C–D 연결 끊김 | ⑤ 화면 JS, ⑥ 출력 프로그램 | 마지막 유효 수신 후 1초 초과, 각 갱신 틱 | 화면·신호등 빨강, `link_lost` 음성 요청 1회 |
 | D 출력 갱신 중단 / 출력 자식 종료 | ⑦ LED 내부 감시 / 실행기 `RedHold` | 갱신 중단은 500 ms 초과를 100 ms마다 확인. 자식 종료는 실행기가 500 ms마다 확인 | 내부 감시는 빨강을 요청한다. 자식 종료 시 실행기가 빨강 유지를 시도한다. Pi D 전체가 멈추면 마지막 색이 남을 수 있다(ARCHITECTURE §10 W9) |
-| ESP32 입력 중단 (전원 유지) | 펌웨어 워치독 | 500 ms 초과 | N. 적색 점등에는 핀 설정 필요 |
 | 화면 JS가 얼거나 그리기 예외 | ⑧ 키오스크 감시 · CSS 덮개 | CSS 1.5초. 키오스크는 1초마다 점검해 그리기 2초 초과 또는 JS 응답 3초 초과를 감지(증상별 약 2~4초) | 빨간 대체 화면 → 다시 불러오기 |
 | 규격 위반 메시지 (초록인데 EMPTY 아님 등) | ⑤·⑥ (`contract.py`와 같은 규칙) | 즉시 | 빨강, 출력 프로그램은 `link_lost` 음성을 1회 요청. 재연결 뒤 같은 음성이 다시 나올 수 있음 |
 

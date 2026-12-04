@@ -15,7 +15,7 @@
     * C에 아직 연결할 수 없거나 페이지를 못 불러오면 -> 내장 빨간 화면 + 2초마다 다시 시도
       (페이지를 못 불러오면 화면 JS의 1초 끊김 감시도 돌지 않으므로 여기서 막는다)
     * 화면 프로세스가 죽으면 -> 다시 불러옴
-    * 화면 JS가 멈추거나 얼면 -> 빨간 화면 + 다시 불러옴 (워치독, ESP32 워치독과 같은 원리)
+    * 화면 JS가 멈추거나 얼면 -> 빨간 화면 + 다시 불러옴 (워치독)
       1초마다 페이지에 마지막 갱신 시각(PSafeScreen.renderAgeMs)을 묻는다. 답이 3초 넘게 없거나
       (JS가 얼어 있음) 마지막 갱신이 2초 넘게 지났으면(갱신 루프가 예외로 멈춤) 멈춘 화면으로 본다.
     * Chromium --kiosk 대신 쓰는 실행기다. 둘 중 하나만 쓰면 된다.
@@ -229,11 +229,10 @@ def main() -> int:
     p.add_argument("--voice", choices=["command", "winsound", "log"], default=default_voice_player(),
                    help="음성 재생기: command=aplay(Pi), winsound(Windows PC), log=소리 없이 로그만")
     p.add_argument("--voice-dir", default=None, help="음성 파일 폴더 (기본 assets/voice)")
-    p.add_argument("--light", choices=["led", "mock", "esp32"], default=default_light(),
-                   help="신호등: led=Pi D GPIO LED(기본, Pi), mock=로그만(PC), esp32=ESP32 시리얼")
+    p.add_argument("--light", choices=["led", "mock"], default=default_light(),
+                   help="신호등: led=Pi D GPIO LED(기본, Pi), mock=로그만(PC)")
     p.add_argument("--led-pins", default="17,27,22", help="LED BCM 핀 번호 빨강,노랑,초록 (기본 17,27,22)")
     p.add_argument("--permit-pin", type=int, default=None, help="모의 운행 허가 출력 핀 (릴레이 등, 선택)")
-    p.add_argument("--light-port", default=None, help="--light esp32일 때 시리얼 포트 (예: /dev/ttyUSB0)")
     args, qt_args = p.parse_known_args()
 
     if args.demo:
@@ -257,10 +256,10 @@ def main() -> int:
         try:
             pins = parse_pins(args.led_pins)
             cfg = build_output_config(load_yaml(args.output_config), args.server, args.voice, args.voice_dir,
-                                      args.light, pins, args.permit_pin, args.light_port)
+                                      args.light, pins, args.permit_pin)
             output = OutputProcess(cfg, red_hold=RedHold(pins) if args.light == "led" else None)
             light = {"led": f"GPIO LED 빨강{pins['red']} 노랑{pins['yellow']} 초록{pins['green']}",
-                     "mock": "LED 로그만", "esp32": f"ESP32 {args.light_port}"}[args.light]
+                     "mock": "LED 로그만"}[args.light]
             print(f" - 음성: {args.voice}  /  신호등: {light}")
         except (ImportError, OSError, KeyError, ValueError) as e:
             print(f"[kiosk] 음성·신호등 출력을 시작할 수 없음 ({e}). 화면만 띄웁니다.")

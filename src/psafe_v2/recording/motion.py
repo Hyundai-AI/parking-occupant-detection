@@ -8,7 +8,7 @@
     저장   = 마지막 움직임 뒤 tail_s 안이고, 직전 저장 뒤 최소 간격(1/max_fps, 허용 오차 아래 참고)이 지났을 때
 
 tail_s가 필요한 이유: 사람이 문 앞에서 잠깐 멈추면 점수가 떨어진다. 그 프레임을 버리면 시간 공백이 생겨
-나중에 ExitTracker가 트랙을 잃는다 (track_ttl_s 1.0 s, V2_PIVOT_DESIGN_PROPOSAL R2 Q3).
+나중에 ExitTracker가 트랙을 잃는다 (track_ttl_s 1.0 s).
 
 간격 허용 오차(INTERVAL_SLACK): 실제 카메라 간격은 조금씩 흔들린다. 30 fps에서 두 프레임이 66.0 ms로 오면
 1/15 s(66.7 ms)에 못 미쳐 한 장을 더 건너뛰고 실효 10 fps가 된다. 그래서 최소 간격의 75%만 지나면 저장한다.

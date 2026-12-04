@@ -5,7 +5,7 @@
 D는 판정하지 않는다. 스스로 정하는 것은 하나뿐이다:
     C의 메시지가 stale_ms(1초) 넘게 없거나, 아직 한 번도 못 받았거나, 규격에 맞지 않으면
     -> 빨간 신호등(허가 없음) + "확인할 수 없습니다" 음성 1번.
-D 프로그램 자체가 죽으면 ESP32 워치독(500 ms)이 빨간불로 바꾼다.
+D 프로그램 자체가 죽으면 LED sink의 내부 감시와 deploy/pi_d 실행기가 빨간불을 유지한다.
 
     rx    C의 /api/events(SSE)를 읽어 최신 메시지를 저장한다. 끊기면 reconnect_s마다 다시 연결
     main  heartbeat_ms마다 모든 출력(sink)에 현재 메시지(또는 None = 빨간 표시)를 넘긴다
@@ -14,7 +14,7 @@ D 프로그램 자체가 죽으면 ESP32 워치독(500 ms)이 빨간불로 바�
 
 이 파일은 실행(OutputApp)만 맡는다:
     sink_api.py  StateSink 인터페이스 · SINKS 등록소
-    sinks.py     light(ESP32) · voice          gpio_led.py  led(GPIO 직결)
+    sinks.py     voice                         gpio_led.py  led(GPIO 직결)
     receiver.py  SSE 수신 · 끊김(stale) 판단
 """
 
@@ -23,12 +23,12 @@ import threading
 
 from psafe.common.clock import Clock, RealClock
 from psafe.common.config import is_output_config  # noqa: F401  (기존 import 경로 호환)
-from psafe.ui import gpio_led  # noqa: F401  (led sink 등록용 import. light·voice는 아래 sinks import로 등록)
+from psafe.ui import gpio_led  # noqa: F401  (led sink 등록용 import. voice는 아래 sinks import로 등록)
 from psafe.ui.config import OutputAppConfig, OutputClientConfig, load_output_config, parse_output_config  # noqa: F401
 from psafe.ui.contract import StateMessage
 from psafe.ui.receiver import StateReceiver, read_events
 from psafe.ui.sink_api import FAILSAFE_SIGNAL, SINKS, StateSink  # noqa: F401
-from psafe.ui.sinks import LightSink, VoiceSink, signal_decision  # noqa: F401  (기존 import 경로 호환)
+from psafe.ui.sinks import VoiceSink  # noqa: F401  (기존 import 경로 호환)
 
 log = logging.getLogger("psafe.ui.client")
 

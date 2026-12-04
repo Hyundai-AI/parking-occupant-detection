@@ -8,7 +8,7 @@
     main       감독: 스레드 생존, Ctrl+C, 출력의 poll(), 지표 로그
 
 종료할 때는 출력에 UNKNOWN(shutdown)을, 노드에는 confirm_id 없는 Control을 보낸다.
-비정상 종료로 이것이 못 나가도 ESP32 워치독(LED)과 노드의 무응답 판정이 처리한다.
+비정상 종료로 이것이 못 나가도 D의 1초 끊김 판정(빨간불)과 노드의 무응답 판정이 처리한다.
 """
 
 import logging

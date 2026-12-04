@@ -61,7 +61,7 @@
 |---|---|---|
 | Source | 카메라에서 프레임을 가져옴 | `node/sources/` |
 | Health | 빈 프레임·밝기·화면 정지 등을 검사. 기준 위반 시 추론을 건너뛰고 FAULT. 차량 내부 가시성 기준은 미확정 | `node/health.py` |
-| Detector | YOLO로 사람을 찾음 (ONNX, TFLite/Coral) | `node/detectors/` |
+| Detector | YOLO로 사람을 찾음 (ONNX) | `node/detectors/` |
 | FSM | 위 결과를 모아 "내 판단" 상태를 정함 | `node/fsm.py` |
 | Link | 판단을 C로 보내고, C의 요청을 받음 | `node/link.py` (메시지 형식은 `common/`) |
 
@@ -114,7 +114,7 @@
  [Pi C]                                   [Pi D] 출력 Pi
  최종 판정 ─▶ 출력 상태 서버 ──HTTP(SSE)──┬─▶ 화면 (JS) ─▶ 터치스크린
               (보여 줄 내용 결정)           └─▶ 출력 프로그램 (Python) ─┬─▶ 스피커
-                                                                      └─▶ 신호등 (GPIO LED / ESP32)
+                                                                      └─▶ 신호등 (GPIO LED)
 ```
 
 - C의 출력 상태 서버는 판정을 받는 출력 하나(`VerdictOutput`)입니다. 틀은 `common/output_api.py`에, 구현체는 `ui/`에 있습니다. 새 출력을 만들 때는 이 틀을 따르기만 하면 되고, 판정 로직은 몰라도 됩니다.
@@ -124,7 +124,7 @@
 
 - **판정은 C의 Python(hub)만 합니다.** 보여 줄 내용(색, 제목, 안내 문구, 요청 행동, 음성)도 C가 판정에서 정해 보냅니다.
 - D의 화면(`web/screen/app.js`)과 출력 프로그램은 C가 보낸 표시·음성·신호등 값을 따릅니다.
-- 상태 메시지를 1초 넘게 받지 못하면 화면과 D 출력 프로그램이 빨강으로 바꿉니다. 출력 프로그램 갱신에 대한 500 ms 감시는 별개입니다. ESP32 구성에서는 별도 펌웨어 워치독을 씁니다.
+- 상태 메시지를 1초 넘게 받지 못하면 화면과 D 출력 프로그램이 빨강으로 바꿉니다. 출력 프로그램 갱신에 대한 500 ms 감시는 별개입니다.
 - 연결 규격은 [UI_SCREEN.md](UI_SCREEN.md)에 있습니다. 규격과 Python 쪽(C의 상태 서버, D의 출력 프로그램, `ui/`)은 판정 담당이, 화면 JS(`web/screen/`)는 화면 담당이 만듭니다.
 
 ### D → C 이용자 입력
@@ -137,10 +137,8 @@
 
 요청·응답 규격은 [COMM_PROTOCOL.md §9](COMM_PROTOCOL.md#9-dec-013-검사-회차-통신), SSE 화면 계약은 [UI_SCREEN.md](UI_SCREEN.md)를 봅니다.
 
-### 신호등을 ESP32로 거치는 이유
-Pi에 바로 연결하면, 프로그램이 죽었을 때 신호등이 **마지막 색(초록)으로 남을 수 있습니다.** ESP32는 D의 출력 프로그램에게서 **500 ms 동안 소식이 없으면 스스로 운행 불가 표시로 바꿉니다**(워치독). D의 출력 프로그램은 C의 상태가 끊기면 ESP32에 초록을 보내지 않으므로, C가 멈춰도 같은 결과가 됩니다.
-
-**실기 기본 신호등은 Pi D GPIO LED입니다.** 키오스크 실행기가 `config/output_d.yaml`의 주소·출력을 Pi 설정으로 덮어씁니다. 원본은 루프백 주소에 `backend: mock`, `player: log`입니다. 별도 실행할 때는 C 주소, `backend: gpiozero`, `player: command`를 지정합니다. Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 끊기면 LED가 꺼질 수 있습니다(§10 W9). 선택 구성인 ESP32는 `light` 출력과 펌웨어 워치독을 사용합니다.
+### 신호등
+**실기 신호등은 Pi D GPIO LED입니다.** 키오스크 실행기가 `config/output_d.yaml`의 주소·출력을 Pi 설정으로 덮어씁니다. 원본은 루프백 주소에 `backend: mock`, `player: log`입니다. 별도 실행할 때는 C 주소, `backend: gpiozero`, `player: command`를 지정합니다. Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 끊기면 LED가 꺼질 수 있습니다(§10 W9).
 
 ### 관리자 호출 상태 (DEC-008·DEC-013)
 
@@ -174,9 +172,8 @@ src/psafe/
 ├─ common/    모든 Pi 공통: 메시지 형식, 보드 간 통신(UDP), 시계, 설정, 판정 종류
 ├─ node/      Pi A·B·RGB: 영상 입력 → 카메라 상태 검사 → YOLO → 내 판단(FSM) → C로 보고
 ├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차 · cycle 자동 사이클
-├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED 또는 ESP32)
+├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 └─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report
-firmware/esp32/   신호등 ESP32 펌웨어
 config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·RGB·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
@@ -188,9 +185,9 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | 폴더 | 들어가는 것 | 도는 곳 |
 |---|---|---|
 | `common/` | 메시지 형식(Report·Control), UDP 전송, 시계, 설정 읽기, 판정 종류(EMPTY/OCCUPIED/CHECKING/UNKNOWN), 출력 틀(Output·VerdictOutput) | 5대 모두 |
-| `node/` | Source, Detector(ONNX, TFLite/Coral), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B·RGB |
+| `node/` | Source, Detector(ONNX), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B·RGB |
 | `hub/` | 노드 수신 관리, 신선도 검사, 종합(`aggregator.py`), 위저드(`wizard.py`), 자동 사이클(`cycle.py`), 판정 주기 실행 | Pi C |
-| `ui/` | 판정 콘솔, 출력 상태 서버 (Pi C) / 신호등(GPIO LED 또는 ESP32), 음성 (Pi D) | Pi C · D |
+| `ui/` | 판정 콘솔, 출력 상태 서버 (Pi C) / 신호등(GPIO LED), 음성 (Pi D) | Pi C · D |
 
 ### 7.2 지켜야 할 규칙
 
@@ -212,7 +209,6 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | 보드 | 실제로 쓰는 코드 | 설치 | 실행 |
 |---|---|---|---|
 | Pi A · B · RGB | `common` + `node` | `pip install -e ".[node]"` | `python -m psafe --config config/field/node_a.yaml` (A 예시. B·RGB는 §1의 해당 설정 사용) |
-| Coral을 꽂은 카메라 Pi | `common` + `node` | `pip install -e ".[node,tflite]" -c requirements/tpu-py312.txt` (Python 3.12) | 위와 같음 (설정에서 Coral 검출기 선택) |
 | Pi C | `common` + `hub` + `ui` | `pip install -e ".[hub]"` | `python -m psafe --config config/field/hub_c.yaml` |
 | Pi D | `common` + `ui` | `pip install -e ".[ui]"` | `python3 deploy/pi_d/app_kiosk.py --server http://<C>:8080` (화면 + 음성·신호등 출력 프로그램을 함께 띄움) |
 | 개발 PC · CI | 전부 | `pip install -e ".[dev,node,hub,ui]"` | 테스트 · 시뮬레이션 |
@@ -223,9 +219,8 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 |---|---|---|
 | 기본 (모두) | numpy, pyyaml | `common`이 씀 |
 | `node` | opencv-python-headless, onnxruntime | 영상 처리와 YOLO 추론 |
-| `tflite` | tflite-runtime (Python 3.12, numpy<2) | Coral |
 | `hub` | (추가 없음) | 판정은 순수 Python |
-| `ui` | pyserial (+ 화면·관리자 알림용 라이브러리, 정해지면 추가) | 신호등 ESP32(선택), 출력. Pi D의 GPIO LED·화면은 apt 패키지(`python3-gpiozero`, `python3-pyqt5.qtwebengine`, `deploy/pi_d/README.md`) |
+| `ui` | (추가 없음. 화면·관리자 알림용 라이브러리는 정해지면 추가) | 출력. Pi D의 GPIO LED·화면은 apt 패키지(`python3-gpiozero`, `python3-pyqt5.qtwebengine`, `deploy/pi_d/README.md`) |
 
 **Pi C·D에는 OpenCV나 YOLO 런타임이 설치되지 않습니다.** 판정과 출력만 하므로 가볍게 유지됩니다.
 
@@ -248,10 +243,10 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | `common` + 테스트 | 완료 (공통 계층 8개 모듈: 메시지 형식·UDP 전송·노드 수신 관리·시계·설정·판정 종류, 테스트 34개) |
-| 2a | `node` 판단 파이프라인: 영상 입력, YOLO 검출(ONNX·Coral), 카메라 상태 검사, 상태 판단(FSM), 감시 영역, 재확인 응답 | 완료 (테스트 50개) |
+| 2a | `node` 판단 파이프라인: 영상 입력, YOLO 검출(ONNX), 카메라 상태 검사, 상태 판단(FSM), 감시 영역, 재확인 응답 | 완료 (테스트 50개) |
 | 2b | `node` 실행부: 실행기, 보고 송신, 출력(콘솔·화면 표시), 실행 진입점, 설정 파일, 시나리오 | 완료 (누적 테스트 170개, 시나리오 9개, 실시간 테스트 9개). 출력 인터페이스는 Pi C와 함께 쓰므로 `common/output_api.py` |
 | 3 | `hub`: 수신 관리·신선도 검사·종합 규칙·판정 주기 실행 | 완료 (hub 테스트 29개, 누적 199개). 출력 틀 `VerdictOutput`을 `common/output_api.py`에 두어 hub가 ui를 import하지 않음 |
-| 4 | `ui`: 출력 규격(`contract`), 출력 FSM, 출력 상태 서버, 판정 콘솔 (C) / 출력 프로그램, 신호등 ESP32 프로토콜·시리얼, 음성 (D) + 테스트 | 완료 (`feature/ui`, ui 테스트 42개, 누적 241개 + 실시간 9개). ESP32 펌웨어 `firmware/esp32/` 포함 |
+| 4 | `ui`: 출력 규격(`contract`), 출력 FSM, 출력 상태 서버, 판정 콘솔 (C) / 출력 프로그램, 신호등 LED, 음성 (D) + 테스트 | 완료 (`feature/ui`, ui 테스트 42개, 누적 241개 + 실시간 9개) |
 | 5 | 모의 입력·통합 시험, 추론 벤치마크와 출력 도구 | `fake_*`, `bench_yolo`, `make_voice`, `sync_report` 구현. 폴더는 §7.1 참조 |
 | 6~ | 실기 입력·출력과 검사 흐름 | picamera2, SSE v1, Pi D 실행기, DEC-012 사이클과 DEC-013 위저드(§5~6) |
 
@@ -278,7 +273,6 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | 6 | 대기 중 추론·하트비트 | 구현 전. 현장 노드는 계속 추론하고 보고합니다. 저주기 대기와 활성 전환은 [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태)을 봅니다. |
 | 7 | 실기 입력 안정화 | 카메라 첫 시작 실패 복구, crop·ROI 조정, 모델 입력 비율 검증(E-30, E-34) |
 | 8 | 이용자 입력과 이미지 | 근거 사진 전달은 구현됨([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http)). 버튼·사진 요청의 인증은 [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태)을 봅니다. |
-| 9 | Coral(1개)을 어느 카메라 Pi에 꽂을지 | 코드는 준비됨. 실제 장치 인식·모델 변환(Colab) 남음. 그 Pi만 Python 3.12 환경 필요 |
 | 10 | 관리자 알림 수단 | 알림 채널, 호출 수신 확인, 장애 시 대응을 결정(DEC-008) |
 | 11 | 관리자 호출 후 조작 | 현재 초기화는 인증 없이 동작합니다. 관리자 권한 확인과 복구 이력은 DEC-008·013 후속 항목입니다. |
 | 12 | 출력 Pi(D) 네트워크 연결 (유선 / Wi-Fi) | Wi-Fi면 C–D 구간도 EXP-012의 Wi-Fi 지연을 받음. D는 1초 무수신이면 빨간 표시로 바뀌므로 안전 쪽이지만, 너무 잦으면 빈 차도 막힘 |
@@ -298,7 +292,6 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | W4 | C가 단일 장애점 | C 정지 시 판정·상태 송신 중단 | D가 상태 무수신을 감지해 빨강 표시 | C 기동 절차에서 시험 서비스와 실기 허브 구분(E-31) | 단절·재연결 관찰(EXP-016) |
 | W5 | 상태 서버·UDP 보고에 인증이 없음 | 내부망에서 상태 읽기·버튼 입력 가능. UDP 위조 가능성(E-26) | 버튼은 단계·token 확인을 적용하며 `sos`·`admin_reset`은 token을 생략할 수 있음 | POST 접근 제어와 UDP 검증 검토 | 미정 |
 | W6 | 음성이 화면보다 늦을 수 있음 | 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s` 간격 적용(현장 3초) | 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생 요청 | 실기 이용자 안내 확인 | 실제 재생 시각 (미확인) |
-| W7 | **선택 구성인 ESP32는 Y/N 두 출력만 사용** | 노랑(Q1·검사 중, 자동 모드는 확인 중·사람 있음)과 빨강은 N이다. 초록도 `PASS_Q2`처럼 허가가 없으면 `CLEAR+N`이다 | Y는 초록·허가가 모두 참일 때만 출력한다 | STATE에 따른 3색 출력은 후속 검토. 기본 GPIO LED는 3색 표시 | ESP32 3색 표시 미구현 |
 | W8 | 실기 출력의 검증 범위 | EXP-015에서 C→D SSE, GPIO 갱신·화면 DOM 변경, 음성 재생 시작을 로그로 확인. EXP-016의 DEC-012 `CONFIRMED` 도달 기록은 0회 | D의 수신·출력 로그 | 실제 점등·표시·재생 시각과 종단 지연 측정 | 로그 연동 확인, 물리 지연 (미확인) |
 | W9 | GPIO 직접 구동에 독립 워치독이 없음 | Pi D 전체가 멈추면 마지막 색이 남을 수 있고 전원이 차단되면 LED가 꺼질 수 있음 | 출력 프로그램 내부 감시, 실행기의 빨강 유지(§5) | 설비 연동 시 독립 워치독 구성 검토 | 팀 결정 필요 |
 | E-29 | 가짜 화면의 처리 부하 | 고해상도 가짜 화면과 실제 카메라의 근거 나이 p99가 819 ms와 410 ms. 입력·스레드 조건도 다름 | 저부하 가짜 화면으로 재시험 | 통신 시험과 실제 입력 시험의 조건을 구분 | 조치함 |

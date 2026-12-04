@@ -10,9 +10,4 @@ __pycache__/
 
 recordings/
 results/
-.pio/
 
-# 에이전트 간 인계·리뷰 메모 (로컬 전용)
-docs/PIVOT_CLAUDE_HANDOFF.md
-docs/REFACTOR_HANDOFF.md
-docs/REFACTOR_REVIEW_CLAUDE.md

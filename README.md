@@ -177,8 +177,6 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
 | [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
 | [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |
-| [docs/coral/edge_tpu_research.md](./docs/coral/edge_tpu_research.md) | 비교군 모델과 Edge TPU INT8 변환 조사, Pi 4 + Coral 실행 제약 |
-| [docs/coral/coral_sw_design.md](./docs/coral/coral_sw_design.md) | Coral 소프트웨어 설계: 변환·배포 파이프라인, 검출기 구조, 시험 계획과 현재 상태 |
 | [comm_data/README.md](./comm_data/README.md) | 보드 연결, 통신 비교 및 진단용 카메라 전송 자료 |
 
 ---

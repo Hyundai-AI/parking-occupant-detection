@@ -9,10 +9,9 @@ Pi D (출력 Pi): 받은 대로 출력만 한다
     client.py        실행기 (OutputApp)
     receiver.py      상태 수신 + 1초 끊김 감시
     sink_api.py      출력(sink) 인터페이스 · 등록소
-    sinks.py         신호등(ESP32 경유) · 음성                  light · voice
-    gpio_led.py      신호등 LED를 Pi D GPIO로 직접 (ESP32 없이)  led
+    sinks.py         음성                                      voice
+    gpio_led.py      신호등 LED를 Pi D GPIO로 직접              led
     voice.py         음성 재생기                               log · command · winsound
-    esp32/           신호등 ESP32 프로토콜 v1, 시리얼, 가짜 ESP32
 
 C·D 공통
     contract.py      상태 메시지 규격 v1 (만들기·해석·안전 규칙 검사)

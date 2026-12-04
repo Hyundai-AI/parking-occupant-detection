@@ -13,7 +13,7 @@ model:
   options: {}
 
 outputs:
-  - name: console           # console 또는 viewer. ESP32 출력은 Pi D의 light sink에서 설정한다.
+  - name: console           # console 또는 viewer
     options: {}
 
 fsm:

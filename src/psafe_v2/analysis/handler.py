@@ -7,7 +7,6 @@
 분석 모델은 노드 설정의 model과 같은 종류를 별도 인스턴스로 만든다. analysis.model_weights가 있으면
 가중치를 바꾸고(예: COCO yolo11n) 노드 모델용 class_map·classes는 옮기지 않는다. .onnx면 검출기도 yolo_onnx로 바꾼다.
 threads는 analysis.threads로 바꾼다 (§5.1 #4).
-노드가 Coral(yolo_tflite + edgetpu)이면 장치가 하나라 같은 모델을 두 번 열 수 없다 -> model_weights(.onnx) 필수.
 """
 
 import json
@@ -27,9 +26,8 @@ from psafe_v2.recording.source import FreezeEvent
 
 log = logging.getLogger("psafe_v2.analysis")
 
-# threads 매개변수가 있는 검출기 (psafe.node.detectors.yolo_onnx · yolo_tflite)
-THREADED_DETECTORS = ("yolo_onnx", "yolo_tflite")
-TFLITE_ONLY_OPTIONS = ("delegate", "manifest", "delegate_lib", "engine")
+# threads 매개변수가 있는 검출기 (psafe.node.detectors.yolo_onnx)
+THREADED_DETECTORS = ("yolo_onnx",)
 
 
 def build_detector(c: Components, cfg: AnalysisConfig) -> Detector:
@@ -43,14 +41,6 @@ def build_detector(c: Components, cfg: AnalysisConfig) -> Detector:
         w = cfg.model_weights.lower()
         if w.endswith(".onnx") and name != "yolo_onnx":
             name = "yolo_onnx"
-            for k in TFLITE_ONLY_OPTIONS:
-                options.pop(k, None)
-        elif w.endswith(".tflite"):
-            raise ValueError("analysis.model_weights: .tflite is not supported (one Coral device is used by the "
-                             "real-time detector) - use an .onnx file")
-    elif name == "yolo_tflite" and options.get("delegate", "edgetpu") == "edgetpu":
-        raise ValueError("analysis: node model runs on the Coral Edge TPU (one device) - "
-                         "set analysis.model_weights to an .onnx file (or analysis.enabled: false)")
     if name in THREADED_DETECTORS:
         options["threads"] = cfg.threads
     inject = {"clock": c.clock, "roi": c.cfg.fsm.roi, "person_conf_low": c.cfg.fsm.person_conf_low}

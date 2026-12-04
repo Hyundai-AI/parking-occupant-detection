@@ -1,4 +1,4 @@
-"""C의 판정: Aggregator (순수 로직), Verdict -> ESP32 매핑, VerdictOutput."""
+"""C의 판정: Aggregator (순수 로직), VerdictOutput."""
 
 import pytest
 

@@ -34,12 +34,11 @@ def default_light() -> str:
 
 def build_output_config(base: dict, server: str, voice_player: str | None = None,
                         voice_dir: str | None = None, light: str | None = None,
-                        led_pins: dict[str, int] | None = None, permit_pin: int | None = None,
-                        light_port: str | None = None) -> dict:
+                        led_pins: dict[str, int] | None = None, permit_pin: int | None = None) -> dict:
     """config/output_d.yaml 내용 + 실행 옵션 -> 출력 프로그램 설정.
 
     server는 화면 실행기의 --server와 같은 값을 쓴다 (화면과 음성이 서로 다른 C를 보는 일이 없게).
-    light: led(Pi D GPIO, gpiozero) | mock(LED를 로그로) | esp32(시리얼, light_port 필요) | None(설정 그대로)
+    light: led(Pi D GPIO, gpiozero) | mock(LED를 로그로) | None(설정 그대로)
     """
     cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in base.items()}
     client = dict(cfg.get("output_client") or {})
@@ -58,21 +57,17 @@ def build_output_config(base: dict, server: str, voice_player: str | None = None
                 inner.setdefault("directory", str(REPO / "assets" / "voice"))
             s["options"] = {"player": player, "options": inner if player != "log" else {}}
         if light is not None and s["name"] in ("led", "light"):
-            continue                           # 아래에서 신호등을 새로 넣는다 (LED·ESP32 중 하나만)
+            continue                           # 아래에서 신호등을 새로 넣는다 (LED 하나만)
         sinks.append(s)
     if light is not None:
-        sinks.insert(0, _light_sink(light, base, led_pins, permit_pin, light_port))
+        sinks.insert(0, _light_sink(light, base, led_pins, permit_pin))
     cfg["sinks"] = sinks
     return cfg
 
 
-def _light_sink(light: str, base: dict, led_pins, permit_pin, light_port) -> dict:
-    if light == "esp32":
-        if not light_port:
-            raise ValueError("--light esp32에는 --light-port가 필요합니다 (예: /dev/ttyUSB0)")
-        return {"name": "light", "options": {"output": "serial", "options": {"port": light_port}}}
+def _light_sink(light: str, base: dict, led_pins, permit_pin) -> dict:
     if light not in ("led", "mock"):
-        raise ValueError(f"light는 led · mock · esp32 중 하나: {light!r}")
+        raise ValueError(f"light는 led · mock 중 하나: {light!r}")
     old = next((dict(x.get("options") or {}) for x in base.get("sinks") or [] if x.get("name") == "led"), {})
     old["backend"] = "gpiozero" if light == "led" else "mock"
     if led_pins:
@@ -91,7 +86,7 @@ def parse_pins(text: str) -> dict[str, int]:
 
 
 class RedHold:
-    """출력 프로그램이 죽어 있는 동안 실행기가 LED 핀을 잡고 빨강을 켜 둔다 (ESP32 워치독 대신).
+    """출력 프로그램이 죽어 있는 동안 실행기가 LED 핀을 잡고 빨강을 켜 둔다.
 
     출력 프로그램을 다시 띄우기 직전에 놓는다 (같은 핀을 두 프로세스가 잡을 수 없으므로).
     gpiozero가 없거나(PC) 핀을 잡지 못하면 아무것도 하지 않는다.

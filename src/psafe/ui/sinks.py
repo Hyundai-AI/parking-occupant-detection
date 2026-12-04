@@ -1,49 +1,10 @@
-"""Pi D 기본 출력: 신호등(ESP32 경유)과 음성. GPIO 직결 신호등은 gpio_led.py."""
+"""Pi D 음성 출력. 신호등은 gpio_led.py (sink "led")."""
 
 from typing import Any
 
-from psafe.common.clock import Clock
-from psafe.common.output_api import OUTPUTS, Output
-from psafe.common.packets import Decision, State
-from psafe.ui import esp32  # noqa: F401  (LightSink가 이름으로 만드는 serial·mock_mcu 등록)
-from psafe.ui.contract import FAILSAFE_VOICE, Signal, StateMessage
-from psafe.ui.sink_api import FAILSAFE_SIGNAL, SINKS, StateSink
+from psafe.ui.contract import FAILSAFE_VOICE, StateMessage
+from psafe.ui.sink_api import SINKS, StateSink
 from psafe.ui.voice import PLAYERS, Player
-
-
-def signal_decision(signal: Signal, now: float) -> Decision:
-    """신호등 상태 -> ESP32 프로토콜 v1 (STATE, SAFE). 전송 형식은 바꾸지 않는다.
-        green + 허가 -> CLEAR + Y    green(허가 없음) -> CLEAR + N
-        yellow       -> VERIFYING + N
-        off          -> INIT + N        (위저드 대기 화면. 펌웨어에는 '허가 없음'으로 보인다)
-        red          -> FAULT + N
-    지금 펌웨어는 Y/N만 켠다 (노랑은 빨강처럼 보인다). 3색은 펌웨어가 STATE로 색을 고르면 된다."""
-    state = {"green": State.CLEAR, "yellow": State.VERIFYING, "off": State.INIT}.get(signal.light, State.FAULT)
-    safe = signal.permit and state == State.CLEAR
-    return Decision(safe, state, f"light_{signal.light}", -1, now, now)
-
-
-@SINKS.register("light")
-class LightSink(StateSink):
-    """신호등. ESP32 Output(serial / mock_mcu)을 감싸 하트비트마다 패킷을 보낸다.
-
-        - name: light
-          options: { output: serial, options: { port: /dev/ttyUSB0 } }
-    """
-
-    def __init__(self, clock: Clock, output: str = "mock_mcu", options: dict[str, Any] | None = None):
-        self.clock = clock
-        self.inner: Output = OUTPUTS.create(output, {"clock": clock}, **(options or {}))
-
-    def open(self) -> None:
-        self.inner.open()
-
-    def render(self, msg: StateMessage | None, reason: str) -> None:
-        signal = FAILSAFE_SIGNAL if msg is None else msg.signal
-        self.inner.send(signal_decision(signal, self.clock.now()))
-
-    def close(self) -> None:
-        self.inner.close()
 
 
 @SINKS.register("voice")
