@@ -34,7 +34,7 @@ from psafe.hub.exit_count import ExitCounter
 from psafe.hub.extension import HubExtension
 from psafe.hub.light import LightControl, NoLight
 from psafe.hub.recap import RecapStore
-from psafe.hub.wizard import WizardFSM
+from psafe.hub.wizard import ADMIN_CALL_STEPS, WizardFSM
 
 log = logging.getLogger("psafe.hub")
 
@@ -187,8 +187,9 @@ class Hub:
                 if t.accepted and t.action == "admin_reset":
                     self._sync_recap_session(False)
                 self._sync_recap_session(self.wizard.nodes_active)
-            log.info("wizard action %s token=%s at %s -> %s",
-                     t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
+            if not ({before, self.wizard.current} & ADMIN_CALL_STEPS or t.action == "sos"):   # 관리자 호출은 기록하지 않는다
+                log.info("wizard action %s token=%s at %s -> %s",
+                         t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
             t.done.set()
 
     # ---- 판정 + 송신 --------------------------------------------------------
@@ -259,7 +260,8 @@ class Hub:
             return verdict
         n = self.exit_counter.step(verdict.wizard.step, latest, now)
         if n != self._last_exit_count:
-            log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
+            if verdict.wizard.step not in ADMIN_CALL_STEPS:
+                log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
             self._last_exit_count = n
         return replace(verdict, wizard=replace(verdict.wizard, exit_count=n))
 

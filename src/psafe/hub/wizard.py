@@ -1,19 +1,19 @@
 """터치 위저드 (docs/SCENARIOS.md). 순수 로직: 입출력 없음, 시각은 인자로 받는다.
 
-시작은 이용자가 D 화면을 두 번 눌러 선언하고, C는 그때마다 analysis_s(3초) 동안 한 번 분석한다.
+시작은 이용자가 D 화면을 두 번 눌러 선언하고, C는 그때마다 조명 안정 대기(light_settle_s, 0.5초) 뒤 analysis_s(3초) 동안 한 번 분석한다.
 
     STANDBY(대기, LED·조명 끔, 노드 휴면) ──start(터치 1)──► WELCOME 인사 화면 (노드 기동)
       WELCOME ──analyze(터치 2)──► ANALYZING "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬)
             ├─ 카메라 3대 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
-            ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 ──notice_s──► Q1 "사람이 전부 하차했나요?"
+            ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
             │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
             ├─ fault·무응답·시간 초과 (1차) ──► WARN_UNKNOWN "확인할 수 없습니다"
             │     WARN_UNKNOWN ──recheck──► ANALYZING        WARN_UNKNOWN ──home──► STANDBY
             └─ 감지·확인 불가로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
     화면의 SOS 버튼(sos)은 STANDBY를 뺀 어느 단계에서든 ALERT로 간다 (허가 없음). admin_reset(관리 도구)은 어디서든 STANDBY로.
     무조작 시간 초과: WELCOME · Q1 · WARN_UNKNOWN (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
-    관리자 호출은 시연용이다: 실제 알림·기록이 없다 (DEC-008).
+    관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
 
 노드 기동 (nodes_active): STANDBY에서만 False. 터치 1(WELCOME)로 깨어나 인사 화면을 읽는 동안 준비된다.
 조명 (light_on): ANALYZING부터 WARNING · Q1 · WARN_UNKNOWN · ALERT까지 켜 둔다 (재분석 대비). SAFE · INBOUND · MANAGER ·
@@ -183,6 +183,8 @@ assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 _INPUT_TIMEOUT = frozenset({_S.WELCOME, _S.Q1, _S.WARN_UNKNOWN})
 # 조명(ESP32)을 켜 두는 단계: 분석 중, 그리고 곧 다시 분석할 수 있는 경고·확인 단계
 LIGHT_ON = frozenset({_S.ANALYZING, _S.WARNING, _S.Q1, _S.WARN_UNKNOWN, _S.ALERT})
+# 관리자 호출 화면 (시연용). 기록을 남기지 않으므로 C의 로그(콘솔·버튼 입력)에도 찍지 않는다
+ADMIN_CALL_STEPS = frozenset({_S.ALERT, _S.MANAGER})
 # 감지 사진을 보여 주는 단계 (마지막 분석이 사람 감지로 끝났을 때만)
 EVIDENCE_STEPS = frozenset({_S.WARNING, _S.Q1, _S.ALERT, _S.MANAGER})
 # 차량 번호: 숫자 2~3자리 + 한글 1자 + 숫자 4자리 (예: 12가3456, 123가4567)
@@ -217,6 +219,7 @@ class WizardFSM:
         self._reason = "standby"
         self._plate: str | None = None                            # 입력한 차량 번호 (안내 문구용, 대기로 가면 지운다)
         self._inspection: Inspection | None = None
+        self._settle_until: float | None = None                   # ANALYZING: 조명 안정 대기가 끝나는 시각 (그 뒤 분석 시작)
         self._outcome: InspectionOutcome | None = None
         self._outcome_id: int | None = None                       # _outcome을 낸 분석의 confirm_id
         # 통과 전 확인 (확장 훅, 기본 None = 그대로 통과). 모든 노드가 empty여도 이 함수가 사유를 돌려주면
@@ -226,7 +229,7 @@ class WizardFSM:
 
     @property
     def confirm_id(self) -> int | None:
-        """노드에게 보낼 confirm_id. ANALYZING 동안만 있다."""
+        """노드에게 보낼 confirm_id. ANALYZING에서 조명 안정 대기(light_settle_s)가 끝난 뒤에만 있다."""
         return self._inspection.confirm_id if self._inspection is not None else None
 
     @property
@@ -298,10 +301,13 @@ class WizardFSM:
 
     def step(self, live: Verdict, latest: Mapping[str, Received[Report] | None], now: float) -> Verdict:
         """하트비트 1회. live는 auto_confirm=False Aggregator의 실시간 판정 (노드별 상태 표시용)."""
-        if self.current == _S.ANALYZING and self._inspection is not None:
-            outcome = self._inspection.step(latest, now)
-            if outcome is not None:
-                self._finish_inspection(outcome, now)
+        if self.current == _S.ANALYZING:
+            if self._inspection is None and self._settle_until is not None and now >= self._settle_until:
+                self._begin_inspection(now)                       # 조명이 안정됐다: 이 시각부터 analysis_s를 센다
+            if self._inspection is not None:
+                outcome = self._inspection.step(latest, now)
+                if outcome is not None:
+                    self._finish_inspection(outcome, now)
         else:
             self._expire(now)
         return self._compose(live, now)
@@ -327,13 +333,20 @@ class WizardFSM:
             self._reset(now)
 
     def _start_inspection(self, now: float) -> None:
-        cid = self._next_id
-        self._next_id = (self._next_id + 1) % (MAX_SEQ + 1)
-        self._inspection = Inspection(self.nodes, cid, now, self.confirm_timeout_s, self.max_evidence_age_ms,
-                                      window_s=self.cfg.analysis_s)
+        """ANALYZING으로 간다. 조명이 켜진 뒤 light_settle_s를 기다렸다가 분석(confirm_id)을 시작한다."""
         self._outcome = None
         self._outcome_id = None
         self._go(_S.ANALYZING, now, "analyzing")
+        self._settle_until = now + self.cfg.light_settle_s
+        if self.cfg.light_settle_s <= 0:
+            self._begin_inspection(now)
+
+    def _begin_inspection(self, now: float) -> None:
+        cid = self._next_id
+        self._next_id = (self._next_id + 1) % (MAX_SEQ + 1)
+        self._settle_until = None
+        self._inspection = Inspection(self.nodes, cid, now, self.confirm_timeout_s, self.max_evidence_age_ms,
+                                      window_s=self.cfg.analysis_s)
 
     def _finish_inspection(self, outcome: InspectionOutcome, now: float) -> None:
         assert self._inspection is not None
@@ -368,6 +381,7 @@ class WizardFSM:
     def _go(self, step: WizardStep, now: float, reason: str, keep_outcome: bool = False) -> None:
         if step != _S.ANALYZING:
             self._inspection = None
+            self._settle_until = None
         if not keep_outcome and step not in (_S.ANALYZING, _S.SAFE, _S.INBOUND):
             self._outcome = self._outcome_id = None                # 결과와 무관한 단계(인사·SOS 등)에서는 지운다
         self.current = step

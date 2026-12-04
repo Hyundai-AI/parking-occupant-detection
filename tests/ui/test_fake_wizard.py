@@ -37,8 +37,8 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
     assert press(fw, "start").wizard.step == S.WELCOME                   # 대기 화면을 눌러 인사 화면
     v = press(fw, "analyze")
     assert v.wizard.step == S.ANALYZING
-    v = run(fw, 2.4)
-    assert v.wizard.step == S.ANALYZING                                  # 3초 분석
+    v = run(fw, 2.9)
+    assert v.wizard.step == S.ANALYZING                                  # 조명 안정 0.5초 + 3초 분석
     v = run(fw, 1.0)
     assert v.wizard.step == S.SAFE and not v.safe                        # 초록이지만 허가는 번호 입력 뒤
     v = run(fw, 3.0)
@@ -51,7 +51,7 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
 @pytest.mark.parametrize("key, step, occupied, unknown, seconds", [
     ("2", S.WARNING, ("B",), (), 1.0),
     ("3", S.WARNING, ("RGB",), (), 1.0),
-    ("4", S.WARN_UNKNOWN, (), ("A",), 2.6),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
+    ("4", S.WARN_UNKNOWN, (), ("A",), 3.1),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
     ("5", S.WARN_UNKNOWN, (), ("RGB",), 9.0),                           # 확인 대기 8초 뒤
 ])
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
@@ -82,7 +82,7 @@ def test_slow_node_still_passes_within_confirm_timeout(fw):
     run(fw, 1.0)
     press(fw, "start")
     press(fw, "analyze")
-    assert run(fw, 3.0).wizard.step == S.ANALYZING
+    assert run(fw, 3.5).wizard.step == S.ANALYZING
     assert run(fw, 2.6).wizard.step == S.SAFE
 
 

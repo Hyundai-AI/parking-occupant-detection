@@ -37,7 +37,7 @@ def wizard_cfg(**wizard):
             "bind": "c:5005",
             "nodes": [{"name": "A", "address": "a:5006"}, {"name": "B", "address": "b:5007"}],
             "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-            "wizard": {"enabled": True, **wizard},
+            "wizard": {"enabled": True, "light_settle_s": 0.0, **wizard},
         },
         "outputs": [],
     })
@@ -322,3 +322,26 @@ def test_http_sos_and_admin_reset_need_no_token(served):
     assert hub.wizard.current == S.ALERT
     assert _post(server.port, "/api/wizard/admin_reset", b"{}") == (200, {"accepted": True})
     assert hub.wizard.current == S.STANDBY
+
+
+def test_admin_call_is_not_logged(caplog):
+    # 관리자 호출은 시연용: ALERT·MANAGER 화면과 SOS 입력은 C 로그(콘솔·버튼 입력)에 남기지 않는다
+    import logging
+    from psafe.ui.console import ConsoleVerdictOutput
+    b = Bench()
+    console = ConsoleVerdictOutput()
+    b.hub.outputs.append(console)
+    b.tick()
+    b.report({"A": None, "B": None})
+    with caplog.at_level(logging.INFO):
+        b.press("start")
+        assert "wizard=WELCOME" in caplog.text and "wizard action start" in caplog.text
+        caplog.clear()
+        accepted, v = b.press("sos")
+        assert accepted and v.wizard.step == S.ALERT
+        for _ in range(30):                                                 # ALERT 5초 -> MANAGER
+            v = b.tick()
+        assert v.wizard.step == S.MANAGER
+        assert "ALERT" not in caplog.text and "MANAGER" not in caplog.text and "sos" not in caplog.text
+        assert b.press("admin_reset", token=None)[0]
+        assert "wizard=STANDBY" in caplog.text                              # 호출이 끝난 뒤에는 다시 남긴다

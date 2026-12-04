@@ -33,7 +33,8 @@ class W:
     """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 WELCOME에서 시작한다."""
 
     def __init__(self, standby=False, **cfg):
-        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **cfg), TIMEOUT, first_confirm_id=CID)
+        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, **cfg}), TIMEOUT,
+                             first_confirm_id=CID)   # 조명 안정 대기는 따로 시험한다 (test_light_settle_*)
         self.t = 0.0
         self.v = self.tick()
         if not standby:
@@ -559,6 +560,11 @@ def test_wizard_config_parsed_and_validated():
     w = _hub(wizard={"enabled": True}).hub.wizard
     assert (w.enabled, w.max_retries, w.analysis_s, w.input_timeout_s) == (True, 2, 3.0, 30.0)
     assert (w.inbound_timeout_s, w.notice_s, w.alert_s, w.manager_s) == (60.0, 3.0, 5.0, 5.0)
+    assert w.light_settle_s == 0.5
+    for bad in (-0.1, 11, True, "x"):
+        with pytest.raises(ConfigError, match="light_settle_s"):
+            _hub(wizard={"enabled": True, "light_settle_s": bad})
+    assert _hub(wizard={"enabled": True, "light_settle_s": 0}).hub.wizard.light_settle_s == 0
     with pytest.raises(ConfigError, match="max_retries"):
         _hub(wizard={"max_retries": 0})
     for k in ("analysis_s", "input_timeout_s", "inbound_timeout_s", "notice_s", "alert_s", "manager_s"):
@@ -617,7 +623,7 @@ def test_accepted_empty_not_revoked_by_age():
 
 
 def test_wizard_passes_evidence_age_limit_to_inspection():
-    fsm = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.5), TIMEOUT, max_evidence_age_ms=500,
+    fsm = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.5, light_settle_s=0.0), TIMEOUT, max_evidence_age_ms=500,
                     first_confirm_id=CID)
     fsm.handle("start", fsm.token, 0.0)
     fsm.handle("analyze", fsm.token, 0.0)
@@ -625,3 +631,28 @@ def test_wizard_passes_evidence_age_limit_to_inspection():
     assert v.wizard.step == S.ANALYZING
 
 
+
+
+def test_light_settle_delays_inspection_start():
+    # 조명(ESP32)을 켠 뒤 light_settle_s 동안은 confirm_id를 보내지 않는다. 그 뒤부터 analysis_s를 센다
+    w = W(light_settle_s=0.5)
+    assert w.press("analyze")
+    assert w.step == S.ANALYZING and w.fsm.light_on and w.fsm.nodes_active
+    assert w.fsm.confirm_id is None and w.fsm.evidence_id is None
+    w.wait(0.2, **ALL_EMPTY)                                       # 진입 0.4 s
+    assert w.fsm.confirm_id is None and w.step == S.ANALYZING
+    w.wait(0.2, **ALL_EMPTY)                                       # 진입 0.6 s: 분석 시작
+    assert w.fsm.confirm_id == CID
+    w.wait(2.8, **ALL_EMPTY)                                         # 분석 시작 2.8 s: 아직
+    assert w.step == S.ANALYZING
+    w.wait(0.4, **ALL_EMPTY)
+    assert w.step == S.SAFE
+
+
+def test_light_settle_cancelled_by_sos_and_home():
+    w = W(light_settle_s=0.5)
+    w.press("analyze")
+    assert w.press("sos")
+    assert w.step == S.ALERT
+    w.wait(1.0, **ALL_EMPTY)
+    assert w.fsm.confirm_id is None and w.step == S.ALERT          # 대기 중이던 분석이 뒤늦게 시작하지 않는다

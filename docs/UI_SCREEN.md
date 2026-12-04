@@ -206,17 +206,17 @@ data: {"v":1,"seq":1234,...}
 | `UNKNOWN` | 판정 `UNKNOWN` | `BLOCKED` / `red` | 확인할 수 없습니다 | `null` (미정) | `unknown` | `false` |
 | `SHUTDOWN` | 판정 Pi 종료 | `BLOCKED` / `red` | 확인할 수 없습니다 | `null` | — | `false` |
 
-터치 위저드가 켜져 있으면 판정 종류 대신 **위저드 단계**로 고릅니다 (`state` 이름 = 단계 이름). 감지 경고(`WARNING`·`Q1`)는 노랑, 확인 불가·관리자 호출은 빨강입니다.
+터치 위저드가 켜져 있으면 판정 종류 대신 **위저드 단계**로 고릅니다 (`state` 이름 = 단계 이름). 분석 중(`ANALYZING`)은 노랑, 사람 감지(`WARNING`·`Q1`)·확인 불가·관리자 호출은 빨강입니다.
 
 | `state` | `level` / `color` | `title` (초안) | `action` | `voice.name` | `permit` |
 |---|---|---|---|---|---|
 | `STANDBY` | **`OFF` / `off`** (신호등 끔) | 기계식 주차장 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
 | `WELCOME` | **`OFF` / `off`** | 안녕하세요. / 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. (화면을 누르면 `analyze`, 30초 무조작이면 STANDBY) | `null` | — | `false` |
-| `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, 3초 이상 분석, ESP32 조명 켬) | `null` | `checking` | `false` |
+| `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, ESP32 조명 켬 → 0.5초 뒤 3초 분석) | `null` | `checking` | `false` |
 | `SAFE` | `IDLE` / `green` | 사람이 감지되지 않았습니다! / 승강기 이용이 가능합니다! (조명 끔, 3초 뒤 INBOUND) | `null` | `confirmed` | `false` |
 | `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | — | 번호 입력 뒤 **`true`** |
-| `WARNING` | `WARNING` / `yellow` | 입고 전 모든 사람의 하차를 확인해주십시오. (+ 근거 사진 배너, 3초 뒤 Q1) | `check_inside` | `occupied` | `false` |
-| `Q1` | `WARNING` / `yellow` | 사람이 전부 하차했나요? (버튼 하차했습니다 / 첫 화면으로, 30초 무조작이면 STANDBY) | `check_inside` | — | `false` |
+| `WARNING` | `BLOCKED` / `red` | 하차를 확인해주십시오. / 입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요. (+ 근거 사진 배너, 3초 뒤 Q1) | `check_inside` | `occupied` | `false` |
+| `Q1` | `BLOCKED` / `red` | 사람이 전부 하차했나요? (버튼 하차했습니다 / 첫 화면으로, 30초 무조작이면 STANDBY) | `check_inside` | — | `false` |
 | `WARN_UNKNOWN` | `BLOCKED` / `red` | 내부를 확인할 수 없습니다 (버튼 다시 확인 / 첫 화면으로) | `check_inside` | `unknown` | `false` |
 | `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 5초 뒤 MANAGER) | `call_admin` | `blocked` | `false` |
 | `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (조명 끔, 5초 뒤 STANDBY) | `call_admin` | — | `false` |
@@ -229,7 +229,7 @@ data: {"v":1,"seq":1234,...}
 
 - **모의 운행 허가는 `EMPTY`와 허가 가능한 출력 상태가 필요합니다.** 위저드에서는 차량 번호를 입력한 뒤의 `INBOUND`에서만 허가합니다. DEC-012 사이클 재현 설정(`config/hub_c_cycle.yaml`)에서는 `cycle.permit_allowed`를 따르며 `STANDBY`의 `IDLE`은 초록이어도 허가 없음입니다.
 - 더 엄격한 쪽(초록 → 노랑 → 빨강)으로는 즉시 바뀝니다. 풀어 주는 쪽은 판정을 그대로 따릅니다. 판정이 이미 "푸는 건 느리게"를 지킵니다.
-- 자동 재확인 모드에서는 `occupied_block_s`를 끄면 `OCCUPIED`가 노랑입니다. 위저드의 감지 경고(`WARNING`·`Q1`)도 노랑입니다.
+- 자동 재확인 모드에서는 `occupied_block_s`를 끄면 `OCCUPIED`가 노랑입니다. 위저드의 감지 경고(`WARNING`·`Q1`)는 빨강입니다.
 - 자동 재확인의 기본 `UNKNOWN`에는 `action`이 없습니다. DEC-012의 `exit_count_mismatch`는 `call_admin` 안내를 표시합니다.
 - 위저드와 사이클이 모두 꺼져 있을 때는 사람 감지 이력과 `confirmed_hold_s`로 `IDLE`과 `CONFIRMED`를 나눕니다. 현행 색은 `display.color`, 모의 허가는 `signal.permit`을 확인합니다. [FSM_FLOW.md](FSM_FLOW.md)
 
@@ -347,8 +347,8 @@ python -m psafe.tools.fake_wizard --wifi field     # 현장 Wi-Fi 지연 흉내 
 
 | 키 | 카메라가 보는 것 | 분석을 시작하면 |
 |---|---|---|
-| 1 | 모두 비어 있음 (모의 응답 2초) | 3초 분석 뒤 초록 `SAFE` → 차량 번호 입력 |
-| 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 노랑 `WARNING` + 사진 배너 → `Q1` |
+| 1 | 모두 비어 있음 (모의 응답 2초) | 조명 안정 0.5초 + 3초 분석 뒤 초록 `SAFE` → 차량 번호 입력 |
+| 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 빨강 `WARNING` + 사진 배너 → `Q1` |
 | 4 | A 카메라 고장 | 다른 노드의 답이 모이면 빨강 ‘내부를 확인할 수 없습니다’ |
 | 5 | RGB 무응답 | 답이 부족한 채 검사 제한(8초)을 넘기면 빨강 ‘내부를 확인할 수 없습니다’ |
 | 6 | A 느림 (모의 응답 5초) | 5초 뒤 초록 `SAFE` |
@@ -370,7 +370,7 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 |---|---|---|
 | `confirmed.wav` | 위저드 `SAFE`(초록, 허가 없음) · 자동 모드 `CONFIRMED`(초록) | 차량 내부 확인이 끝났습니다. |
 | `checking.wav` | 위저드 `ANALYZING` · 자동 모드 `CHECKING` (노랑) | 확인 중입니다. 잠시만 기다려 주세요. |
-| `occupied.wav` | 위저드 `WARNING`(노랑) · 자동 모드 `OCCUPIED`(노랑) | 차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요. |
+| `occupied.wav` | 위저드 `WARNING`(빨강) · 자동 모드 `OCCUPIED`(노랑) | 차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요. |
 | `blocked.wav` | 위저드 `ALERT` · 자동 모드에서 `OCCUPIED`가 `occupied_block_s` 이상 계속 (빨강, 기본 비활성) | 운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요. |
 | `unknown.wav` | 위저드 `WARN_UNKNOWN` · 자동 모드 `UNKNOWN` (빨강) | 차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요. |
 | `link_lost.wav` | D가 무수신 또는 규격 오류를 감지 | 시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요. |

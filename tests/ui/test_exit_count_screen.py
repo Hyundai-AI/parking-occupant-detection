@@ -63,7 +63,7 @@ def _hub(clock, net, exit_nodes=("RGB",)):
     cfg = parse_hub_config({"hub": {
         "bind": "c:5005",
         "nodes": [{"name": "A", "address": "a:5006"}, {"name": "RGB", "address": "r:5008"}],
-        "wizard": {"enabled": True, "exit_nodes": list(exit_nodes), "exit_window_s": 60},
+        "wizard": {"enabled": True, "light_settle_s": 0.0, "exit_nodes": list(exit_nodes), "exit_window_s": 60},
     }, "outputs": []})
     hub = Hub(cfg, clock, transport=net.endpoint(("c", 5005)), outputs=[])
     hub.transport.open()
@@ -113,4 +113,4 @@ def test_hub_config_rejects_unknown_exit_node():
     from psafe.hub.config import parse_hub_config
     with pytest.raises(ConfigError):
         parse_hub_config({"hub": {"nodes": [{"name": "A", "address": "a:1"}],
-                                  "wizard": {"enabled": True, "exit_nodes": ["RGB"]}}, "outputs": []})
+                                  "wizard": {"enabled": True, "light_settle_s": 0.0, "exit_nodes": ["RGB"]}}, "outputs": []})

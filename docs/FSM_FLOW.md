@@ -10,8 +10,8 @@
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
 | 구현됨 | 시작·분석 (2026-12-04 흐름) | 대기 화면(STANDBY) 터치 1 → 인사 화면(WELCOME, 노드 기동) → 터치 2 → `ANALYZING`. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 터치 2, Q1 "하차했습니다", 확인 불가의 "다시 확인"에서 이전 결과를 비우고 새 `confirm_id`를 발급한다 |
-| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 즉시 사람 감지다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`이고 **시작부터 `analysis_s`(3초)가 지났으면** 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
-| 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 센다. 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다 |
+| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 즉시 사람 감지다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`이고 **시작부터 `analysis_s`(3초)가 지났으면** 통과다. 분석(새 번호)은 ANALYZING 진입 `light_settle_s`(0.5초) 뒤 시작한다(조명 안정). 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
+| 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 센다. 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다(알림·기록 없음, C 로그에도 `ALERT`·`MANAGER`·SOS 입력을 남기지 않는다) |
 | 구현됨 | 통과·입고·허가 | `SAFE`(3초) → `INBOUND` 차량 번호 입력. 형식이 맞는 번호를 받으면 입고 진행 안내(`reason` `inbound_go`) 동안만 허가하고, 3초 뒤 대기 화면이다 |
 | 구현됨 | 무조작·SOS | WELCOME · Q1 · WARN_UNKNOWN 무조작 30초, INBOUND 60초 → 대기 화면. 화면 위 SOS는 대기 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`은 어디서든 대기 화면. 미완료 세션 잠금(`lock_unclosed`)은 이 흐름에서 뺐다 |
 | 범위 밖(팀 결정) | 통과 뒤 재진입 감지 | `SAFE`·`INBOUND` 도중에는 노드 상태가 달라져도 분석 결과를 유지한다(DEC-013) |
@@ -64,8 +64,8 @@ stateDiagram-v2
 | `ANALYZING` | 분석 중 | 노랑 | 잔류인원 감지 AI 분석중입니다 | (없음) |
 | `SAFE` | 사람 없음 | 초록, 허가 없음 | 사람이 감지되지 않았습니다! | (없음, 3초) |
 | `INBOUND` | 입고 | 초록 (번호 입력 뒤 허가) | 차량 번호를 입력해 주세요 → {번호} 입고를 진행합니다 | 번호 키패드 · 입고 |
-| `WARNING` | 하차 확인 경고 | 노랑 | 입고 전 모든 사람의 하차를 확인해주십시오 | (없음, 3초) |
-| `Q1` | 하차 확인 | 노랑 | 사람이 전부 하차했나요? | 하차했습니다 / 첫 화면으로 |
+| `WARNING` | 하차 확인 경고 | 빨강 | 하차를 확인해주십시오 | (없음, 3초) |
+| `Q1` | 하차 확인 | 빨강 | 사람이 전부 하차했나요? | 하차했습니다 / 첫 화면으로 |
 | `WARN_UNKNOWN` | 확인 불가 | 빨강 | 내부를 확인할 수 없습니다 | 예, 다시 확인합니다 / 첫 화면으로 |
 | `ALERT` | 관리자 호출 (시연용) | 빨강 | 관리자 호출중입니다 | (없음, 5초) |
 | `MANAGER` | 호출 완료 | 빨강 | 관리자 호출 완료 | (없음, 5초) |
@@ -75,7 +75,7 @@ stateDiagram-v2
 
 `node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 처음 받을 때만 RTT와 근거 나이 상한을 확인한다(받은 뒤에는 나이로 다시 무효로 만들지 않는다: P4 방지). 저장한 `empty`는 매 틱 다시 확인해, 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 대해 `empty`가 아닌 답(예: 재부팅 뒤 `pending`)을 보내면 버린다. 끊긴 동안 본 것을 C가 알 수 없기 때문이다. 그 노드는 새 `empty`를 보내야 통과 조건을 채운다. `node_timeout_ms`보다 짧은 끊김은 마지막 보고가 남아 있어 영향이 없다. `occupied`·`fault`는 막는 쪽이라 그대로 유지한다(저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않고 `occupied`로만 바뀐다). `node_timeout_ms`보다 짧은 끊김 동안 그 노드에 사람이 들어왔는데 다른 노드가 먼저 모두 답하면 통과할 수 있는 틈은 남는다(완화: Wi-Fi 절전 끄기 후 `node_timeout_ms` 축소). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다.
 
-현장 잠정값(`config/field/hub_c.yaml`)은 `max_retries: 2`(1차 경고 뒤 재분석 1회), `analysis_s: 3.0`, `input_timeout_s: 30.0`(WELCOME·Q1·WARN_UNKNOWN), `inbound_timeout_s: 60.0`, `notice_s: 3.0`, `alert_s: 5.0`, `manager_s: 5.0`, `confirm_timeout_s: 8.0`이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
+현장 잠정값(`config/field/hub_c.yaml`)은 `max_retries: 2`(1차 경고 뒤 재분석 1회), `analysis_s: 3.0`, `light_settle_s: 0.5`, `input_timeout_s: 30.0`(WELCOME·Q1·WARN_UNKNOWN), `inbound_timeout_s: 60.0`, `notice_s: 3.0`, `alert_s: 5.0`, `manager_s: 5.0`, `confirm_timeout_s: 8.0`이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
 
 ### 하차 인원과 측면 인원 (표시 전용, `psafe` + `psafe_v2`)
 

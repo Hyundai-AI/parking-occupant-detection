@@ -28,7 +28,7 @@ class Bench:
         cfg = parse_hub_config({"hub": {
             "bind": "c:5005",
             "nodes": [{"name": n, "address": f"{h}:{p}"} for n, (h, p) in ADDR.items()],
-            "wizard": {"enabled": True, "exit_nodes": ["RGB"], "max_retries": 3},
+            "wizard": {"enabled": True, "light_settle_s": 0.0, "exit_nodes": ["RGB"], "max_retries": 3},
         }, "outputs": []})
         self.hub = Hub(cfg, self.clock, transport=net.endpoint(("c", 5005)), outputs=[])
         self.hub.transport.open()
@@ -234,7 +234,7 @@ def test_attach_requires_wizard_exit_nodes_and_known_count_nodes():
     clock = FakeClock()
     net = LoopbackNetwork(clock)
     cfg = parse_hub_config({"hub": {"bind": "c:5005", "nodes": [{"name": "A", "address": "a:5006"}],
-                                    "wizard": {"enabled": True}}, "outputs": []})
+                                    "wizard": {"enabled": True, "light_settle_s": 0.0}}, "outputs": []})
     hub = Hub(cfg, clock, transport=net.endpoint(("c", 5005)), outputs=[])
     with pytest.raises(ValueError, match="exit_nodes"):
         EntryExtension(EntryConfig(), InputState()).attach(hub)

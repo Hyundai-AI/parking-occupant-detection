@@ -32,7 +32,7 @@ class Bench:
         self.clock = FakeClock()
         net = LoopbackNetwork(self.clock)
         recap = {"recap": {"enabled": True, "max_photos_per_node": 2, "max_photo_bytes": len(JPG)}} if enabled else {}
-        self.hub = Hub(_config(wizard={"enabled": True}, **recap), self.clock,
+        self.hub = Hub(_config(wizard={"enabled": True, "light_settle_s": 0.0}, **recap), self.clock,
                        transport=net.endpoint(("c", 5005)))
         self.link = NodeLink("A", net.endpoint(("a", 5006)), ("c", 5005), self.clock)
         self.hub.transport.open()
@@ -63,7 +63,7 @@ def test_recap_config_defaults_and_requires_wizard():
         _config(recap={"enabled": True}, wizard={"enabled": False})
     with pytest.raises(ConfigError, match="max_photo_bytes"):
         _config(recap={"max_photo_bytes": True})
-    assert _config(wizard={"enabled": True}, recap={"enabled": True, "max_photos_per_node": 2}).hub.recap.enabled
+    assert _config(wizard={"enabled": True, "light_settle_s": 0.0}, recap={"enabled": True, "max_photos_per_node": 2}).hub.recap.enabled
 
 
 def test_runner_recap_off():

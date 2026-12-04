@@ -97,8 +97,10 @@ def test_output_d_config_uses_led():
 def test_standby_turns_all_lights_off_and_failsafe_still_red(led):
     led.render(sample("wizard_standby"), "ok")                      # 대기 화면: 신호등 끔
     assert lit(led) == [] and not led.permit.is_lit
-    led.render(sample("wizard_q1"), "ok")
+    led.render(sample("wizard_analyzing"), "ok")
     assert lit(led) == ["yellow"]
+    led.render(sample("wizard_q1"), "ok")                           # 사람 감지 뒤 하차 확인: 빨강
+    assert lit(led) == ["red"]
     led.render(sample("wizard_standby"), "ok")
     led.render(None, "link_lost")                                   # 끈 상태에서도 연결이 끊기면 빨강
     assert lit(led) == ["red"]

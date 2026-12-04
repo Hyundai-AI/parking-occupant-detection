@@ -48,6 +48,8 @@ class WizardConfig:
     # 감지·확인 불가로 끝난 분석이 이 횟수가 되면 ALERT. 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
     analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
+    # ANALYZING에 들어간 뒤 조명(ESP32)이 안정될 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다
+    light_settle_s: float = 0.5
     # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): WELCOME · Q1 · WARN_UNKNOWN
     input_timeout_s: float = 30.0
     inbound_timeout_s: float = 60.0    # INBOUND 번호 입력 무조작 시간 초과 -> STANDBY (허가 없음)
@@ -141,6 +143,9 @@ def _check_wizard(w: WizardConfig) -> None:
               "exit_window_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
+    s = w.light_settle_s
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 10:
+        raise ConfigError("config.hub.wizard.light_settle_s: must be a number in [0, 10]")
 
 
 def _check_cycle(cy: CycleConfig, known_nodes: set[str]) -> None:

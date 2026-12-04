@@ -32,8 +32,8 @@
 
 | 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
 |---|---|---|---|
-| 빨강 | GPIO17 | 11 | 위저드 확인 불가·관리자 호출(`WARN_UNKNOWN`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
-| 노랑 | GPIO27 | 13 | 위저드 분석 중·사람 감지(`ANALYZING`·`WARNING`·`Q1`) |
+| 빨강 | GPIO17 | 11 | 위저드 사람 감지·확인 불가·관리자 호출(`WARNING`·`Q1`·`WARN_UNKNOWN`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
+| 노랑 | GPIO27 | 13 | 위저드 분석 중(`ANALYZING`) |
 | 초록 | GPIO22 | 15 | 위저드 `SAFE`(허가 없음)·`INBOUND`(번호 입력 뒤 모의 허가) |
 | GND | — | 9 또는 14 | |
 

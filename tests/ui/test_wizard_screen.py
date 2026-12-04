@@ -91,8 +91,8 @@ EXPECTED = {   # 위저드 단계 -> (판정 종류, 화면 색, 운행 허가)
     WizardStep.ANALYZING: (VerdictKind.CHECKING, "yellow", False),
     WizardStep.SAFE: (VerdictKind.EMPTY, "green", False),
     WizardStep.INBOUND: (VerdictKind.EMPTY, "green", True),          # info(permit=True): 번호 입력 뒤
-    WizardStep.WARNING: (VerdictKind.OCCUPIED, "yellow", False),
-    WizardStep.Q1: (VerdictKind.OCCUPIED, "yellow", False),
+    WizardStep.WARNING: (VerdictKind.OCCUPIED, "red", False),
+    WizardStep.Q1: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.WARN_UNKNOWN: (VerdictKind.UNKNOWN, "red", False),
     WizardStep.ALERT: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.MANAGER: (VerdictKind.OCCUPIED, "red", False),
@@ -323,7 +323,7 @@ def test_texts_follow_ui_spec():
     d = t(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed")
     assert (d.title, d.message) == ("사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!")
     d = t(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B", failures=1)
-    assert (d.title, d.message) == ("입고 전 모든 사람의 하차를 확인해주십시오.", "확인 후 단말기에 버튼을 눌러주세요.")
+    assert (d.title, d.message) == ("하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.")
     assert t(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check").title == "사람이 전부 하차했나요?"
     d = t(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", failures=2)
     assert (d.title, d.message) == ("관리자 호출중입니다.", "차량 근처에 대기해주세요.")

@@ -4,8 +4,8 @@
   "sent_at": "2026-12-03T14:03:21.120+09:00",
   "state": "Q1",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
+    "level": "BLOCKED",
+    "color": "red",
     "title": "사람이 전부 하차했나요?",
     "message": "모든 인원이 하차했을 시 버튼을 눌러주세요.",
     "action": "check_inside"
@@ -15,7 +15,7 @@
     "seq": 0
   },
   "signal": {
-    "light": "yellow",
+    "light": "red",
     "permit": false
   },
   "verdict": {

@@ -18,8 +18,8 @@
     ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          checking
     SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          confirmed
     INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) -
-    WARNING            입고 전 모든 사람의 하차를 확인       WARNING   yellow  X          occupied
-    Q1                 사람이 전부 하차했나요?               WARNING   yellow  X          -
+    WARNING            하차를 확인해주십시오                BLOCKED   red     X          occupied
+    Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          -
     WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          unknown
     ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          blocked
     MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
@@ -83,8 +83,8 @@ SEVERITY: dict[OutState, int] = {
     OutState.ANALYZING: 1,
     OutState.SAFE: 0,
     OutState.INBOUND: 0,
-    OutState.WARNING: 2,
-    OutState.Q1: 2,
+    OutState.WARNING: 3,
+    OutState.Q1: 3,
     OutState.WARN_UNKNOWN: 3,
     OutState.ALERT: 3,
     OutState.MANAGER: 3,
@@ -124,9 +124,9 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="checking"),
     OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="confirmed"),
     OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다."),
-    OutState.WARNING: Look("WARNING", "입고 전 모든 사람의 하차를 확인해주십시오.", "확인 후 단말기에 버튼을 눌러주세요.",
+    OutState.WARNING: Look("BLOCKED", "하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
                            action="check_inside", voice="occupied"),
-    OutState.Q1: Look("WARNING", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
+    OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
                       action="check_inside"),
     OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
                                 action="check_inside", voice="unknown"),
