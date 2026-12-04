@@ -169,7 +169,8 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
-| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 사용자 확인 기반 위저드와 기존 DEC-012 사이클의 상태 전이 |
+| [docs/CODE_STATUS.md](./docs/CODE_STATUS.md) | 코드 상태: psafe(핵심) · psafe_v2(하차 장면 녹화·분석) · psafe_v3(진입 확인)의 역할, 실행, 설정, 한계 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 터치 위저드(+ 잠금), v2 동결 트리거, v3 진입 확인, 기존 DEC-012 사이클 |
 | [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 위저드 흐름, 안전 불변식, 엣지 케이스 및 현장 시험 기준 |
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
 | [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |
