@@ -25,6 +25,7 @@ class RecordingConfig:
     jpeg_quality: int = 80
     max_side: int = 640              # 저장 해상도의 긴 변 (px). 원본이 더 작으면 그대로
     flush_timeout_s: float = 0.5     # 동결 때 인코딩 큐가 빌 때까지 기다리는 최대 시간 (v2-freeze 스레드)
+    freeze_needs_session: bool = False  # True: C가 세션 번호 없이 깨우면 터치로 보지 않는다 (psafe_v3 진입 확인)
 
 
 @dataclass
@@ -112,6 +113,8 @@ def _check_analysis(a: AnalysisConfig) -> None:
 def parse_v2_config(data: dict[str, Any]) -> V2Config:
     cfg = build_dataclass(V2Config, data, "config")
     _check_recording(cfg.recording)
+    if not isinstance(cfg.recording.freeze_needs_session, bool):
+        raise ConfigError(f"recording.freeze_needs_session: must be true/false, got {cfg.recording.freeze_needs_session!r}")
     _check_analysis(cfg.analysis)
     if cfg.dump_dir is not None and (not isinstance(cfg.dump_dir, str) or not cfg.dump_dir.strip()):
         raise ConfigError(f"config.dump_dir: must be a folder path or null, got {cfg.dump_dir!r}")

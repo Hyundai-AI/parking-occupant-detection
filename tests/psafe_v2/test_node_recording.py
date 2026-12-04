@@ -82,6 +82,17 @@ def test_touch_and_q1_yes_both_missed_during_wifi_gap_gives_single_freeze():
     assert [e.freeze for e in evs] == [None, None, None, FreezeKind.FIRST, None, None, None]
 
 
+def test_wake_without_session_is_not_a_touch_when_session_needed():
+    """psafe_v3 진입 확인: C가 인원을 세려고 세션 번호 없이 깨운다 -> 동결·분석 없음. 진짜 터치는 세션 번호가 있다."""
+    entry_wake = LinkView(hub_alive=True, active=True, requested=False, session=False)
+    touch = LinkView(hub_alive=True, active=True, requested=False, session=True)
+    evs = run(FreezeTrigger(needs_session=True), [STANDBY, entry_wake, entry_wake, STANDBY, touch])
+    assert [e.freeze for e in evs] == [None, None, None, None, FreezeKind.FIRST]
+    assert [e.standby for e in evs] == [True, False, False, False, False]   # 세기가 끝나도 버퍼를 비우지 않는다
+    evs = run(FreezeTrigger(), [STANDBY, entry_wake])                        # 기본(False): 예전과 같다
+    assert evs[-1].freeze == FreezeKind.FIRST
+
+
 def test_request_before_any_standby_is_ignored():
     assert run(FreezeTrigger(), [REQUEST])[0].freeze is None
 

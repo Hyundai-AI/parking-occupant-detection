@@ -20,6 +20,8 @@ wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D�
 wizard.evidence(선택, 기본 [])는 탐지 근거 사진 주소 목록이다 (C의 /api/evidence/...). 판정과 관계없는 표시용이다.
 wizard.exit_count(선택, 기본 null)는 RGB 하차 인원이다 (hub/exit_count.py, docs/RGB_EXIT_COUNT.md). 표시용이며 null = 모름.
 wizard.recap(선택)은 측면 하차 장면의 인원(문 열릴 때 보인 최소 인원)과 사진 주소 목록이다 (C의 /api/recap/...). 화면 참고용이다.
+wizard.occupant_count(선택, 기본 null)는 진입 때 창문을 내리고 센 탑승 인원, wizard.entry(선택, 기본 null)는
+진입 확인 단계 이름이다 (psafe_v3, 확장이 없으면 늘 null). 표시용이다.
 wizard.exit_gap(선택, 기본 null)은 측면이 본 인원 - RGB 하차 인원 (1 이상일 때만). "남은 사람이 있을 수 있음" 참고 경고용이다.
 """
 
@@ -41,6 +43,8 @@ WIZARD_GREEN = ("PASS_Q2", "PERMIT")
 WIZARD_OFF = ("STANDBY",)
 EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)
 RECAP_PREFIX = "/api/recap/"
+# 진입 확인 단계 (psafe_v3 entry.py와 같다). 대기 -> 문 열림 -> 창문 안내 -> 세는 중 -> 셈 끝 / 미확인
+ENTRY_STEPS = ("idle", "arrived", "prompt", "counting", "counted", "unverified")
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).
 FAILSAFE_VOICE = "link_lost"
@@ -109,6 +113,8 @@ class WizardMsg:
     exit_count: int | None = None     # RGB 하차 인원 (표시 전용, "출입문 하차 감지 N명"). 모르면 None = 표시 안 함
     recap: RecapMsg | None = None     # 측면 하차 장면 요약 (인원·사진). 기능이 꺼져 있거나 세션 밖이면 None
     exit_gap: int | None = None       # 측면이 본 인원 - RGB 하차 인원 (>= 1일 때만). 그 밖에는 None = 경고 없음
+    occupant_count: int | None = None  # 진입 확인의 탑승 인원 N (psafe_v3). 모르면 None
+    entry: str | None = None           # 진입 확인 단계 (psafe_v3). 없으면 None
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +169,10 @@ def check(m: StateMessage) -> None:
             raise ContractError("signal.permit is only allowed in wizard step PERMIT")
         if w.exit_count is not None and w.exit_count < 0:
             raise ContractError(f"wizard.exit_count must be >= 0 or null, got {w.exit_count}")
+        if w.occupant_count is not None and not 0 <= w.occupant_count <= 99:
+            raise ContractError(f"wizard.occupant_count must be in [0, 99] or null, got {w.occupant_count}")
+        if w.entry is not None and w.entry not in ENTRY_STEPS:
+            raise ContractError(f"wizard.entry must be one of {ENTRY_STEPS} or null, got {w.entry!r}")
         if w.exit_gap is not None and w.exit_gap < 1:
             raise ContractError(f"wizard.exit_gap must be >= 1 or null, got {w.exit_gap}")
         if w.recap is not None:
@@ -202,6 +212,8 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
             "occupied_nodes": list(m.wizard.occupied_nodes), "unknown_nodes": list(m.wizard.unknown_nodes),
             "evidence": list(m.wizard.evidence), "exit_count": m.wizard.exit_count,
             "exit_gap": m.wizard.exit_gap,
+            **({} if m.wizard.occupant_count is None and m.wizard.entry is None else
+               {"occupant_count": m.wizard.occupant_count, "entry": m.wizard.entry}),
             **({} if m.wizard.recap is None else
                {"recap": {"count": m.wizard.recap.count, "photos": list(m.wizard.recap.photos)}}),
         },
@@ -265,6 +277,8 @@ def _wizard(w: Any) -> WizardMsg | None:
         _opt(w.get("exit_count"), int),
         recap,
         _opt(w.get("exit_gap"), int),
+        _opt(w.get("occupant_count"), int),
+        _opt(w.get("entry"), str),
     )
 
 

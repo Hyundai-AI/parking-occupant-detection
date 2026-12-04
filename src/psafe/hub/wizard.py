@@ -40,7 +40,7 @@
 """
 
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
@@ -230,6 +230,10 @@ class WizardFSM:
         self._inspection: Inspection | None = None
         self._outcome: InspectionOutcome | None = None
         self._outcome_id: int | None = None                       # _outcome을 낸 검사의 confirm_id
+        # 통과 전 확인 (확장 훅, 기본 None = 그대로 통과). 모든 노드가 empty여도 이 함수가 사유를 돌려주면
+        # 통과하지 않고 '확인 불가'(WARN_UNKNOWN, 그 사유)로 간다. 실패 횟수·재검사·관리자 호출은 기존 규칙 그대로.
+        # 예: psafe_v3 진입 확인 (탑승 인원 미확인, 탑승 ≠ 하차). 재검사(recheck)마다 다시 묻는다
+        self.pass_gate: Callable[[float], str | None] | None = None
 
     @property
     def confirm_id(self) -> int | None:
@@ -350,6 +354,10 @@ class WizardFSM:
         assert self._inspection is not None
         self._outcome_id = self._inspection.confirm_id
         self._inspection = None
+        if outcome.kind == VerdictKind.EMPTY and self.pass_gate is not None:
+            veto = self.pass_gate(now)
+            if veto is not None:
+                outcome = InspectionOutcome(VerdictKind.UNKNOWN, veto)
         self._outcome = outcome
         if outcome.kind == VerdictKind.EMPTY:
             self.failures = 0

@@ -31,6 +31,7 @@ from psafe.hub.aggregator import Aggregator
 from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
 from psafe.hub.exit_count import ExitCounter
+from psafe.hub.extension import HubExtension
 from psafe.hub.recap import RecapStore
 from psafe.hub.wizard import WizardFSM
 
@@ -98,6 +99,8 @@ class Hub:
         # 측면 인원은 exit 노드(RGB) 결과를 받지 않는다: 출입문 앞 운전자·행인이 "측면 인원"이 되면 경고가 과다해진다
         side = [n for n in self.peers if not (h.wizard is not None and n in h.wizard.exit_nodes)]
         self.recap = RecapStore(side, h.recap) if h.recap.enabled else None
+        self._tick_latest: dict = {}                 # 이번 하트비트의 노드 최신 보고 (exit_count_now용)
+        self.extension: HubExtension | None = None   # 확장 지점 (hub/extension.py). 기본 None = 예전과 같다
         self._session: int | None = None
         self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
@@ -189,7 +192,10 @@ class Hub:
         now = self.clock.now()
         with self._lock:
             latest = {n: self.tracker.latest(n, now) for n in self.peers}
+        self._tick_latest = latest
         verdict = self.aggregator.step(latest, now)
+        if self.extension is not None:
+            self.extension.on_tick(self, latest, now)
         if self.wizard is not None:
             self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
@@ -204,9 +210,13 @@ class Hub:
                     self.aggregator.invalidate_confirm()
             confirm_id = self.aggregator.confirm_id
         if self.recap is not None:
-            self._sync_recap_session(active)
+            self._sync_recap_session(active)         # 하차 장면 세션은 위저드 세션에만 묶는다 (확장의 깨우기 제외)
             verdict = self._attach_recap(verdict)
         verdict = self._attach_exit_gap(verdict)
+        if self.extension is not None:
+            if self.extension.wake(now):
+                active = True                        # 확장이 노드를 깨움 (예: 진입 때 탑승 인원 세기)
+            verdict = self.extension.decorate(verdict, now)
         self.show_all(verdict)
         self.send_control(confirm_id, active)
         return verdict
@@ -219,6 +229,12 @@ class Hub:
         if verdict.wizard is None or active is None:
             return verdict
         return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
+
+    def exit_count_now(self, now: float) -> int | None:
+        """이번 하트비트에 받은 보고까지 반영한 RGB 하차 인원 (세션 밖·모르면 None). 확장(pass_gate)이 읽는다."""
+        if self.exit_counter is None:
+            return None
+        return self.exit_counter.current(self._tick_latest, now)
 
     def _attach_exit_count(self, verdict: Verdict, latest, now: float) -> Verdict:
         """RGB 하차 인원을 위저드 정보에 붙인다 (표시 전용). 값이 바뀔 때 로그 한 줄 (현장 기록용)."""

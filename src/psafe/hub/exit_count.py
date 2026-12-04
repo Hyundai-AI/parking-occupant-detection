@@ -21,7 +21,7 @@ C가 노드를 처음 본 시각은 끊김으로 보지 않는다: 그 전 하�
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from psafe.common.messages import Report
@@ -55,6 +55,9 @@ class ExitCounter:
         self.events: list[ExitEvent] = []
         self._anchor: float | None = None      # 세션 시작 시각 (STANDBY를 벗어난 순간)
         self._session_end: float | None = None  # 앞 세션이 끝난 시각 (STANDBY로 돌아온 순간). 그 전은 앞 차량
+        # 센 구간 시작 시각 (확장 훅, 기본 None = 터치 - window_s). 예: psafe_v3는 입구 문이 열린 시각.
+        # 값을 주면 window_s 대신 그 시각부터 센다 (앞 세션 끝 이전은 여전히 빼고, 대기 중에도 그 시각 뒤 사건은 남긴다)
+        self.since_override: Callable[[], float | None] | None = None
 
     def observe(self, latest: Mapping[str, Received[Report] | None], now: float) -> None:
         """하트비트마다: 노드 누적값의 변화를 사건으로 기록한다."""
@@ -78,18 +81,33 @@ class ExitCounter:
     def step(self, step: WizardStep, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
         """하트비트마다: 기록을 갱신하고 지금 보여 줄 하차 인원(모르면 None)을 돌려준다."""
         self.observe(latest, now)
+        override = self.since_override() if self.since_override is not None else None
         if step == WizardStep.STANDBY:
             if self._anchor is not None:
                 self._session_end = now                               # 세션 끝: 여기까지는 이 차량
             self._anchor = None
-            self._prune(now - self.window_s)
+            self._prune(now - self.window_s if override is None else min(override, now - self.window_s))
             return None
         if self._anchor is None:
             self._anchor = now
-        since = self._anchor - self.window_s
-        if self._session_end is not None:
-            since = max(since, self._session_end)
+        since = self._since(override)
         self._prune(since)
+        return self._count(latest, since)
+
+    def current(self, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
+        """세션 중 '지금' 값 (같은 하트비트에 막 바뀐 누적값까지). 세션 밖이면 None. step과 달리 세션 경계를 바꾸지 않는다.
+        확장(pass_gate)이 검사 결과를 낼 때 읽는다: step은 위저드 다음에 돌므로 한 하트비트 늦다."""
+        self.observe(latest, now)
+        if self._anchor is None:
+            return None
+        return self._count(latest, self._since(self.since_override() if self.since_override is not None else None))
+
+    def _since(self, override: float | None) -> float:
+        assert self._anchor is not None
+        since = self._anchor - self.window_s if override is None else override
+        return since if self._session_end is None else max(since, self._session_end)
+
+    def _count(self, latest: Mapping[str, Received[Report] | None], since: float) -> int | None:
         if not self.nodes:
             return None
         for n in self.nodes:

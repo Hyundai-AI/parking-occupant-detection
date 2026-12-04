@@ -15,7 +15,7 @@ import pytest
 
 from psafe.tools import make_voice
 from psafe.ui.contract import FAILSAFE_VOICE
-from psafe.ui.output_fsm import DEFAULT_LOOKS
+from psafe.ui.output_fsm import ANNOUNCE_VOICES, DEFAULT_LOOKS
 from psafe.ui.voice import PLAYERS
 
 
@@ -30,7 +30,7 @@ def _sine(path: Path, secs=1.0, rate=22050, channels=1):
 
 def test_voice_texts_cover_every_name_the_system_plays():
     fsm_names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice}
-    assert set(make_voice.VOICE_TEXTS) == fsm_names | {FAILSAFE_VOICE}
+    assert set(make_voice.VOICE_TEXTS) == fsm_names | {FAILSAFE_VOICE} | set(ANNOUNCE_VOICES)
 
 
 def test_make_voice_writes_playable_files(tmp_path, monkeypatch, capsys):
