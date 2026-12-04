@@ -7,7 +7,7 @@
     "level": "OFF",
     "color": "off",
     "title": "기계식 주차장",
-    "message": "화면을 터치하면 센서 탐색 및 주차가 시작됩니다.",
+    "message": "화면을 터치하면 시작합니다.",
     "action": null
   },
   "voice": {
@@ -59,7 +59,7 @@
     "step": "STANDBY",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
+    "max_retries": 2,
     "reason": "standby",
     "actions": [
       "start"

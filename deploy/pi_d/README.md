@@ -32,9 +32,9 @@
 
 | 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
 |---|---|---|---|
-| 빨강 | GPIO17 | 11 | 위저드 사람 감지·확인 불가·관리자 호출, 시작 중·연결 끊김·종료 |
-| 노랑 | GPIO27 | 13 | 위저드 Q1·검사 중 |
-| 초록 | GPIO22 | 15 | 위저드 `PASS_Q2`(허가 없음)·`PERMIT`(모의 허가) |
+| 빨강 | GPIO17 | 11 | 위저드 확인 불가·관리자 호출(`WARN_UNKNOWN`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
+| 노랑 | GPIO27 | 13 | 위저드 분석 중·사람 감지(`ANALYZING`·`WARNING`·`Q1`) |
+| 초록 | GPIO22 | 15 | 위저드 `SAFE`(허가 없음)·`INBOUND`(번호 입력 뒤 모의 허가) |
 | GND | — | 9 또는 14 | |
 
 `GPIO 핀 → 저항(220~330 Ω) → LED 긴 다리(+)`, `LED 짧은 다리(−) → GND`. 정상 출력 상태에서는 한 색을 유지합니다. 빨강 전환 때는 빨강을 먼저 켜고 다른 색을 끕니다. 핀을 바꾸려면 `--led-pins 빨강,노랑,초록`(BCM). 모의 운행 허가 출력은 `--permit-pin`으로 지정하며, 초록과 `signal.permit: true`를 모두 확인합니다.
@@ -96,7 +96,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing
 PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대비 LED·음성 시차 표
 ```
 
-> 이 8종은 **위저드를 끈 이전 모드**(`config/hub_c.yaml`)의 출력 상태다. 아래 "운행 허가"도 그 모드 기준이다. 현장 위저드(`config/field/hub_c.yaml`)에서는 `PERMIT` 단계에서만 허가한다([FSM_FLOW.md](../../docs/FSM_FLOW.md) 위저드 용어표).
+> 이 8종은 **위저드를 끈 이전 모드**(`config/hub_c.yaml`)의 출력 상태다. 아래 "운행 허가"도 그 모드 기준이다. 현장 위저드(`config/field/hub_c.yaml`)에서는 차량 번호를 입력한 뒤의 `INBOUND`에서만 허가한다([FSM_FLOW.md](../../docs/FSM_FLOW.md) 위저드 용어표).
 
 | 키 | 출력 상태 | 화면 · LED | 음성 |
 |---|---|---|---|

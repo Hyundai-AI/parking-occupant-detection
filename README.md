@@ -39,7 +39,7 @@
 | 차량 내부 인원 감지 | 구현 | NoIR A·B의 사람 검출 결과를 C에서 종합합니다. 좌석별 가시성과 감지 성능은 검증 항목입니다. |
 | 상태 표시 및 경보 | 구현 | D가 C의 SSE 상태를 받아 화면·음성·신호등으로 출력합니다. |
 | 위저드 버튼·상태 표시 | 구현됨(PR #33) | `web/screen/app.js`의 `renderWizard()`·`requestWizard()`가 C의 버튼 목록을 그리고 입력을 전달합니다. |
-| 확인 불가 안내·관리자 호출 상태 | 구현됨(PR #33) | `ui/output_fsm.py`의 `DEFAULT_LOOKS`가 확인 불가 시 재검사를 묻습니다(유리창 개방 절차는 두지 않음). `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `CALL_ADMIN`으로 전환합니다. |
+| 확인 불가 안내·관리자 호출 상태 | 구현됨(PR #33) | `ui/output_fsm.py`의 `DEFAULT_LOOKS`가 확인 불가 시 다시 확인할지 묻습니다. `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `ALERT`(관리자 호출중, 시연용) → `MANAGER` → `STANDBY`로 전환합니다. 알림·기록은 남기지 않습니다. |
 | 감지 근거 사진 | 구현 | 사람을 감지한 카메라가 감지 박스만 잘라 C로 보내고, 화면이 카메라 이름과 함께 표시합니다. 사진은 C 메모리에만 두고 다음 검사·처음 화면에서 지웁니다([COMM_PROTOCOL.md §9.3](docs/COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http)). |
 | 외부 관리자 알림 | 구현 전 | 실제 관리실 알림은 후속 항목입니다. |
 
@@ -139,7 +139,7 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 
 차량 내부에 남은 인원의 대응에 의존하지 않도록 이용자용 디스플레이는 차량 외부에 설치합니다. 큰 글씨와 높은 명암 대비를 적용합니다. 상태 카드는 위저드 단계에 맞춰 표시합니다. 현재 도움말에는 자동 모드의 색·상태 설명과 선팅 안내가 남아 있습니다.
 
-위저드는 Q1에서 시작합니다. Q1 ‘예’를 누르면 검사를 시작합니다. 초록인 `PASS_Q2`에서는 주차 여부를 묻고, Q2 ‘예’로 `PERMIT`에 들어갈 때만 모의 운행 허가를 냅니다. [화면과 버튼](./docs/UI_SCREEN.md#5-검사-회차-화면과-버튼)
+위저드는 대기 화면(`STANDBY`)에서 시작합니다. 한 번 누르면 인사(`WELCOME`), 한 번 더 누르면 카메라 3대가 3초 동안 분석합니다(`ANALYZING`). 사람이 없으면 초록 `SAFE` 뒤 차량 번호를 입력하고(`INBOUND`), 이때만 모의 운행 허가를 냅니다. 사람이 감지되면 노랑 `WARNING`(근거 사진) → `Q1` ‘사람이 전부 하차했나요?’로 묻고, 다시 감지되면 `ALERT`(관리자 호출, 시연용)로 갑니다. [화면과 버튼](./docs/UI_SCREEN.md#5-검사-회차-화면과-버튼)
 
 > 운행 제한은 모의 인터록을 기준으로 개발합니다. 실제 설비 연동에는 제조사 협의 및 별도 안전성 검증이 필요합니다.
 
@@ -170,7 +170,7 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
 | [docs/CODE_STATUS.md](./docs/CODE_STATUS.md) | 코드 상태: psafe(핵심) · psafe_v2(하차 장면 녹화·분석) · psafe_v3(진입 확인)의 역할, 실행, 설정, 한계 |
-| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 터치 위저드(+ 잠금), v2 동결 트리거, v3 진입 확인, 기존 DEC-012 사이클 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 터치 위저드(2026-12-04 흐름), v2 동결 트리거, v3 진입 확인, 기존 DEC-012 사이클 |
 | [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 위저드 흐름, 안전 불변식, 엣지 케이스 및 현장 시험 기준 |
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
 | [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |

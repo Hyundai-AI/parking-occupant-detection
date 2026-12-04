@@ -24,8 +24,8 @@ APP_JS = (SCREEN / "app.js").read_text(encoding="utf-8")
 NODES = (NodeView("A", True, State.CLEAR, 0, "clear", 200.0, None),)
 
 
-def info(step, permit=False, actions=()):
-    return WizardInfo(step, 3, permit, 0, 3, "r", (), (), actions)
+def info(step, permit=False, actions=(), reason="r", plate=None):
+    return WizardInfo(step, 3, permit, 0, 2, reason, (), (), actions, plate=plate)
 
 
 def msg(light, kind, step, permit=False):
@@ -37,10 +37,12 @@ def msg(light, kind, step, permit=False):
 # ---- contract ------------------------------------------------------------------
 
 def test_wizard_block_round_trips():
-    m = replace(msg("green", "EMPTY", "PASS_Q2"),
-                wizard=WizardMsg("PASS_Q2", 9, 0, 3, "confirmed", ("q2_yes", "q2_no"), ("B",), ()))
+    m = replace(msg("green", "EMPTY", "INBOUND", permit=True),
+                wizard=WizardMsg("INBOUND", 9, 0, 2, "inbound_go", (), ("B",), (), plate="12가3456"))
     back = from_json(to_json(m))
-    assert back.wizard == m.wizard
+    assert back.wizard == m.wizard and back.wizard.plate == "12가3456"
+    plain = json.loads(to_json(msg("yellow", "CHECKING", "Q1")))
+    assert "plate" not in plain["wizard"]                                     # 번호는 입고 진행 안내 때만
 
 
 def test_old_message_without_wizard_still_valid():
@@ -50,51 +52,59 @@ def test_old_message_without_wizard_still_valid():
 
 
 @pytest.mark.parametrize("light, kind, step, permit", [
-    ("green", "EMPTY", "Q1", False),            # 검사 전 초록 금지 (I1)
-    ("green", "EMPTY", "WARN_OCCUPIED", False),
-    ("green", "EMPTY", "PASS_Q2", True),        # 허가는 PERMIT에서만
+    ("green", "EMPTY", "WELCOME", False),       # 분석 전 초록 금지 (I1)
+    ("green", "EMPTY", "WARNING", False),
+    ("green", "EMPTY", "SAFE", True),           # 허가는 INBOUND(번호 입력 뒤)에서만
     ("yellow", "CHECKING", "NOPE", False),      # 모르는 단계
-    ("off", "CHECKING", "Q1", False),           # 신호등 끔은 대기 화면에서만
-    ("off", "CHECKING", "DETECTING", False),
+    ("yellow", "CHECKING", "PASS_Q2", False),   # 예전 흐름의 단계는 이제 없다
+    ("off", "CHECKING", "Q1", False),           # 신호등 끔은 대기·인사 화면에서만
+    ("off", "CHECKING", "ANALYZING", False),
 ])
 def test_contract_rejects_wizard_rule_violations(light, kind, step, permit):
     with pytest.raises(ContractError):
         msg(light, kind, step, permit)
 
 
-def test_light_off_only_on_standby_and_never_without_wizard():
+def test_contract_plate_only_on_inbound():
+    m = msg("yellow", "CHECKING", "Q1")
+    with pytest.raises(ContractError, match="plate"):
+        replace(m, wizard=replace(m.wizard, plate="12가3456"))
+
+
+def test_light_off_only_on_standby_welcome_and_never_without_wizard():
     assert msg("off", "CHECKING", "STANDBY").signal.light == "off"
+    assert msg("off", "CHECKING", "WELCOME").signal.light == "off"
     with pytest.raises(ContractError, match="off"):
         StateMessage(1, "t", "S", Display("OFF", "off", "t", "m"), Voice(None, 0), Signal("off", False), "CHECKING", "r")
 
 
 def test_contract_rejects_unknown_action():
     with pytest.raises(ContractError, match="actions"):
-        replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 1, 0, 3, "q1", ("launch",)))
+        replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 1, 0, 2, "exit_check", ("q1_yes",)))
 
 
 # ---- 출력 FSM -------------------------------------------------------------------
 
 EXPECTED = {   # 위저드 단계 -> (판정 종류, 화면 색, 운행 허가)
     WizardStep.STANDBY: (VerdictKind.CHECKING, "off", False),        # 대기: 신호등 끔 (초록 아님, I1)
-    WizardStep.Q1: (VerdictKind.CHECKING, "yellow", False),
-    WizardStep.STAY: (VerdictKind.CHECKING, "yellow", False),
-    WizardStep.DETECTING: (VerdictKind.CHECKING, "yellow", False),
-    WizardStep.PASS_Q2: (VerdictKind.EMPTY, "green", False),
-    WizardStep.Q3: (VerdictKind.CHECKING, "yellow", False),
-    WizardStep.PERMIT: (VerdictKind.EMPTY, "green", True),
-    WizardStep.CANCELLED: (VerdictKind.CHECKING, "yellow", False),
-    WizardStep.WARN_OCCUPIED: (VerdictKind.OCCUPIED, "red", False),   # 기존 OCCUPIED(노랑)가 아니라 빨강 (SCENARIOS §1)
+    WizardStep.WELCOME: (VerdictKind.CHECKING, "off", False),
+    WizardStep.ANALYZING: (VerdictKind.CHECKING, "yellow", False),
+    WizardStep.SAFE: (VerdictKind.EMPTY, "green", False),
+    WizardStep.INBOUND: (VerdictKind.EMPTY, "green", True),          # info(permit=True): 번호 입력 뒤
+    WizardStep.WARNING: (VerdictKind.OCCUPIED, "yellow", False),
+    WizardStep.Q1: (VerdictKind.OCCUPIED, "yellow", False),
     WizardStep.WARN_UNKNOWN: (VerdictKind.UNKNOWN, "red", False),
-    WizardStep.CALL_ADMIN: (VerdictKind.OCCUPIED, "red", False),
-    WizardStep.ADMIN_WAIT: (VerdictKind.OCCUPIED, "red", False),
+    WizardStep.ALERT: (VerdictKind.OCCUPIED, "red", False),
+    WizardStep.MANAGER: (VerdictKind.OCCUPIED, "red", False),
 }
 
 
 @pytest.mark.parametrize("step", list(WizardStep))
 def test_output_fsm_maps_wizard_step(step):
     kind, color, permit = EXPECTED[step]
-    v = Verdict(kind, "r", NODES, None, 0.0, wizard=info(step, permit=step == WizardStep.PERMIT))
+    inbound = step == WizardStep.INBOUND
+    v = Verdict(kind, "r", NODES, None, 0.0, wizard=info(step, permit=inbound, reason="inbound_go" if inbound else "r",
+                                                         plate="12가3456" if inbound else None))
     frame = OutputFsm().step(v, 0.0)
     assert (frame.state, frame.display.color, frame.permit) == (OutState(step.value), color, permit)
     m = compose(frame, v, 1, "t")
@@ -102,13 +112,15 @@ def test_output_fsm_maps_wizard_step(step):
 
 
 def test_permit_needs_wizard_permit_not_just_empty():
-    # 판정이 EMPTY여도 위저드가 허가를 내지 않았으면(PASS_Q2) 허가 없음
-    v = Verdict(VerdictKind.EMPTY, "confirmed", NODES, None, 0.0, wizard=info(WizardStep.PASS_Q2))
-    assert OutputFsm().step(v, 0.0).permit is False
+    # 판정이 EMPTY여도 위저드가 허가를 내지 않았으면(SAFE, 번호 입력 중) 허가 없음
+    for step, reason in ((WizardStep.SAFE, "confirmed"), (WizardStep.INBOUND, "plate_input")):
+        v = Verdict(VerdictKind.EMPTY, "confirmed", NODES, None, 0.0, wizard=info(step, reason=reason))
+        assert OutputFsm().step(v, 0.0).permit is False
 
 
 def test_shutdown_overrides_wizard():
-    v = Verdict(VerdictKind.UNKNOWN, "shutdown", NODES, None, 0.0, wizard=info(WizardStep.PERMIT, permit=True))
+    v = Verdict(VerdictKind.UNKNOWN, "shutdown", NODES, None, 0.0,
+                wizard=info(WizardStep.INBOUND, permit=True, reason="inbound_go"))
     assert OutputFsm().step(v, 0.0).state == OutState.SHUTDOWN
 
 
@@ -116,7 +128,10 @@ def test_samples_buttons_match_real_wizard_fsm():
     from psafe.hub.wizard import _BUTTONS
     for name, m in sample_messages().items():
         if m.wizard is not None:
-            assert m.wizard.actions == tuple(a.value for a in _BUTTONS[WizardStep(m.wizard.step)]), name
+            expected = tuple(a.value for a in _BUTTONS[WizardStep(m.wizard.step)])
+            if m.wizard.reason == "inbound_go":
+                expected = ()                                                   # 입고 진행 안내 중에는 버튼 없음
+            assert m.wizard.actions == expected, name
 
 
 def test_app_js_wizard_constants_match_contract():
@@ -143,21 +158,23 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 13                      # wizard_q1_gap: 측면 > 하차 경고 예시
+    assert len(files) == 12                      # wizard_welcome_gap: 측면 > 하차 경고 예시
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
-      const q1 = JSON.parse(JSON.stringify(files.wizard_q1));
-      q1.display = {{ level: "IDLE", color: "green", title: "t", message: "m", action: null }};
-      q1.signal = {{ light: "green", permit: false }}; q1.verdict.kind = "EMPTY";
-      out.green_q1 = S.validate(q1);
-      const p2 = JSON.parse(JSON.stringify(files.wizard_pass_q2)); p2.signal.permit = true;
-      out.permit_q2 = S.validate(p2);
+      const w = JSON.parse(JSON.stringify(files.wizard_welcome));
+      w.display = {{ level: "IDLE", color: "green", title: "t", message: "m", action: null }};
+      w.signal = {{ light: "green", permit: false }}; w.verdict.kind = "EMPTY";
+      out.green_welcome = S.validate(w);
+      const safe = JSON.parse(JSON.stringify(files.wizard_safe)); safe.signal.permit = true;
+      out.permit_safe = S.validate(safe);
       const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
+      const plate = JSON.parse(JSON.stringify(files.wizard_q1)); plate.wizard.plate = "12가3456";
+      out.plate_q1 = S.validate(plate);
     """)
     assert out["ok"] == [None] * len(files)
-    assert out["green_q1"] and out["permit_q2"] and out["bad_action"]
+    assert out["green_welcome"] and out["permit_safe"] and out["bad_action"] and out["plate_q1"] == "wizard.plate"
 
 
 @needs_node
@@ -169,28 +186,30 @@ def test_js_buttons_follow_actions_and_hide_on_fault():
       out.unknown = S.wizardButtons({{ kind: "message", msg: {json.dumps(warn_unknown)} }}).map((b) => b.text);
       out.fault = S.wizardButtons({{ kind: "fault", reason: "link_lost" }});
     """)
-    assert out["q1"] == [["q1_yes", "예, 모두 내렸습니다"], ["q1_no", "아니오"]]
-    assert out["unknown"] == ["예, 다시 확인합니다", "아니오"]                  # 확인 불가 화면의 재검사 문구
+    assert out["q1"] == [["exited", "하차했습니다"], ["home", "첫 화면으로"]]
+    assert out["unknown"] == ["예, 다시 확인합니다", "첫 화면으로"]
     assert out["fault"] == []                                                    # 연결이 끊기면 버튼 없음 (I7)
 
 
 @needs_node
-def test_js_evidence_only_from_c_and_only_on_warn_screens():
-    warn = json.loads((SCREEN / "samples/wizard_warn_occupied.json").read_text(encoding="utf-8"))
+def test_js_evidence_only_from_c_and_only_on_detection_screens():
+    warn = json.loads((SCREEN / "samples/wizard_warning.json").read_text(encoding="utf-8"))
     out = run_js(f"""
       const warn = {json.dumps(warn)};
       warn.wizard.evidence = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"];
       out.valid = S.validate(warn);
       out.warn = S.wizardEvidence(warn.wizard);
-      out.admin = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step: "CALL_ADMIN" }}));
-      out.q2 = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step: "PASS_Q2" }}));
+      const on = (step) => S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step }}));
+      out.q1 = on("Q1"); out.alert = on("ALERT"); out.manager = on("MANAGER");
+      out.safe = on("SAFE"); out.unknown = on("WARN_UNKNOWN");
       out.old = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ evidence: undefined }}));
       const evil = JSON.parse(JSON.stringify(warn)); evil.wizard.evidence = ["http://evil.example/x.jpg"];
       out.evil = S.validate(evil);
     """)
+    two = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
     assert out["valid"] is None
-    assert out["warn"] == out["admin"] == ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
-    assert out["q2"] == [] and out["old"] == []                                  # 통과 화면·예전 C: 사진 없음
+    assert out["warn"] == out["q1"] == out["alert"] == out["manager"] == two     # 경고·하차 확인·호출 화면
+    assert out["safe"] == out["unknown"] == out["old"] == []                     # 통과·확인 불가·예전 C: 사진 없음
     assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
 
 
@@ -211,7 +230,7 @@ def test_js_evidence_banner_key_is_inspection_and_cameras():
 
 
 def test_contract_rejects_foreign_evidence_url():
-    m = msg("red", "OCCUPIED", "WARN_OCCUPIED")
+    m = msg("yellow", "OCCUPIED", "WARNING")
     ok = replace(m, wizard=replace(m.wizard, evidence=("/api/evidence/1/A/0",)))
     assert from_json(to_json(ok)).wizard.evidence == ("/api/evidence/1/A/0",)
     with pytest.raises(ContractError, match="evidence"):                          # 만드는 쪽(C)에서 거부
@@ -221,21 +240,38 @@ def test_contract_rejects_foreign_evidence_url():
 
 
 @needs_node
-def test_js_request_wizard_sends_token_and_reports_result():
+def test_js_request_wizard_sends_token_plate_and_reports_result():
     out = run_js("""
       const calls = [];
       const reply = (status, body) => async (url, opt) => { calls.push([url, opt.body]); return { ok: status < 300, status, json: async () => body }; };
-      out.accepted = await S.requestWizard(reply(200, { accepted: true }), "q1_yes", 4, 1000);
-      out.ignored = await S.requestWizard(reply(200, { accepted: false }), "q1_yes", 4, 1000);
-      out.busy = await S.requestWizard(reply(503, { accepted: false, reason: "busy" }), "q1_yes", 4, 1000);
-      out.timeout = await S.requestWizard(() => new Promise(() => {}), "q1_yes", 4, 50);
+      out.accepted = await S.requestWizard(reply(200, { accepted: true }), "exited", 4, 1000);
+      out.ignored = await S.requestWizard(reply(200, { accepted: false }), "exited", 4, 1000);
+      out.busy = await S.requestWizard(reply(503, { accepted: false, reason: "busy" }), "exited", 4, 1000);
+      out.timeout = await S.requestWizard(() => new Promise(() => {}), "exited", 4, 50);
+      await S.requestWizard(reply(200, { accepted: true }), "inbound", 5, 1000, { plate: "12가3456" });
       out.calls = calls;
     """)
     assert out["accepted"] == {"ok": True, "accepted": True, "reason": ""}
     assert out["ignored"]["ok"] is True and out["ignored"]["accepted"] is False     # 무시됨: 다시 누르라고 하지 않는다
     assert out["busy"]["ok"] is False and out["busy"]["reason"] == "busy"          # 503 -> "다시 눌러 주세요"
     assert out["timeout"] == {"ok": False, "accepted": False, "reason": "timeout"}
-    assert out["calls"][0] == ["/api/wizard/q1_yes", '{"token":4}']
+    assert out["calls"][0] == ["/api/wizard/exited", '{"token":4}']
+    assert out["calls"][-1] == ["/api/wizard/inbound", '{"token":5,"plate":"12가3456"}']
+
+
+@needs_node
+def test_js_plate_keypad_rules():
+    out = run_js("""
+      const steps = (keys) => { let p = ""; const ok = []; for (const k of keys) { ok.push(S.plateKeyAllowed(p, k)); if (ok[ok.length - 1]) p += k; } return [p, ok]; };
+      out.a = steps(["가", "1", "2", "가", "3", "4", "5", "6", "7"]);
+      out.b = steps(["1", "2", "3", "4", "하", "5", "6", "7", "8"]);
+      out.valid = ["12가3456", "123가4567", "12가345", "1가2345", "12가34567"].map(S.validPlate);
+      out.letters = S.PLATE_LETTERS.length;
+    """)
+    assert out["a"] == ["12가3456", [False, True, True, True, True, True, True, True, False]]   # 글자는 숫자 2자리 뒤, 뒤 숫자는 4자리까지
+    assert out["b"] == ["123하5678", [True, True, True, False, True, True, True, True, True]]  # 앞 숫자는 3자리까지
+    assert out["valid"] == [True, True, False, False, False]
+    assert out["letters"] == 40
 
 
 # ---- C 전체 경로: Hub(위저드) -> 상태 서버 -> /api/state ----------------------------
@@ -264,92 +300,69 @@ def test_state_server_publishes_wizard_block_from_real_hub():
         server.close()
 
 
-# ---- 대기 화면 · 단계별 문구 (출력 FSM) ---------------------------------------------
+# ---- 단계별 문구 (출력 FSM) ---------------------------------------------------------
 
-def _frame(step, kind, reason="r", failures=0, zone=None):
-    w = WizardInfo(step, 3, step == WizardStep.PERMIT, failures, 3, reason, (), (), (), zone=zone)
+def _frame(step, kind, reason="r", failures=0, plate=None):
+    permit = step == WizardStep.INBOUND and reason == "inbound_go"
+    w = WizardInfo(step, 3, permit, failures, 2, reason, (), (), (), plate=plate)
     v = Verdict(kind, reason, NODES, None, 0.0, wizard=w)
     return compose(OutputFsm().step(v, 0.0), v, 1, "t")
 
 
-def test_standby_screen_turns_light_off_without_voice():
-    m = _frame(WizardStep.STANDBY, VerdictKind.CHECKING, "standby")
-    assert (m.display.level, m.display.color, m.signal.light, m.signal.permit) == ("OFF", "off", "off", False)
-    assert (m.display.title, m.voice.name) == ("기계식 주차장", None)
+def test_standby_and_welcome_turn_light_off():
+    for step in (WizardStep.STANDBY, WizardStep.WELCOME):
+        m = _frame(step, VerdictKind.CHECKING, step.value.lower())
+        assert (m.display.level, m.signal.light, m.signal.permit) == ("OFF", "off", False)
+        assert m.voice.name is None
 
 
 def test_texts_follow_ui_spec():
-    t = lambda *a, **k: _frame(*a, **k).display                      # noqa: E731
-    assert t(WizardStep.DETECTING, VerdictKind.CHECKING).title == "승강기 내부의 인원을 파악하고 있습니다"
-    d = t(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed")
+    t = lambda *a, **k: _frame(*a, **k).display
+    assert t(WizardStep.WELCOME, VerdictKind.CHECKING).message == "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다."
+    assert t(WizardStep.ANALYZING, VerdictKind.CHECKING).title == "잔류인원 감지 AI 분석중입니다."
+    d = t(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed")
     assert (d.title, d.message) == ("사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!")
-    d = t(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", failures=1)
-    assert (d.title, d.message) == ("사람이 감지되었습니다!", "승강기 이용을 중단합니다.")
-    assert t(WizardStep.STAY, VerdictKind.CHECKING).message == "사람이 있으면 이용할 수 없습니다."
-    assert t(WizardStep.Q3, VerdictKind.CHECKING).title == "정말 주차를 취소하시겠습니까?"
-    assert t(WizardStep.CANCELLED, VerdictKind.CHECKING).title == "주차를 취소하였습니다"
-    assert t(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted", failures=3).title == "SOS 관리자 호출하시겠습니까?"
+    d = t(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B", failures=1)
+    assert (d.title, d.message) == ("입고 전 모든 사람의 하차를 확인해주십시오.", "확인 후 단말기에 버튼을 눌러주세요.")
+    assert t(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check").title == "사람이 전부 하차했나요?"
+    d = t(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", failures=2)
+    assert (d.title, d.message) == ("관리자 호출중입니다.", "차량 근처에 대기해주세요.")
+    assert t(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager").title == "관리자 호출 완료"
+    assert t(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input").title == "차량 번호를 입력해 주세요"
+    assert t(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456").title == "12가3456 입고를 진행합니다"
 
 
-@pytest.mark.parametrize("reason, title", [
-    ("parking_search", "빈 주차 공간을 탐색 중입니다"),
-    ("parking_go", "B2 구역으로 주차 진행하겠습니다"),
-    ("parking_done", "B2 구역에 주차를 완료하였습니다"),
-])
-def test_permit_phases_show_parking_texts(reason, title):
-    m = _frame(WizardStep.PERMIT, VerdictKind.EMPTY, reason, zone="B2")
-    assert m.display.title == title and m.signal.light == "green" and m.signal.permit
-
-
-def test_no_window_texts_and_short_messages():
-    # 유리창을 내리는 절차는 없앴다: 어느 단계에도 유리창 문구·open_window가 없고, 설명은 한 줄로 짧게
-    for step in WizardStep:
-        kind = (VerdictKind.OCCUPIED if step in (WizardStep.WARN_OCCUPIED, WizardStep.CALL_ADMIN) else
-                VerdictKind.EMPTY if step in (WizardStep.PASS_Q2, WizardStep.PERMIT) else VerdictKind.CHECKING)
-        d = _frame(step, kind, "person_B", failures=2).display
-        assert "유리창" not in d.title + d.message and d.action != "open_window"
-        assert len(d.message) <= 30, (step, d.message)
-    d = _frame(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout", failures=1).display
-    assert (d.color, d.action) == ("red", "check_inside")
-
-
-def test_admin_texts_never_claim_a_real_call():
-    for step, reason, n in ((WizardStep.CALL_ADMIN, "retries_exhausted", 3), (WizardStep.ADMIN_WAIT, "sos", 0)):
-        d = _frame(step, VerdictKind.UNKNOWN, reason, failures=n).display
-        assert "호출했습니다" not in d.message and d.action == "call_admin"   # 실제 알림 기능이 없다 (DEC-008)
-    assert "3회" in _frame(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted", failures=3).display.message
+def test_voices_per_step():
+    v = lambda *a, **k: _frame(*a, **k).voice.name
+    assert v(WizardStep.ANALYZING, VerdictKind.CHECKING) == "checking"
+    assert v(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed") == "confirmed"
+    assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "occupied"
+    assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "blocked"
+    assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") is None
 
 
 @needs_node
-def test_js_layouts_prompts_and_buttons():
-    load = lambda n: json.loads((SCREEN / f"samples/{n}.json").read_text(encoding="utf-8"))
-    names = ["wizard_standby", "wizard_q1", "wizard_detecting", "wizard_pass_q2", "wizard_warn_occupied",
-             "wizard_warn_unknown", "wizard_call_admin", "wizard_admin_wait", "wizard_q3", "wizard_stay"]
-    files = {n: load(n) for n in names}
+def test_js_layouts_tap_actions_prompts_and_buttons():
+    files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
     out = run_js(f"""
       const F = {json.dumps(files)};
       const m = (x) => ({{ kind: "message", msg: x }});
-      out.tap = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.startTapToken(m(v))]));
-      out.fault_tap = S.startTapToken({{ kind: "fault", reason: "link_lost" }});
+      out.tap = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.tapAction(m(v))]));
       out.layout = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.layoutOf(m(v))]));
-      out.fault_layout = S.layoutOf({{ kind: "fault", reason: "link_lost" }});
       out.prompt = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.wizardPrompt(m(v))]));
       out.buttons = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.wizardButtons(m(v)).map((b) => b.text)]));
-      out.health_ok = S.idleHealth(F.wizard_standby);
-      const dead = JSON.parse(JSON.stringify(F.wizard_standby)); dead.nodes[0].alive = false;
-      out.health_dead = S.idleHealth(dead);
+      out.fault_tap = S.tapAction({{ kind: "fault", reason: "link_lost" }});
+      out.fault_layout = S.layoutOf({{ kind: "fault", reason: "link_lost" }});
     """)
-    assert out["tap"]["wizard_standby"] == files["wizard_standby"]["wizard"]["token"]
-    assert all(v is None for k, v in out["tap"].items() if k != "wizard_standby") and out["fault_tap"] is None
-    assert out["layout"]["wizard_standby"] == "idle" and out["layout"]["wizard_detecting"] == "loading"
-    assert out["layout"]["wizard_q1"] == "card" and out["fault_layout"] == "card"    # 연결 끊김은 빨간 카드 (로고 아님)
-    assert out["prompt"]["wizard_pass_q2"] == "주차하시겠습니까?"
-    assert out["prompt"]["wizard_warn_occupied"] == "사람이 모두 내렸습니까?" and out["prompt"]["wizard_q1"] == ""
-    b = out["buttons"]
-    assert b["wizard_warn_occupied"] == ["예, 모두 내렸습니다", "아니오"]
-    assert b["wizard_warn_unknown"] == ["예, 다시 확인합니다", "아니오"]
-    assert b["wizard_call_admin"] == ["예, 관리자를 호출합니다", "아니오, 처음으로"]
-    assert b["wizard_admin_wait"] == ["처음으로 (시연용)"] and b["wizard_stay"] == ["처음으로"]
-    assert b["wizard_q3"] == ["예, 취소합니다", "아니오, 다시 확인합니다"]
-    assert out["health_ok"]["ok"] and out["health_ok"]["text"] == "정상 가동 중"
-    assert not out["health_dead"]["ok"] and "A 무응답" in out["health_dead"]["text"]
+    tok = lambda n: files[n]["wizard"]["token"]
+    assert out["tap"]["wizard_standby"] == {"action": "start", "token": tok("wizard_standby")}       # 터치 1
+    assert out["tap"]["wizard_welcome"] == {"action": "analyze", "token": tok("wizard_welcome")}     # 터치 2
+    assert all(v is None for k, v in out["tap"].items() if k not in ("wizard_standby", "wizard_welcome", "wizard_welcome_gap"))
+    assert out["fault_tap"] is None
+    L = out["layout"]
+    assert (L["wizard_standby"], L["wizard_analyzing"], L["wizard_inbound"]) == ("idle", "loading", "inbound")
+    assert L["wizard_inbound_go"] == L["wizard_welcome"] == L["wizard_q1"] == out["fault_layout"] == "card"
+    assert out["prompt"]["wizard_welcome"].startswith("화면을 터치하면") and out["prompt"]["wizard_q1"] == ""
+    assert out["buttons"]["wizard_welcome"] == ["AI 분석 시작"]
+    assert out["buttons"]["wizard_inbound"] == []                    # 입고 버튼은 키패드가 그린다
+    assert out["buttons"]["wizard_warning"] == out["buttons"]["wizard_alert"] == out["buttons"]["wizard_manager"] == []

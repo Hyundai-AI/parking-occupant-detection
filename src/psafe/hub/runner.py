@@ -32,6 +32,7 @@ from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
 from psafe.hub.exit_count import ExitCounter
 from psafe.hub.extension import HubExtension
+from psafe.hub.light import LightControl, NoLight
 from psafe.hub.recap import RecapStore
 from psafe.hub.wizard import WizardFSM
 
@@ -51,6 +52,7 @@ class ActionTicket:
     """버튼 입력 1개. HTTP 스레드가 넣고, heartbeat 스레드가 처리한 뒤 done을 켠다."""
     action: str
     token: int | None
+    plate: str | None = None          # inbound(차량 번호 입력)일 때만. 기록하지 않는다
     done: threading.Event = field(default_factory=threading.Event)
     accepted: bool = False
 
@@ -101,6 +103,9 @@ class Hub:
         self.recap = RecapStore(side, h.recap) if h.recap.enabled else None
         self._tick_latest: dict = {}                 # 이번 하트비트의 노드 최신 보고 (exit_count_now용)
         self.extension: HubExtension | None = None   # 확장 지점 (hub/extension.py). 기본 None = 예전과 같다
+        # 조명 (hub/light.py). 기본은 장치 없음: ESP32 HTTP는 구현 예정. 위저드 단계가 바뀌어 켬/끔이 달라질 때만 보낸다
+        self.light: LightControl = NoLight()
+        self._light_on: bool | None = None
         self._session: int | None = None
         self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
@@ -146,23 +151,24 @@ class Hub:
 
     # ---- 버튼 입력 (위저드) -------------------------------------------------
 
-    def queue_action(self, action: str, token: int | None) -> ActionTicket | None:
+    def queue_action(self, action: str, token: int | None, plate: str | None = None) -> ActionTicket | None:
         """버튼 입력을 쌓는다 (아무 스레드). 다음 tick()에서 처리된다. 위저드가 꺼져 있거나 큐가 차면 None."""
         if self.wizard is None:
             return None
-        ticket = ActionTicket(action, token)
+        ticket = ActionTicket(action, token, plate)
         try:
             self._actions.put_nowait(ticket)
         except queue.Full:
             return None
         return ticket
 
-    def submit_action(self, action: str, token: int | None, timeout_s: float = 1.0) -> bool | None:
+    def submit_action(self, action: str, token: int | None, timeout_s: float = 1.0,
+                      plate: str | None = None) -> bool | None:
         """버튼 입력 1개를 넣고 처리될 때까지 기다린다 (HTTP 스레드용).
         True = 받아들임, False = 무시함(위저드 꺼짐·단계나 token이 안 맞음), None = 처리되지 않음(큐가 참·C가 멈춤)."""
         if self.wizard is None:
             return False
-        ticket = self.queue_action(action, token)
+        ticket = self.queue_action(action, token, plate)
         if ticket is None or not ticket.done.wait(timeout_s):
             return None
         return ticket.accepted
@@ -175,7 +181,7 @@ class Hub:
             except queue.Empty:
                 return
             before = self.wizard.current
-            t.accepted = self.wizard.handle(t.action, t.token, now)
+            t.accepted = self.wizard.handle(t.action, t.token, now, t.plate)
             if self.recap is not None:
                 # 같은 틱에 초기화와 기동이 들어와도 이전 회차를 먼저 닫는다.
                 if t.accepted and t.action == "admin_reset":
@@ -197,9 +203,10 @@ class Hub:
         if self.extension is not None:
             self.extension.on_tick(self, latest, now)
         if self.wizard is not None:
-            self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
+            self._apply_actions(now)                 # 분석을 시작한 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
             confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
+            self._sync_light(self.wizard.light_on)
             verdict = self._attach_evidence(verdict)
             verdict = self._attach_exit_count(verdict, latest, now)
         else:
@@ -220,6 +227,16 @@ class Hub:
         self.show_all(verdict)
         self.send_control(confirm_id, active)
         return verdict
+
+    def _sync_light(self, on: bool) -> None:
+        """조명 켬/끔이 바뀔 때만 장치에 보낸다. 장치 오류로 하트비트가 멈추지 않게 한다."""
+        if on == self._light_on:
+            return
+        self._light_on = on
+        try:
+            self.light.set(on)
+        except Exception:                            # noqa: BLE001 - 조명 실패가 판정·화면을 멈추면 안 된다
+            log.exception("light %s failed", "on" if on else "off")
 
     def _attach_evidence(self, verdict: Verdict) -> Verdict:
         """위저드 단계에 맞춰 사진 보관함을 갱신하고(바뀌면 이전 사진 삭제), 받은 사진 목록을 판정에 붙인다."""

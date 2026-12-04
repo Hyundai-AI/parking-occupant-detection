@@ -1,18 +1,18 @@
 {
   "v": 1,
-  "seq": 207,
+  "seq": 210,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "CALL_ADMIN",
+  "state": "ALERT",
   "display": {
     "level": "BLOCKED",
     "color": "red",
-    "title": "SOS 관리자 호출하시겠습니까?",
-    "message": "3회 확인을 통과하지 못했습니다.",
+    "title": "관리자 호출중입니다.",
+    "message": "차량 근처에 대기해주세요.",
     "action": "call_admin"
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "blocked",
+    "seq": 1
   },
   "signal": {
     "light": "red",
@@ -56,15 +56,12 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "CALL_ADMIN",
+    "step": "ALERT",
     "token": 7,
-    "failures": 3,
-    "max_retries": 3,
+    "failures": 2,
+    "max_retries": 2,
     "reason": "retries_exhausted",
-    "actions": [
-      "sos_yes",
-      "home"
-    ],
+    "actions": [],
     "occupied_nodes": [
       "B"
     ],

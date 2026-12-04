@@ -42,23 +42,18 @@ class CycleConfig:
 @dataclass
 class WizardConfig:
     """터치 위저드 설정 (docs/SCENARIOS.md). enabled=True면 C가 확인 요청을 스스로 보내지 않고,
-    D의 Q1 '예'를 받을 때만 검사한다. CycleFSM과 함께 켤 수 없다.
-    수치는 잠정값이다: 추후 실제 출처를 찾아 반드시 반영할 것 (SCENARIOS §5)."""
+    D 화면의 두 번째 터치(WELCOME)·'하차했습니다'(Q1)·'다시 확인'(WARN_UNKNOWN)을 받을 때만 분석한다.
+    CycleFSM과 함께 켤 수 없다. 수치는 잠정값이다: 현장에서 실측해 반영할 것 (SCENARIOS §5)."""
     enabled: bool = False
-    # 대기 화면(STANDBY) 사용. True면 시작·복귀 지점이 STANDBY("화면을 눌러 시작")이고, 화면을 눌러야 Q1이 된다.
-    # False면 예전처럼 Q1이 시작·복귀 지점이다 (Q1 무조작 시간 초과 없음)
-    start_screen: bool = True
-    max_retries: int = 3               # 최초 검사 포함 연속 실패 횟수가 이 값이 되면 CALL_ADMIN (= 재검사 2회)
-    # 무조작 시간 초과 (그 단계에 들어온 시각 기준. 이 단계들에서는 버튼을 누르면 단계가 바뀐다).
-    # Q1(start_screen일 때) · STAY · PASS_Q2 · Q3 -> 대기 (lock_unclosed면 잠금 중에는 ADMIN_WAIT)
+    # 감지·확인 불가로 끝난 분석이 이 횟수가 되면 ALERT. 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
+    max_retries: int = 2
+    analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
+    # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): WELCOME · Q1 · WARN_UNKNOWN
     input_timeout_s: float = 30.0
-    parking_step_s: float = 3.0        # 주차 안내(탐색 -> 진행 -> 완료) 문구 간격. 완료 문구 뒤 같은 시간이 지나면 대기로
-    parking_zone: str = "A1"           # 주차 안내에 쓰는 구역 이름 (시연용 고정값)
-    notice_s: float = 3.0              # "주차를 취소하였습니다" 안내를 보여 주는 시간
-    # 미완료 세션 잠금 (트랙 1). True면 화면 터치(start)부터 정상 종료(주차 완료·취소 완료)나 관리자 초기화
-    # (admin_reset)까지 대기 화면으로 돌아가지 않는다: 무조작 -> ADMIN_WAIT(unclosed_loop), 처음으로 -> Q1.
-    # start_screen=True 필요. 해제는 관리자만 (차량 신호로 자동 해제하지 않는다: 현장 노드는 car_present가 없다)
-    lock_unclosed: bool = False
+    inbound_timeout_s: float = 60.0    # INBOUND 번호 입력 무조작 시간 초과 -> STANDBY (허가 없음)
+    notice_s: float = 3.0              # 자동으로 넘기는 안내 시간: SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY
+    alert_s: float = 5.0               # ALERT "관리자 호출중" -> MANAGER (시연용: 실제 호출·기록 없음)
+    manager_s: float = 5.0             # MANAGER "관리자 호출 완료" -> STANDBY
     # RGB 하차 인원 표시 (hub/exit_count.py). exit_tracker를 켠 노드 이름 (예: [RGB]). 비어 있으면 표시 안 함.
     # 표시 전용: 판정·허가에 쓰지 않는다
     exit_nodes: list[str] = field(default_factory=list)
@@ -132,6 +127,9 @@ def parse_hub_config(data: dict[str, Any]) -> HubAppConfig:
             raise ConfigError(f"config.hub.wizard.exit_nodes: unknown node(s) {unknown} (known: {sorted(names)})")
         if h.wizard.enabled and h.cycle is not None and h.cycle.enabled:
             raise ConfigError("config.hub: wizard and cycle cannot both be enabled")
+        if h.wizard.enabled and h.confirm_timeout_s < h.wizard.analysis_s:
+            # 분석 시간이 끝나기 전에 판정 대기가 끝나면 통과할 수 없다. 현장은 여유를 둔다 (8초 > 3초)
+            raise ConfigError(f"config.hub.confirm_timeout_s: must be >= wizard.analysis_s ({h.wizard.analysis_s})")
     return cfg
 
 
@@ -139,16 +137,8 @@ def _check_wizard(w: WizardConfig) -> None:
     v = w.max_retries
     if not isinstance(v, int) or isinstance(v, bool) or v < 1:
         raise ConfigError("config.hub.wizard.max_retries: must be an int >= 1")
-    if not isinstance(w.start_screen, bool):
-        raise ConfigError("config.hub.wizard.start_screen: must be true or false")
-    if not isinstance(w.lock_unclosed, bool):
-        raise ConfigError("config.hub.wizard.lock_unclosed: must be true or false")
-    if w.lock_unclosed and not w.start_screen:
-        raise ConfigError("config.hub.wizard.lock_unclosed: requires start_screen: true "
-                          "(a session starts with the screen touch)")
-    if not isinstance(w.parking_zone, str) or not 1 <= len(w.parking_zone) <= 8:
-        raise ConfigError("config.hub.wizard.parking_zone: must be a short text (1..8 chars), e.g. A1")
-    for k in ("input_timeout_s", "parking_step_s", "notice_s", "exit_window_s"):
+    for k in ("analysis_s", "input_timeout_s", "inbound_timeout_s", "notice_s", "alert_s", "manager_s",
+              "exit_window_s"):
         if getattr(w, k) <= 0:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
 

@@ -1,18 +1,18 @@
 {
   "v": 1,
-  "seq": 209,
+  "seq": 203,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "STAY",
+  "state": "ANALYZING",
   "display": {
     "level": "WARNING",
     "color": "yellow",
-    "title": "승강기를 이용할 수 없습니다",
-    "message": "사람이 있으면 이용할 수 없습니다.",
+    "title": "잔류인원 감지 AI 분석중입니다.",
+    "message": "잠시만 기다려주십시오.",
     "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "checking",
+    "seq": 1
   },
   "signal": {
     "light": "yellow",
@@ -20,7 +20,7 @@
   },
   "verdict": {
     "kind": "CHECKING",
-    "reason": "not_ready"
+    "reason": "analyzing"
   },
   "nodes": [
     {
@@ -56,14 +56,12 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "STAY",
+    "step": "ANALYZING",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
-    "reason": "not_ready",
-    "actions": [
-      "home"
-    ],
+    "max_retries": 2,
+    "reason": "analyzing",
+    "actions": [],
     "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],

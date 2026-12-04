@@ -58,7 +58,7 @@ def format_verdict(v: Verdict) -> str:
 
 
 def format_wizard(w: WizardInfo) -> str:
-    """위저드 요약. 예: wizard=WARN_OCCUPIED(person_B) fail=1/3 token=4 occupied=B"""
+    """위저드 요약. 예: wizard=WARNING(person_B) fail=1/2 token=4 occupied=B (차량 번호는 출력하지 않는다)"""
     extra = ""
     if w.occupied_nodes:
         extra += f" occupied={','.join(w.occupied_nodes)}"

@@ -18,7 +18,8 @@ from tests.ui.test_wizard_screen import msg, needs_node, run_js
 # ---- contract ------------------------------------------------------------------
 
 def test_exit_count_round_trips_and_defaults_to_unknown():
-    m = replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 3, 0, 3, "q1", ("q1_yes",), exit_count=2))
+    m = replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 3, 0, 2, "exit_check", ("exited", "home"),
+                                                                    exit_count=2))
     assert from_json(to_json(m)).wizard.exit_count == 2
     o = json.loads(to_json(msg("yellow", "CHECKING", "Q1")))
     del o["wizard"]["exit_count"]                                     # 예전 C: 필드 없음 -> 모름
@@ -31,14 +32,14 @@ def test_exit_count_round_trips_and_defaults_to_unknown():
 
 @needs_node
 def test_js_shows_exit_count_only_when_known_and_on_session_screens():
-    q1 = json.loads(open("web/screen/samples/wizard_q1.json", encoding="utf-8").read())
+    q1 = json.loads(open("web/screen/samples/wizard_welcome.json", encoding="utf-8").read())   # 인사 화면, 2명
     out = run_js(f"""
       const q1 = {json.dumps(q1)};
       out.valid = S.validate(q1);
       out.q1 = S.exitCountText(q1.wizard);
       out.standby = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "STANDBY" }}));
-      out.detecting = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "DETECTING" }}));
-      out.admin_wait = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "ADMIN_WAIT" }}));
+      out.detecting = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "ANALYZING" }}));
+      out.admin_wait = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "MANAGER" }}));
       out.unknown = S.exitCountText(Object.assign({{}}, q1.wizard, {{ exit_count: null }}));
       out.zero = S.exitCountText(Object.assign({{}}, q1.wizard, {{ exit_count: 0 }}));
       const bad = JSON.parse(JSON.stringify(q1)); bad.wizard.exit_count = "2";
@@ -47,9 +48,9 @@ def test_js_shows_exit_count_only_when_known_and_on_session_screens():
       out.neg = S.validate(neg);
     """)
     assert out["valid"] is None
-    assert out["q1"] == "출입문 하차 감지 2명 (참고)"                  # 예시 wizard_q1은 2명
+    assert out["q1"] == "출입문 하차 감지 2명 (참고)"                  # 예시 wizard_welcome은 2명
     assert out["standby"] == out["detecting"] == out["unknown"] == ""    # 모름은 0명이 아니다: 표시 안 함
-    assert out["admin_wait"] == "출입문 하차 감지 2명 (참고)"            # 관리자 확인 대기에서도 본다
+    assert out["admin_wait"] == "출입문 하차 감지 2명 (참고)"            # 관리자 호출 완료 화면에서도 본다
     assert out["zero"] == "출입문 하차 감지 0명 (참고)"
     assert out["bad"] == out["neg"] == "wizard.exit_count"
 
@@ -99,7 +100,7 @@ def test_hub_puts_rgb_exit_count_on_the_wizard_after_touch():
     beat(6)                                                           # 차에서 2명 내림 (터치 전)
     assert hub.queue_action("start", hub.wizard.token) is not None   # 화면 터치 (다음 tick에 처리)
     v = beat(6)
-    assert v.wizard.step.value == "Q1" and v.wizard.exit_count == 2
+    assert v.wizard.step.value == "WELCOME" and v.wizard.exit_count == 2
 
 
 def test_hub_without_exit_nodes_never_sets_exit_count():

@@ -4,19 +4,19 @@
     python -m psafe.tools.fake_wizard --wifi field    (현장 Wi-Fi 지연 흉내: 한 방향 0.3~0.6초, 왕복 약 0.8초)
     브라우저: http://127.0.0.1:8080/     Pi D: python3 deploy/pi_d/app_kiosk.py --server http://<이 PC IP>:8080
 
-화면을 눌러 시작(대기 화면 -> Q1)한 뒤 버튼으로 Q1·Q2를 진행하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
+화면을 두 번 눌러 분석을 시작(대기 -> 인사 -> 분석)하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
 노드는 UDP 보고(Report)만 흉내 내고, 나머지는 실기와 같은 코드가 돈다:
 
     [키] 가짜 노드 -> 모의 네트워크(지연) -> 실제 Hub(수신·왕복 시간·Aggregator·WizardFSM)
          -> 실제 상태 서버(/api/events, POST /api/wizard/*) -> 화면 · Pi D
 
-    키   카메라가 보는 것                       Q1 '예'를 누르면
-    1    모두 비어 있음                         약 2초 뒤 초록 -> "주차하시겠습니까?"
-    2    B(실내)가 사람 1명                      빨강 "무언가 감지되었습니다" (감지: B)
-    3    RGB(외부)가 사람 1명 (화면 앞 이용자 등)    빨강 (RGB roi에서 화면 앞 자리를 빼야 하는 이유)
+    키   카메라가 보는 것                       분석(ANALYZING)을 시작하면
+    1    모두 비어 있음                         3초 뒤 초록 SAFE -> 차량 번호 입력
+    2    B(실내)가 사람 1명                      노랑 WARNING + 사진 배너 -> Q1 (감지: B)
+    3    RGB(외부)가 사람 1명 (화면 앞 이용자 등)    노랑 WARNING (RGB roi에서 화면 앞 자리를 빼야 하는 이유)
     4    A 카메라 고장 (가림·암전)               약 2초 뒤 빨강 "확인할 수 없습니다" (B·RGB 답을 기다린 뒤)
     5    RGB 무응답 (Wi-Fi 끊김)                 8초 뒤 빨강 "확인할 수 없습니다" (확인 불가: RGB)
-    6    A가 느림 (10장 확인에 5초)               5초 뒤 초록
+    6    A가 느림 (10장 확인에 5초)               5초 뒤 초록 SAFE
     w    현장 Wi-Fi 지연 켜기/끄기
     0    C 멈춤/재개 (판정이 멈춘 상황)           화면이 1초 뒤 스스로 빨강 "연결이 끊겼습니다"
     h 도움말 · q 종료
@@ -107,7 +107,7 @@ def hub_config(bind: str, static_dir: str) -> dict:
             "node": "C", "bind": f"{HUB_ADDR[0]}:{HUB_ADDR[1]}",
             "nodes": [{"name": n, "address": f"{a[0]}:{a[1]}"} for n, a in NODE_ADDRS.items()],
             "heartbeat_ms": 200, "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-            "wizard": {"enabled": True, "max_retries": 3, "input_timeout_s": 30.0},
+            "wizard": {"enabled": True, "max_retries": 2, "analysis_s": 3.0, "input_timeout_s": 30.0},
         },
         "outputs": [{"name": "console", "options": {}},
                     {"name": "state_server", "options": {"bind": bind, "static_dir": static_dir}}],

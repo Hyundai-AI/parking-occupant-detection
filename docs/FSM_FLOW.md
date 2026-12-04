@@ -9,15 +9,15 @@
 
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
-| 구현됨 | 시작·재검사 | 현장은 대기 화면(STANDBY)에서 시작하고 터치하면 Q1이다(`start_screen: true`). `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 Q1 ‘예’ 또는 경고 화면의 재검사에서 이전 결과를 비우고 새 `confirm_id`를 발급한다. Q1 ‘아니오’는 STAY로 간다 |
-| 구현됨(PR #33) | 검사 1회 | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 사람 감지가 우선이다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`면 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고(`occupied`·`fault`는 받음), 답이 부족하면 확인 불가다 |
-| 구현됨(PR #33) | 실패·취소·SOS | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 세고, 최초 검사를 포함한 연속 실패가 한도에 닿으면 `CALL_ADMIN`으로 간다. `handle()`은 경고의 취소나 관리자 초기화에서 Q1으로 복귀시키고, SOS에서 관리자 호출 상태(`CALL_ADMIN`)로 전환한다 |
-| 구현됨 | 결과 고정·허가 | 검사 완료 때 `confirm_id`를 해제하고 결과를 유지한다. Q2 ‘예’로만 `PERMIT`(주차 안내 3단계)에 진입하고, 안내가 끝나면 대기 화면이다. Q2 ‘아니오’는 Q3(취소 확인)이다. 무조작 제한 시각에 도착한 입력은 받지 않는다(`_expire()`를 입력 처리 전에도 적용) |
-| 범위 밖(팀 결정) | Q2 근거 재검증·재진입 감지 | `PASS_Q2`와 `PERMIT` 도중에는 노드 상태가 달라져도 검사 결과를 유지한다. Q2 수락 시 근거를 다시 확인하지 않는다(DEC-013) |
-| 구현 전 | 이용자 이탈 감지 | 이용자 이탈에 따른 대기 복귀는 후속 항목이다(DEC-013) |
-| 구현됨 | 미완료 세션 잠금 | `wizard.lock_unclosed`(기본 끔, 현장 켬). 화면 터치부터 잠그고, 무조작 시간 초과는 대기 화면 대신 `ADMIN_WAIT(unclosed_loop)`로 간다. 해제는 주차·취소 안내 완료, ADMIN_WAIT [처음으로 (시연용)], 관리자 초기화다. 아래 "미완료 세션 잠금" 절과 [SCENARIOS.md](SCENARIOS.md) M12·I10·E16 |
+| 구현됨 | 시작·분석 (2026-12-04 흐름) | 대기 화면(STANDBY) 터치 1 → 인사 화면(WELCOME, 노드 기동) → 터치 2 → `ANALYZING`. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 터치 2, Q1 "하차했습니다", 확인 불가의 "다시 확인"에서 이전 결과를 비우고 새 `confirm_id`를 발급한다 |
+| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 즉시 사람 감지다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`이고 **시작부터 `analysis_s`(3초)가 지났으면** 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
+| 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 센다. 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다 |
+| 구현됨 | 통과·입고·허가 | `SAFE`(3초) → `INBOUND` 차량 번호 입력. 형식이 맞는 번호를 받으면 입고 진행 안내(`reason` `inbound_go`) 동안만 허가하고, 3초 뒤 대기 화면이다 |
+| 구현됨 | 무조작·SOS | WELCOME · Q1 · WARN_UNKNOWN 무조작 30초, INBOUND 60초 → 대기 화면. 화면 위 SOS는 대기 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`은 어디서든 대기 화면. 미완료 세션 잠금(`lock_unclosed`)은 이 흐름에서 뺐다 |
+| 범위 밖(팀 결정) | 통과 뒤 재진입 감지 | `SAFE`·`INBOUND` 도중에는 노드 상태가 달라져도 분석 결과를 유지한다(DEC-013) |
 | 구현됨 | 통과 전 관문 (`pass_gate`) | 확장 훅. 기본 None. 모든 노드가 `empty`여도 훅이 사유를 돌려주면 `WARN_UNKNOWN`(그 사유)이다. 실패 횟수·관리자 호출은 기존 규칙 그대로. v3 진입 확인이 쓴다(아래 "v3 진입 확인") |
-| 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 검사 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 검사 사진만 메모리에 두고, `WARN_OCCUPIED`·`CALL_ADMIN` 화면에 표시한다. 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
+| 구현됨 | 탐지 근거 사진 | 노드의 `node/evidence.py`가 분석 답이 `occupied`가 된 프레임의 감지 박스만 잘라 C에 HTTP로 올린다. C의 `hub/evidence.py`가 `WizardFSM.evidence_id`의 사진만 메모리에 두고, `WARNING`·`Q1`·`ALERT`·`MANAGER` 화면에 표시한다. 판정에는 쓰지 않는다(SCENARIOS E12·E14) |
+| 구현됨(장치 연동 전) | 조명 (ESP32) | `WizardFSM.light_on`: ANALYZING · WARNING · Q1 · WARN_UNKNOWN · ALERT에서 켬. Hub가 값이 바뀔 때 `hub/light.py`의 장치에 보낸다. ESP32 HTTP 규격은 구현 예정이라 지금은 `NoLight`(아무것도 안 함) |
 | 구현 전 | 차량 내부 가시성 | 전체 화면 밝기는 `node/health.py`에서 검사한다. 창문 국소 선팅·가림 판별은 남아 있다(SCENARIOS E10) |
 
 #### 위저드 상태 전이 (`hub/wizard.py` `WizardFSM`)
@@ -25,88 +25,57 @@
 ```mermaid
 stateDiagram-v2
     [*] --> STANDBY
-    STANDBY --> Q1: 화면 터치 (노드 기동)
-    Q1 --> STAY: 아니오
-    STAY --> STANDBY: 처음으로 (잠금 중이면 Q1)
-    Q1 --> DETECTING: 예 (새 confirm_id 발급)
-    DETECTING --> PASS_Q2: 모든 노드 empty + 통과 관문 통과
-    DETECTING --> WARN_OCCUPIED: 한 노드라도 occupied
-    DETECTING --> WARN_UNKNOWN: fault · 시간 초과 · 통과 관문 사유
-    DETECTING --> CALL_ADMIN: 연속 실패 max_retries회
-    WARN_OCCUPIED --> DETECTING: 다시 검사
-    WARN_UNKNOWN --> DETECTING: 다시 검사
-    WARN_OCCUPIED --> STAY: 아니오
-    WARN_UNKNOWN --> STAY: 아니오
-    PASS_Q2 --> PERMIT: 예 (주차)
-    PASS_Q2 --> Q3: 아니오
-    Q3 --> CANCELLED: 예 (취소)
-    Q3 --> Q1: 아니오
-    PERMIT --> STANDBY: 주차 안내 완료 (잠금 해제)
-    CANCELLED --> STANDBY: 취소 안내 완료 (잠금 해제)
-    CALL_ADMIN --> ADMIN_WAIT: 관리자 호출
-    CALL_ADMIN --> STANDBY: 처음으로 (잠금 중에는 없음)
-    ADMIN_WAIT --> STANDBY: 처음으로 (시연용, 잠금 해제)
-    note right of ADMIN_WAIT
-        SOS 버튼은 어느 단계에서든 여기로 온다
+    STANDBY --> WELCOME: 화면 터치 1 (노드 기동)
+    WELCOME --> ANALYZING: 화면 터치 2 (새 confirm_id, 조명 켬)
+    ANALYZING --> SAFE: 3대 모두 3초 동안 미검출 + 통과 관문 통과
+    ANALYZING --> WARNING: 1차 감지
+    ANALYZING --> WARN_UNKNOWN: 1차 fault · 시간 초과 · 통과 관문 사유
+    ANALYZING --> ALERT: 감지·확인 불가 max_retries(2)회째
+    SAFE --> INBOUND: 3초 (조명 끔)
+    INBOUND --> STANDBY: 번호 입력 → 입고 진행 안내(허가) 3초 / 무조작 60초
+    WARNING --> Q1: 3초
+    Q1 --> ANALYZING: 하차했습니다
+    Q1 --> STANDBY: 첫 화면으로 / 무조작 30초
+    WARN_UNKNOWN --> ANALYZING: 다시 확인
+    WARN_UNKNOWN --> STANDBY: 첫 화면으로 / 무조작 30초
+    WELCOME --> STANDBY: 무조작 30초
+    ALERT --> MANAGER: 5초 (시연용 호출 완료, 조명 끔)
+    MANAGER --> STANDBY: 5초
+    note right of ALERT
+        SOS 버튼은 대기 화면을 뺀 어느 단계에서든 여기로 온다
         admin_reset은 어디서든 STANDBY로
-        잠금 중 무조작 시간 초과도 여기로 (unclosed_loop)
     end note
 ```
 
-- 무조작 시간 초과(`input_timeout_s`, 단계 진입 시각 기준)는 Q1·STAY·PASS_Q2·Q3에만 있다. 잠금이 없으면 대기 화면, 잠금 중이면 `ADMIN_WAIT(unclosed_loop)`이다. 경고·관리자 단계에는 시간 초과가 없다.
 - 노드 기동(`nodes_active`)은 STANDBY에서만 거짓이다. A·B는 이 동안 추론을 쉰다(RGB는 하차 계수 때문에 계속 추론). v3 진입 확인은 N을 세는 동안만 대기 중에도 노드를 깨운다.
-- 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 검사 결과와 시간 경과를 본다. 둘 다 시간 제한 전이(`_expire()`)를 먼저 적용하므로, 제한 시각에 도착한 입력은 바뀐 화면 토큰 때문에 버려진다. 화면 토큰이 바뀐 뒤 도착한 입력은 버린다.
+- 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 분석 결과와 시간 경과를 본다. 둘 다 시간 제한 전이(`_expire()`)를 먼저 적용하므로, 제한 시각에 도착한 입력은 바뀐 화면 토큰 때문에 버려진다.
 - 실패 횟수는 감지와 확인 불가(통과 관문 사유 포함)를 함께 센다. 통과하거나 처음으로 돌아가면 0이 된다.
-- `PASS_Q2`·`PERMIT` 동안은 판정을 EMPTY로 고정한다. 이때 사람이 다시 보여도 반영하지 않는다(범위 밖, DEC-013).
-- 허가(`permit`)는 `PERMIT` 상태일 때만 참이다.
-- `start_screen: false`면 STANDBY를 쓰지 않고 Q1이 시작·복귀 지점이다(Q1에는 시간 초과 없음).
-
-#### 미완료 세션 잠금 (`lock_unclosed`, 2026-12-03)
-
-`WizardFSM`에 단계를 더하지 않고 플래그 `locked` 하나를 둔다. `start`에서 `cfg.lock_unclosed` 값으로 켜고, `_reset()`에서만 끈다.
-
-| # | 상황 | 잠금 없음 (기존) | 잠금 중 |
-|---|---|---|---|
-| T1 | 대기 화면 터치 | Q1 | Q1 + 잠금 |
-| T3 | 무조작 시간 초과 (Q1·STAY·PASS_Q2·Q3, 단계 진입 시각 기준) | 대기 화면 | `_end_session()` → `ADMIN_WAIT(unclosed_loop)` |
-| T4 | STAY [처음으로] | 대기 화면 | Q1 |
-| T5 | CALL_ADMIN 버튼 | 관리자 호출 / 처음으로 | 관리자 호출만. `home`은 `handle()`에서도 거부 |
-| T6 | ADMIN_WAIT 버튼 | 처음으로 (시연용) → 대기 화면 | **같다** (원래 설계 유지). 누르면 잠금 해제 + 대기 화면 |
-| T7 | 주차 안내 완료 · 취소 안내 완료 · ADMIN_WAIT 처음으로 · `admin_reset` | 대기 화면 | 대기 화면 + 잠금 해제 (`_reset()`을 부르는 곳은 이 넷과 잠금 없을 때의 경로뿐) |
-
-- `ADMIN_WAIT(unclosed_loop)`에서 SOS를 눌러도 사유를 덮어쓰지 않는다(기존 `if self.current != ADMIN_WAIT`).
-- 화면 계약·`runner.py`·`app.js`는 바꾸지 않았다. 버튼은 C가 보낸 `actions`만 그리고, 사유는 자유 문자열이다.
-- 차량 신호로 잠금을 자동으로 푸는 전이(유령 터치 해제)는 넣지 않았다(설계 초안의 T2. 그래서 표에 T2가 없다. SCENARIOS E16).
-- `lock_unclosed`는 `start_screen: true`가 필요하다(설정 검사와 `WizardFSM` 생성자 둘 다).
-- 해제: 화면의 ADMIN_WAIT [처음으로]. 화면을 쓸 수 없으면 `PSAFE_C_IP=<C_IP> deploy/run.sh reset`.
-- STAY의 `home`은 잠금 중 Q1로, ADMIN_WAIT의 `home`은 잠금 중에도 `_reset()`이다(`handle()`의 HOME 분기가 `self.current`로 구분).
+- `SAFE`·`INBOUND` 동안은 판정을 EMPTY로 고정한다. `WARNING`·`Q1`·`WARN_UNKNOWN`은 분석 결과로 고정한다.
+- 허가(`permit`)는 `INBOUND`에서 번호를 입력한 뒤(`inbound_go`)에만 참이다. 차량 번호는 그 안내 문구에만 쓰고 기록하지 않는다.
 
 #### 위저드 용어표
 
-문서는 아래 이름을 쓴다. 코드 이름은 `common/verdict.py`의 `WizardStep`, 화면 문구는 `web/screen/app.js`에서 온다(아래 제목은 요약). 버튼 열은 위저드 패널 기준이다. 상단 SOS는 별도 버튼이다.
+문서는 아래 이름을 쓴다. 코드 이름은 `common/verdict.py`의 `WizardStep`, 화면 문구는 `ui/output_fsm.py`·`web/screen/app.js`에서 온다. 버튼 열은 위저드 패널 기준이다. 상단 SOS·도움말은 별도 버튼이다.
 
 | 코드 | 문서 용어 | 색 | 화면 제목 | 버튼 |
 |---|---|---|---|---|
-| `STANDBY` | 대기 화면 | 꺼짐 | 로고 + 화면을 눌러 시작 | (화면 터치) |
-| `Q1` | Q1 | 노랑 | 사람이 모두 내렸습니까? | 예, 모두 내렸습니다 / 아니오 |
-| `STAY` | 이용 불가 안내 | 노랑 | 사람이 있으면 이용할 수 없습니다 | 처음으로 |
-| `DETECTING` | 검사 중 | 노랑 | 차량 내부를 확인하고 있습니다 | (없음) |
-| `PASS_Q2` | 통과 (Q2) | 초록, 허가 없음 | 사람이 감지되지 않았습니다 / 주차하시겠습니까? | 예 / 아니오 |
-| `Q3` | 취소 확인 | 노랑 | 정말 주차를 취소하시겠습니까? | 예 / 아니오 |
-| `PERMIT` | 주차 진행 | 초록, 모의 허가 | 빈 공간 탐색 → {구역}으로 진행 → 주차 완료 (`parking_step_s` 간격) | (없음) |
-| `CANCELLED` | 취소 안내 | 노랑 | 주차를 취소하였습니다 (`notice_s`) | (없음) |
-| `WARN_OCCUPIED` | 사람 감지 | 빨강 | 차량 안에서 무언가 감지되었습니다 | 확인했습니다 · 다시 검사 / 취소 |
-| `WARN_UNKNOWN` | 확인 불가 | 빨강 | 차량 내부를 확인할 수 없습니다 | 다시 검사 / 취소 |
-| `CALL_ADMIN` | 관리자 호출 | 빨강 | SOS 관리자 호출하시겠습니까? | 예 / 처음으로 (잠금 중에는 예만) |
-| `ADMIN_WAIT` | 관리자 확인 대기 | 빨강 | 관리자 확인 대기 | 처음으로 (시연용) |
+| `STANDBY` | 대기 화면 | 꺼짐 | 로고 + 화면을 터치하면 시작합니다 | (화면 터치) |
+| `WELCOME` | 인사 화면 | 꺼짐 | 안녕하세요. 멈춰 솔루션입니다 | AI 분석 시작 (화면 터치도 됨) |
+| `ANALYZING` | 분석 중 | 노랑 | 잔류인원 감지 AI 분석중입니다 | (없음) |
+| `SAFE` | 사람 없음 | 초록, 허가 없음 | 사람이 감지되지 않았습니다! | (없음, 3초) |
+| `INBOUND` | 입고 | 초록 (번호 입력 뒤 허가) | 차량 번호를 입력해 주세요 → {번호} 입고를 진행합니다 | 번호 키패드 · 입고 |
+| `WARNING` | 하차 확인 경고 | 노랑 | 입고 전 모든 사람의 하차를 확인해주십시오 | (없음, 3초) |
+| `Q1` | 하차 확인 | 노랑 | 사람이 전부 하차했나요? | 하차했습니다 / 첫 화면으로 |
+| `WARN_UNKNOWN` | 확인 불가 | 빨강 | 내부를 확인할 수 없습니다 | 예, 다시 확인합니다 / 첫 화면으로 |
+| `ALERT` | 관리자 호출 (시연용) | 빨강 | 관리자 호출중입니다 | (없음, 5초) |
+| `MANAGER` | 호출 완료 | 빨강 | 관리자 호출 완료 | (없음, 5초) |
 
-- **검사·재검사**는 위저드의 검사 1회를 말한다. **재확인**은 위저드를 끈 자동 모드(`config/hub_c.yaml`)의 `confirm_id` 확인에만 쓴다. 메커니즘(`confirm_id`, `Report.confirm`)은 같다.
-- `IDLE`·`CONFIRMED`는 위저드를 끈 이전 모드의 출력 상태다(§2). `display.level`의 `IDLE`은 초록 표시 단계 이름이다. 위저드의 대기 단계 이름이 `STANDBY`인 이유는 이 `IDLE`과 섞이지 않게 하기 위해서다.
-- 관리자 호출 조건(현재 구현: 사람 감지·확인 불가 합산 연속 `max_retries`회, 또는 SOS)은 TODO(미확정)다.
+- **분석·재분석**은 위저드의 분석 1회를 말한다. **재확인**은 위저드를 끈 자동 모드(`config/hub_c.yaml`)의 `confirm_id` 확인에만 쓴다. 메커니즘(`confirm_id`, `Report.confirm`)은 같다.
+- `IDLE`·`CONFIRMED`는 위저드를 끈 이전 모드의 출력 상태다(§2). 위저드의 대기 단계 이름이 `STANDBY`인 이유는 이 `IDLE`과 섞이지 않게 하기 위해서다.
 
 `node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 처음 받을 때만 RTT와 근거 나이 상한을 확인한다(받은 뒤에는 나이로 다시 무효로 만들지 않는다: P4 방지). 저장한 `empty`는 매 틱 다시 확인해, 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 대해 `empty`가 아닌 답(예: 재부팅 뒤 `pending`)을 보내면 버린다. 끊긴 동안 본 것을 C가 알 수 없기 때문이다. 그 노드는 새 `empty`를 보내야 통과 조건을 채운다. `node_timeout_ms`보다 짧은 끊김은 마지막 보고가 남아 있어 영향이 없다. `occupied`·`fault`는 막는 쪽이라 그대로 유지한다(저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않고 `occupied`로만 바뀐다). `node_timeout_ms`보다 짧은 끊김 동안 그 노드에 사람이 들어왔는데 다른 노드가 먼저 모두 답하면 통과할 수 있는 틈은 남는다(완화: Wi-Fi 절전 끄기 후 `node_timeout_ms` 축소). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다.
 
-현장 잠정값(`config/field/hub_c.yaml`)은 `max_retries: 3`(최초 포함 실패 3회, 재검사 2회), `input_timeout_s: 30.0`(Q1·STAY·PASS_Q2·Q3 진입부터), `parking_step_s: 3.0`, `notice_s: 3.0`, `lock_unclosed: true`, `confirm_timeout_s: 8.0`이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
+현장 잠정값(`config/field/hub_c.yaml`)은 `max_retries: 2`(1차 경고 뒤 재분석 1회), `analysis_s: 3.0`, `input_timeout_s: 30.0`(WELCOME·Q1·WARN_UNKNOWN), `inbound_timeout_s: 60.0`, `notice_s: 3.0`, `alert_s: 5.0`, `manager_s: 5.0`, `confirm_timeout_s: 8.0`이다. 검사 프레임과 통신 수치는 [COMM_PROTOCOL.md §9.2](COMM_PROTOCOL.md#92-c--카메라-pi-검사-근거-교환), 실측 과제는 [SCENARIOS.md §5~6](SCENARIOS.md#5-수치)을 본다.
 
 ### 하차 인원과 측면 인원 (표시 전용, `psafe` + `psafe_v2`)
 
@@ -156,17 +125,17 @@ stateDiagram-v2
     end note
 ```
 
-통과 관문(`psafe_v3/extension.py` `EntryExtension.gate`, `WizardFSM.pass_gate`에 연결): 검사에서 모든 노드가 `empty`일 때만 묻고, 재검사마다 다시 묻는다.
+통과 관문(`psafe_v3/extension.py` `EntryExtension.gate`, `WizardFSM.pass_gate`에 연결): 분석에서 모든 노드가 `empty`일 때만 묻고, 재분석마다 다시 묻는다.
 
 | 조건 (위에서부터) | 결과 | 사유 |
 |---|---|---|
 | N 모름 (COUNTED가 아님) | WARN_UNKNOWN | `occupants_unverified` |
 | M 모름 (RGB 무응답·끊김) | WARN_UNKNOWN | `exit_count_unknown` |
 | N ≠ M | WARN_UNKNOWN | `occupant_mismatch` |
-| N = M | PASS_Q2 | — |
+| N = M | SAFE | — |
 
 - 남은 사람이 늦게 내려 RGB가 세면 재검사에서 N = M이 되어 풀린다. "비어 있음" 검사만으로는 풀리지 않는다(닫힌 선팅 창문 너머는 비어 보이기 때문).
-- 실패 3회면 기존 규칙대로 관리자 호출이다.
+- 감지·확인 불가 합산 `max_retries`(현장 2)회째면 관리자 호출(ALERT, 시연용)이다.
 - N 합치기는 `sum`이다. 적게 세면 남은 사람이 있어도 N = M으로 통과할 수 있어서, 많이 세는 쪽(막히는 쪽)을 택했다. N = 0은 확정하지 않는다.
 
 ---
@@ -216,7 +185,7 @@ stateDiagram-v2
 | ⑤ | 화면 수신 | D (화면 실행기가 띄운 웹 화면) | `web/screen/app.js` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
 | ⑦ | 신호등 | D | **GPIO LED** `ui/gpio_led.py` `LedSink` (+ `deploy/pi_d/output_runner.py` `RedHold`) | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다 |
-| W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · Q1 · STAY · DETECTING · PASS_Q2 · Q3 · PERMIT · CANCELLED · WARN_OCCUPIED · WARN_UNKNOWN · CALL_ADMIN · ADMIN_WAIT (+ 잠금 플래그) | 현장 흐름. 위 "위저드 상태 전이" |
+| W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · WELCOME · ANALYZING · SAFE · INBOUND · WARNING · Q1 · WARN_UNKNOWN · ALERT · MANAGER | 현장 흐름. 위 "위저드 상태 전이" |
 | V2 | 하차 장면 동결 | A·B | `psafe_v2/recording/trigger.py` `FreezeTrigger` | 판단 보류 · 대기 · 세션 (FIRST · SECOND 동결) | 녹화 버퍼를 언제 잘라 분석할지 |
 | V3 | 진입 확인 | C | `psafe_v3/entry.py` `EntryFSM` | IDLE · ARRIVED · PROMPT · COUNTING · COUNTED · UNVERIFIED | 탑승 인원 N. 통과 관문 N = M |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:196` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
@@ -384,7 +353,7 @@ EXP-016에서 `INSPECTING` 진입을 관찰했다. 오전 6회와 오후 시연�
 
 #### 확인한 구현 규칙
 
-- **허가 검사** — C의 `OutputFsm.step()`이 `Verdict.safe`와 출력 상태로 `signal.permit`을 정한다. D의 `contract.py`·`app.js`는 초록·`EMPTY` 조건에 더해 위저드 허가가 `PERMIT`인지 검사한다.
+- **허가 검사** — C의 `OutputFsm.step()`이 `Verdict.safe`와 출력 상태로 `signal.permit`을 정한다. D의 `contract.py`·`app.js`는 초록·`EMPTY` 조건에 더해 위저드 단계가 `INBOUND`(번호 입력 뒤)인지 검사한다.
 - **재시작 구분** — UDP는 `boot`로 상대 재시작을 구분한다. 노드별 최근 이전 `boot` 8개를 거부한다. UDP `seq` 범위는 0~`2^53−1`이다. C의 Control `seq`와 최초 `confirm_id`는 임의 값으로 시작한다.
 - **멈춘 worker** — 보고 직전 `expire_decision`이 600 ms 넘은 판단을 FAULT로 바꾸고, 재확인 답도 fault로 바꾼다.
 - **시계 차이** — 보드끼리 시각을 비교하지 않는다. 근거 나이 = 카메라가 잰 나이 + 왕복 시간 + C가 받은 뒤 지난 시간 (모두 각자 시계의 길이).

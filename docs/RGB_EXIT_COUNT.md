@@ -16,7 +16,7 @@ C (hub/exit_count.py)
   (앞 세션 끝 이전은 앞 차량의 하차: 다음 차량에 더하지 않는다)
   -> 상태 JSON wizard.exit_count (모르면 null)
 D (web/screen/app.js)
-  Q1·STAY·PASS_Q2·WARN_OCCUPIED·WARN_UNKNOWN·CALL_ADMIN·ADMIN_WAIT 에서 "출입문 하차 감지 N명 (참고)". null이면 표시 안 함
+  WELCOME·SAFE·WARNING·Q1·WARN_UNKNOWN·ALERT·MANAGER 에서 "출입문 하차 감지 N명 (참고)". null이면 표시 안 함
 ```
 
 "모름(null)"은 0명이 아니다. 이럴 때 null: RGB 무응답, exit_tracker 꺼짐, 센 구간 안에 RGB 재부팅(누적값 초기화).

@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 205,
+  "seq": 206,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "WARN_OCCUPIED",
+  "state": "INBOUND",
   "display": {
-    "level": "BLOCKED",
-    "color": "red",
-    "title": "사람이 감지되었습니다!",
-    "message": "승강기 이용을 중단합니다.",
-    "action": "check_inside"
+    "level": "IDLE",
+    "color": "green",
+    "title": "12가3456 입고를 진행합니다",
+    "message": "차량에서 떨어져 주십시오.",
+    "action": null
   },
   "voice": {
-    "name": "occupied",
-    "seq": 1
+    "name": null,
+    "seq": 0
   },
   "signal": {
-    "light": "red",
-    "permit": false
+    "light": "green",
+    "permit": true
   },
   "verdict": {
-    "kind": "OCCUPIED",
-    "reason": "person_B"
+    "kind": "EMPTY",
+    "reason": "inbound_go"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "OCCUPIED",
-      "count": 1,
-      "reason": "person_in_roi",
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,25 +52,21 @@
     }
   ],
   "estimate": {
-    "interior": 1,
+    "interior": 0,
     "exterior": 0
   },
   "wizard": {
-    "step": "WARN_OCCUPIED",
+    "step": "INBOUND",
     "token": 7,
-    "failures": 1,
-    "max_retries": 3,
-    "reason": "person_B",
-    "actions": [
-      "recheck",
-      "q1_no"
-    ],
-    "occupied_nodes": [
-      "B"
-    ],
+    "failures": 0,
+    "max_retries": 2,
+    "reason": "inbound_go",
+    "actions": [],
+    "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],
     "exit_count": null,
-    "exit_gap": null
+    "exit_gap": null,
+    "plate": "12가3456"
   }
 }

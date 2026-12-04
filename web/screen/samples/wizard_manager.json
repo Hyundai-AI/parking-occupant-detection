@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 204,
+  "seq": 211,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "PERMIT",
+  "state": "MANAGER",
   "display": {
-    "level": "IDLE",
-    "color": "green",
-    "title": "A1 구역으로 주차 진행하겠습니다",
-    "message": "차량에서 떨어져 주십시오.",
-    "action": null
+    "level": "BLOCKED",
+    "color": "red",
+    "title": "관리자 호출 완료",
+    "message": "처음 화면으로 돌아갑니다.",
+    "action": "call_admin"
   },
   "voice": {
     "name": null,
     "seq": 0
   },
   "signal": {
-    "light": "green",
-    "permit": true
+    "light": "red",
+    "permit": false
   },
   "verdict": {
-    "kind": "EMPTY",
-    "reason": "parking_go"
+    "kind": "OCCUPIED",
+    "reason": "manager"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "CLEAR",
-      "count": 0,
-      "reason": "clear",
+      "state": "OCCUPIED",
+      "count": 1,
+      "reason": "person_in_roi",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,17 +52,19 @@
     }
   ],
   "estimate": {
-    "interior": 0,
+    "interior": 1,
     "exterior": 0
   },
   "wizard": {
-    "step": "PERMIT",
+    "step": "MANAGER",
     "token": 7,
-    "failures": 0,
-    "max_retries": 3,
-    "reason": "parking_go",
+    "failures": 2,
+    "max_retries": 2,
+    "reason": "manager",
     "actions": [],
-    "occupied_nodes": [],
+    "occupied_nodes": [
+      "B"
+    ],
     "unknown_nodes": [],
     "evidence": [],
     "exit_count": null,

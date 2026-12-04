@@ -1,13 +1,13 @@
 {
   "v": 1,
-  "seq": 211,
+  "seq": 201,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "CANCELLED",
+  "state": "WELCOME",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "주차를 취소하였습니다",
-    "message": "감사합니다.",
+    "level": "OFF",
+    "color": "off",
+    "title": "안녕하세요.",
+    "message": "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
     "action": null
   },
   "voice": {
@@ -15,12 +15,12 @@
     "seq": 0
   },
   "signal": {
-    "light": "yellow",
+    "light": "off",
     "permit": false
   },
   "verdict": {
     "kind": "CHECKING",
-    "reason": "cancelled"
+    "reason": "welcome"
   },
   "nodes": [
     {
@@ -56,16 +56,18 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "CANCELLED",
+    "step": "WELCOME",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
-    "reason": "cancelled",
-    "actions": [],
+    "max_retries": 2,
+    "reason": "welcome",
+    "actions": [
+      "analyze"
+    ],
     "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],
-    "exit_count": null,
+    "exit_count": 2,
     "exit_gap": null
   }
 }

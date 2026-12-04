@@ -58,8 +58,9 @@ log = logging.getLogger("psafe.ui.state_server")
 MAX_BODY_BYTES = 4096
 # token 없이 받는 동작: 어느 화면에서 눌러도 결과가 같고 허가를 내지 않는다 (I8)
 TOKEN_OPTIONAL = frozenset({"sos", "admin_reset"})
-# Hub.submit_action(action, token) -> True(받음) / False(무시) / None(처리 못함). hub를 import하지 않게 함수로 받는다
-SubmitAction = Callable[[str, int | None], bool | None]
+# Hub.submit_action(action, token[, plate=...]) -> True(받음) / False(무시) / None(처리 못함).
+# hub를 import하지 않게 함수로 받는다. plate는 inbound(차량 번호 입력)일 때만 넘긴다 (기록하지 않는다)
+SubmitAction = Callable[..., bool | None]
 # EvidenceStore.put(confirm_id, node, index, jpeg) -> "ok" | 거부 사유, .get(confirm_id, node, index) -> jpeg | None
 PutEvidence = Callable[[int, str, int, bytes], str]
 GetEvidence = Callable[[int, str, int], bytes | None]
@@ -105,7 +106,7 @@ def _wizard(v: Verdict | None) -> WizardMsg | None:
     recap = None if summary is None else RecapMsg(summary[0], tuple(f"{RECAP_PREFIX}{p}" for p in summary[1]))
     return WizardMsg(w.step.value, w.token, w.failures, w.max_retries, w.reason,
                      w.actions, w.occupied_nodes, w.unknown_nodes, photos, w.exit_count, recap, w.exit_gap,
-                     w.occupant_count, w.entry)
+                     w.occupant_count, w.entry, w.plate)
 
 
 def _evidence_key(path: str) -> tuple[int, str, int] | None:
@@ -320,6 +321,13 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
                 # WizardFSM은 token=None을 '확인 생략'(관리 도구용)으로 받는다. 화면 버튼 경로로는 들어가지 않게 막는다
                 self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "missing_token"})
                 return
+            if action == "inbound":
+                plate = body.get("plate")
+                if not isinstance(plate, str):
+                    self._json(HTTPStatus.BAD_REQUEST, {"accepted": False, "reason": "missing_plate"})
+                    return
+                self._submit(action, token, plate)            # 형식 검사는 WizardFSM이 한다 (틀리면 accepted false)
+                return
             self._submit(action, token)
 
         def _evidence_post(self, path: str):
@@ -412,9 +420,10 @@ def _handler(server: StateServer) -> type[BaseHTTPRequestHandler]:
             else:
                 self._send(HTTPStatus.OK, data, "image/jpeg", cache="no-store")   # 개인정보: 브라우저에 남기지 않는다
 
-        def _submit(self, action: str, token):
+        def _submit(self, action: str, token, plate: str | None = None):
             # 정수가 아닌 token은 그대로 넘긴다: WizardFSM이 무시한다 (JSON false == 0 방지)
-            result = server.submit_action(action, token)
+            result = (server.submit_action(action, token) if plate is None
+                      else server.submit_action(action, token, plate=plate))
             if result is None:
                 self._json(HTTPStatus.SERVICE_UNAVAILABLE, {"accepted": False, "reason": "busy"})
             else:

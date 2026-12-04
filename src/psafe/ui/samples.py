@@ -37,11 +37,12 @@ def _msg(kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int, 
 def _wizard(step: WizardStep, kind: VerdictKind, reason: str, nodes: tuple[NodeView, ...], seq: int,
             actions: tuple[str, ...] = (), failures: int = 0, occupied: tuple[str, ...] = (),
             unknown: tuple[str, ...] = (), exit_count: int | None = None,
-            recap: tuple[int | None, tuple[str, ...]] | None = None, exit_gap: int | None = None) -> StateMessage:
+            recap: tuple[int | None, tuple[str, ...]] | None = None, exit_gap: int | None = None,
+            plate: str | None = None) -> StateMessage:
     """위저드 화면 예시. actions는 hub/wizard.py의 _BUTTONS와 같게 적는다 (tests가 실제 FSM과 비교)."""
-    info = WizardInfo(step, 7, step == WizardStep.PERMIT, failures, 3, reason, occupied, unknown, actions,
-                      zone="A1" if step == WizardStep.PERMIT else None, exit_count=exit_count,
-                      recap=recap, exit_gap=exit_gap)
+    permit = step == WizardStep.INBOUND and reason == "inbound_go"
+    info = WizardInfo(step, 7, permit, failures, 2, reason, occupied, unknown, actions,
+                      plate=plate, exit_count=exit_count, recap=recap, exit_gap=exit_gap)
     v = Verdict(kind, reason, nodes, None, 0.0, wizard=info)
     return compose(OutputFsm().step(v, 0.0), v, seq, SENT_AT, EXTERIOR)
 
@@ -63,26 +64,27 @@ def sample_messages() -> dict[str, StateMessage]:
         "rgb_lost": _msg(VerdictKind.UNKNOWN, "RGB_timeout", (*clear[:2], _node("RGB", None)), 105),
         # ---- 터치 위저드 (docs/SCENARIOS.md) ----
         "wizard_standby": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "standby", standby, 200, ("start",)),
-        "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 201, ("q1_yes", "q1_no"),
-                             exit_count=2),                          # RGB 하차 인원 표시 예시 ("출입문 하차 감지 2명")
-        "wizard_stay": _wizard(WizardStep.STAY, VerdictKind.CHECKING, "not_ready", clear, 209, ("home",)),
+        "wizard_welcome": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 201, ("analyze",),
+                                  exit_count=2),                     # RGB 하차 인원 표시 예시 ("출입문 하차 감지 2명")
         # 측면이 본 인원(3) > RGB 하차 인원(2): 남은 사람이 있을 수 있음 (참고 경고, docs/SIDE_EXIT_COMPARE.md)
-        "wizard_q1_gap": _wizard(WizardStep.Q1, VerdictKind.CHECKING, "q1", clear, 202, ("q1_yes", "q1_no"),
-                                 exit_count=2, recap=(3, ("b0/0/A/0",)), exit_gap=1),
-        "wizard_detecting": _wizard(WizardStep.DETECTING, VerdictKind.CHECKING, "inspecting", clear, 202),
-        "wizard_pass_q2": _wizard(WizardStep.PASS_Q2, VerdictKind.EMPTY, "confirmed", clear, 203, ("q2_yes", "q2_no")),
-        "wizard_q3": _wizard(WizardStep.Q3, VerdictKind.CHECKING, "cancel_ask", clear, 210, ("q3_yes", "q3_no")),
-        "wizard_permit": _wizard(WizardStep.PERMIT, VerdictKind.EMPTY, "parking_go", clear, 204),
-        "wizard_cancelled": _wizard(WizardStep.CANCELLED, VerdictKind.CHECKING, "cancelled", clear, 211),
-        "wizard_warn_occupied": _wizard(WizardStep.WARN_OCCUPIED, VerdictKind.OCCUPIED, "person_B", person_b, 205,
-                                        ("recheck", "q1_no"), failures=1, occupied=("B",)),
+        "wizard_welcome_gap": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 202, ("analyze",),
+                                      exit_count=2, recap=(3, ("b0/0/A/0",)), exit_gap=1),
+        "wizard_analyzing": _wizard(WizardStep.ANALYZING, VerdictKind.CHECKING, "analyzing", clear, 203),
+        "wizard_safe": _wizard(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed", clear, 204),
+        "wizard_inbound": _wizard(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input", clear, 205, ("inbound",)),
+        "wizard_inbound_go": _wizard(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", clear, 206,
+                                     plate="12가3456"),
+        "wizard_warning": _wizard(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B", person_b, 207,
+                                  failures=1, occupied=("B",)),
+        "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.OCCUPIED, "person_B", person_b, 208, ("exited", "home"),
+                             failures=1, occupied=("B",)),
         "wizard_warn_unknown": _wizard(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout",
-                                       (_node("A", None), *clear[1:]), 206, ("recheck", "q1_no"),
+                                       (_node("A", None), *clear[1:]), 209, ("recheck", "home"),
                                        failures=1, unknown=("A",)),
-        "wizard_call_admin": _wizard(WizardStep.CALL_ADMIN, VerdictKind.OCCUPIED, "retries_exhausted", person_b, 207,
-                                     ("sos_yes", "home"), failures=3, occupied=("B",)),
-        "wizard_admin_wait": _wizard(WizardStep.ADMIN_WAIT, VerdictKind.OCCUPIED, "admin_called", person_b, 212,
-                                     ("home",), failures=3, occupied=("B",)),
+        "wizard_alert": _wizard(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", person_b, 210,
+                                failures=2, occupied=("B",)),
+        "wizard_manager": _wizard(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager", person_b, 211,
+                                  failures=2, occupied=("B",)),
     }
 
 

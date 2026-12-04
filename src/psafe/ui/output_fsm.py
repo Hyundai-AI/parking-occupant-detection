@@ -14,17 +14,15 @@
 
     터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
     STANDBY            기계식 주차장 (로고, 화면 터치)     OFF       off     X          -
-    Q1                 사람이 모두 내렸습니까?             WARNING   yellow  X          -
-    STAY               사람이 있으면 이용할 수 없습니다     WARNING   yellow  X          -
-    DETECTING          승강기 내부의 인원을 파악하고 있습니다 WARNING  yellow  X          checking
-    PASS_Q2            사람이 감지되지 않았습니다 -> 주차?  IDLE      green   X          confirmed
-    Q3                 정말 주차를 취소하시겠습니까?        WARNING   yellow  X          -
-    PERMIT             주차 진행 안내 (탐색/진행/완료)      IDLE      green   O          -
-    CANCELLED          주차를 취소하였습니다               WARNING   yellow  X          -
-    WARN_OCCUPIED      사람이 감지되었습니다 -> Q1 다시     BLOCKED   red     X          occupied
-    WARN_UNKNOWN       내부를 확인할 수 없습니다 -> Q1 다시 BLOCKED   red     X          unknown
-    CALL_ADMIN         SOS 관리자 호출하시겠습니까?        BLOCKED   red     X          -
-    ADMIN_WAIT         관리자 확인 대기                   BLOCKED   red     X          -
+    WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          -
+    ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          checking
+    SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          confirmed
+    INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) -
+    WARNING            입고 전 모든 사람의 하차를 확인       WARNING   yellow  X          occupied
+    Q1                 사람이 전부 하차했나요?               WARNING   yellow  X          -
+    WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          unknown
+    ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          blocked
+    MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
 
 규칙
     1. 운행 허가는 **판정이 EMPTY일 때만** 나간다. 표시 설정(looks)을 바꿔도 이 조건은 바뀌지 않는다.
@@ -56,21 +54,19 @@ class OutState(str, Enum):
     SHUTDOWN = "SHUTDOWN"
     # 터치 위저드 단계 (WizardStep과 같은 이름)
     STANDBY = "STANDBY"
+    WELCOME = "WELCOME"
+    ANALYZING = "ANALYZING"
+    SAFE = "SAFE"
+    INBOUND = "INBOUND"
+    WARNING = "WARNING"
     Q1 = "Q1"
-    STAY = "STAY"
-    DETECTING = "DETECTING"
-    PASS_Q2 = "PASS_Q2"
-    Q3 = "Q3"
-    PERMIT = "PERMIT"
-    CANCELLED = "CANCELLED"
-    WARN_OCCUPIED = "WARN_OCCUPIED"
     WARN_UNKNOWN = "WARN_UNKNOWN"
-    CALL_ADMIN = "CALL_ADMIN"
-    ADMIN_WAIT = "ADMIN_WAIT"
+    ALERT = "ALERT"
+    MANAGER = "MANAGER"
 
 
 # 운행 허가를 낼 수 있는 표시 상태 (판정 쪽 조건 Verdict.safe와 둘 다 맞아야 한다)
-PERMIT_STATES = (OutState.IDLE, OutState.CONFIRMED, OutState.PERMIT)
+PERMIT_STATES = (OutState.IDLE, OutState.CONFIRMED, OutState.INBOUND)
 
 # 엄격한 정도. 클수록 더 막는 쪽.
 SEVERITY: dict[OutState, int] = {
@@ -83,17 +79,15 @@ SEVERITY: dict[OutState, int] = {
     OutState.STARTING: 3,
     OutState.SHUTDOWN: 3,
     OutState.STANDBY: 1,
-    OutState.Q1: 1,
-    OutState.STAY: 1,
-    OutState.DETECTING: 1,
-    OutState.PASS_Q2: 0,
-    OutState.Q3: 1,
-    OutState.PERMIT: 0,
-    OutState.CANCELLED: 1,
-    OutState.WARN_OCCUPIED: 3,
+    OutState.WELCOME: 1,
+    OutState.ANALYZING: 1,
+    OutState.SAFE: 0,
+    OutState.INBOUND: 0,
+    OutState.WARNING: 2,
+    OutState.Q1: 2,
     OutState.WARN_UNKNOWN: 3,
-    OutState.CALL_ADMIN: 3,
-    OutState.ADMIN_WAIT: 3,
+    OutState.ALERT: 3,
+    OutState.MANAGER: 3,
 }
 
 
@@ -123,26 +117,23 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.UNKNOWN: Look("BLOCKED", "확인할 수 없습니다", "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",
                            voice="unknown"),
     OutState.SHUTDOWN: Look("BLOCKED", "확인할 수 없습니다", "시스템이 멈췄습니다. 관리자에게 문의해 주세요."),
-    # ---- 터치 위저드 (문구: 2026-12-02 UI 상태 로직). 음성은 기존 녹음만 쓴다: 질문 음성은 make_voice에 추가 필요
-    # 대기 화면은 신호등을 끈다 (초록 아님, 허가 없음). 화면은 로고 레이아웃으로 따로 그린다 (web/screen)
-    OutState.STANDBY: Look("OFF", "기계식 주차장", "화면을 터치하면 센서 탐색 및 주차가 시작됩니다."),
-    OutState.Q1: Look("WARNING", "사람이 모두 내렸습니까?", "차량 안을 확인해 주십시오."),
-    OutState.STAY: Look("WARNING", "승강기를 이용할 수 없습니다", "사람이 있으면 이용할 수 없습니다."),
-    OutState.DETECTING: Look("WARNING", "승강기 내부의 인원을 파악하고 있습니다", "잠시만 기다려주십시오.",
-                             voice="checking"),
-    OutState.PASS_Q2: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="confirmed"),
-    OutState.Q3: Look("WARNING", "정말 주차를 취소하시겠습니까?", "'아니오'를 누르면 다시 확인합니다."),
-    OutState.PERMIT: Look("IDLE", "빈 주차 공간을 탐색 중입니다", "잠시만 기다려주십시오."),
-    OutState.CANCELLED: Look("WARNING", "주차를 취소하였습니다", "감사합니다."),
-    OutState.WARN_OCCUPIED: Look("BLOCKED", "사람이 감지되었습니다!", "승강기 이용을 중단합니다.",
-                                 action="check_inside", voice="occupied"),
+    # ---- 터치 위저드 (문구: 2026-12-04 UI 상태 로직). 음성은 기존 녹음만 쓴다
+    # 대기·인사 화면은 신호등을 끈다 (초록 아님, 허가 없음). 대기 화면은 로고 레이아웃으로 따로 그린다 (web/screen)
+    OutState.STANDBY: Look("OFF", "기계식 주차장", "화면을 터치하면 시작합니다."),
+    OutState.WELCOME: Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다."),
+    OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="checking"),
+    OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="confirmed"),
+    OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다."),
+    OutState.WARNING: Look("WARNING", "입고 전 모든 사람의 하차를 확인해주십시오.", "확인 후 단말기에 버튼을 눌러주세요.",
+                           action="check_inside", voice="occupied"),
+    OutState.Q1: Look("WARNING", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
+                      action="check_inside"),
     OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
                                 action="check_inside", voice="unknown"),
-    OutState.CALL_ADMIN: Look("BLOCKED", "SOS 관리자 호출하시겠습니까?", "확인을 통과하지 못했습니다.",
-                              action="call_admin"),
-    # 실제 관리자 알림 장치는 아직 없다 (DEC-008): "호출했습니다"라고 쓰지 않는다
-    OutState.ADMIN_WAIT: Look("BLOCKED", "관리자 확인을 기다리고 있습니다", "차량 근처에서 기다려 주십시오.",
-                              action="call_admin"),
+    # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
+    OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
+                         voice="blocked"),
+    OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다.", action="call_admin"),
 }
 
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구
@@ -155,17 +146,15 @@ ENTRY_WARN_TEXT = {
     "exit_count_unknown": ("하차 인원을 확인하지 못했습니다", "출입문 카메라를 확인할 수 없습니다. 차 안을 확인해 주세요."),
 }
 
-WIZARD_OUT_STATES = frozenset({"STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
-                               "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"})
+WIZARD_OUT_STATES = frozenset({"STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
+                               "WARN_UNKNOWN", "ALERT", "MANAGER"})
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
 
-def parking_look(reason: str, zone: str | None) -> Look | None:
-    """PERMIT 안의 주차 안내 (WizardInfo.reason = parking_search / parking_go / parking_done)."""
-    zone = zone or "A1"
-    return {
-        "parking_go": Look("IDLE", f"{zone} 구역으로 주차 진행하겠습니다", "차량에서 떨어져 주십시오."),
-        "parking_done": Look("IDLE", f"{zone} 구역에 주차를 완료하였습니다", "감사합니다."),
-    }.get(reason)
+
+def inbound_look(plate: str | None) -> Look:
+    """INBOUND에서 차량 번호를 입력한 뒤의 입고 진행 안내 (허가가 나가는 동안)."""
+    head = f"{plate} " if plate else ""
+    return Look("IDLE", f"{head}입고를 진행합니다", "차량에서 떨어져 주십시오.")
 
 
 @dataclass
@@ -236,7 +225,7 @@ class OutputFsm:
             self._on_enter(old, now)
         else:
             self._on_stay(now)
-        # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 PERMIT)과
+        # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 입고 허가)과
         # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
         permit = verdict.safe and self.state in PERMIT_STATES
         self._announce(verdict, now)
@@ -293,15 +282,13 @@ class OutputFsm:
         base = self.looks[self.state]
         w = v.wizard
         if w is not None:
-            if self.state == OutState.PERMIT:
-                return parking_look(w.reason, w.zone) or base
+            if self.state == OutState.INBOUND and w.reason == "inbound_go":
+                return inbound_look(w.plate)
             if self.state == OutState.WARN_UNKNOWN and w.reason in ENTRY_WARN_TEXT:
                 title, message = ENTRY_WARN_TEXT[w.reason]
                 if w.reason == "occupant_mismatch" and w.occupant_count is not None and w.exit_count is not None:
                     message = f"탑승 {w.occupant_count}명 · 하차 {w.exit_count}명입니다. {message}"
                 return Look(base.level, title, message, base.action, base.voice)
-            if self.state == OutState.CALL_ADMIN and w.failures:
-                return Look(base.level, base.title, f"{w.failures}회 확인을 통과하지 못했습니다.", base.action)
             return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)

@@ -105,5 +105,5 @@ def test_standby_turns_all_lights_off_and_failsafe_still_red(led):
 
 
 def test_permit_phase_is_green_with_permit(led):
-    led.render(sample("wizard_permit"), "ok")
+    led.render(sample("wizard_inbound_go"), "ok")       # 차량 번호 입력 뒤 입고 진행 (허가)
     assert lit(led) == ["green"] and led.permit.is_lit

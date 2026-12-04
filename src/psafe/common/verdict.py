@@ -39,18 +39,16 @@ class CycleInfo:
 class WizardStep(str, Enum):
     """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
     # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
-    STANDBY = "STANDBY"                # 로고 + "기계식 주차장" (LED 끔, 허가 없음, 노드 휴면). start -> Q1
-    Q1 = "Q1"                          # "사람이 모두 내렸습니까?" (노랑)
-    STAY = "STAY"                      # Q1 아니오: "사람이 있으면 이용할 수 없습니다" + 처음으로 (노랑)
-    DETECTING = "DETECTING"            # Q1 예 이후 새 프레임으로 검사 중 (노랑, 로딩 화면)
-    PASS_Q2 = "PASS_Q2"                # 모든 카메라 empty -> "사람이 감지되지 않았습니다 / 주차하시겠습니까?" (초록, 허가 없음)
-    Q3 = "Q3"                          # Q2 아니오: "정말 주차를 취소하시겠습니까?" (노랑)
-    PERMIT = "PERMIT"                  # Q2 예 -> 주차 진행 안내 3단계 (초록, 허가)
-    CANCELLED = "CANCELLED"            # Q3 예: "주차를 취소하였습니다" -> 잠시 뒤 대기 (노랑)
-    WARN_OCCUPIED = "WARN_OCCUPIED"    # 한 대라도 감지 -> "사람이 감지되었습니다" + Q1 다시 (빨강)
-    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) + Q1 다시 (빨강)
-    CALL_ADMIN = "CALL_ADMIN"          # 연속 실패 한도 도달: "SOS 관리자 호출하시겠습니까?" (빨강)
-    ADMIN_WAIT = "ADMIN_WAIT"          # 관리자 확인 대기 (SOS 버튼 또는 호출 '예') + 시연용 처음으로 (빨강)
+    STANDBY = "STANDBY"                # 로고 + "기계식 주차장" (LED 끔, 조명 끔, 노드 휴면). 터치 1 -> WELCOME
+    WELCOME = "WELCOME"                # 인사 화면 (LED 끔, 노드 기동). 터치 2 -> ANALYZING
+    ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 3대가 analysis_s(3초) 동안 판정
+    SAFE = "SAFE"                      # 모든 카메라 미검출 -> "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!" (초록, 조명 끔)
+    INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)
+    WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> 하차 확인 경고 + 감지 사진 (노랑)
+    Q1 = "Q1"                          # "사람이 전부 하차했나요?" [하차했습니다 / 첫 화면으로] (노랑)
+    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) [다시 확인 / 첫 화면으로] (빨강)
+    ALERT = "ALERT"                    # 2차 분석에서도 감지(또는 SOS) -> "관리자 호출중입니다" (빨강, 시연용)
+    MANAGER = "MANAGER"                # 관리자 호출 완료 화면 (빨강, 조명 끔) -> 잠시 뒤 대기
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,15 +57,15 @@ class WizardInfo:
     함께 보내고, C는 token이 다르면 그 입력을 무시한다 (연타·늦은 중복 입력, SCENARIOS I9)."""
     step: WizardStep
     token: int
-    permit: bool                       # PERMIT에서만 True
-    failures: int                      # 최초 검사 포함 연속 실패 횟수 (PASS_Q2·취소·리셋에서 0)
-    max_retries: int                   # failures가 이 값에 닿으면 CALL_ADMIN
-    reason: str                        # 예: standby, q1, not_ready, inspecting, confirmed, person_A, confirm_timeout,
-                                       #     cancel_ask, cancelled, parking_search/go/done, retries_exhausted, admin_called, sos
+    permit: bool                       # INBOUND에서 차량 번호 입력을 마친 뒤(inbound_go)에만 True
+    failures: int                      # 이번 세션에서 감지·확인 불가로 끝난 분석 횟수 (SAFE·리셋에서 0)
+    max_retries: int                   # failures가 이 값에 닿으면 ALERT (현장 2 = 1차 경고 뒤 재분석 1회)
+    reason: str                        # 예: standby, welcome, analyzing, confirmed, plate_input, inbound_go, person_A,
+                                       #     confirm_timeout, exit_check, retries_exhausted, sos, manager
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
     actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다
-    zone: str | None = None                # 주차 구역 (PERMIT의 안내 문구용, 예: A1). 그 밖에는 None
+    plate: str | None = None               # 입력한 차량 번호 (INBOUND inbound_go의 안내 문구용). 그 밖에는 None. 기록하지 않는다
     evidence_id: int | None = None         # 탐지 근거 사진의 검사 번호 (hub/evidence.py). 사진이 없으면 None
     evidence: tuple[str, ...] = ()         # 받은 사진 "노드/번호" (예: "A/0"). C의 Hub.tick이 채운다
     exit_count: int | None = None          # RGB 하차 인원 (hub/exit_count.py, 표시 전용). 모르면 None. C의 Hub.tick이 채운다
