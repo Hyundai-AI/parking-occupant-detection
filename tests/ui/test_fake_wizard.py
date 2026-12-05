@@ -53,7 +53,6 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
 @pytest.mark.parametrize("key, step, occupied, unknown, seconds", [
     ("2", S.WARNING, ("B",), (), 3.8),                                  # 조명 안정 0.5초 + 3초 분석을 다 채운 뒤 (2026-12-05)
     ("3", S.WARNING, ("RGB",), (), 3.8),
-    ("7", S.WARN_UNKNOWN, (), ("A", "B", "RGB"), 3.8),                  # 정상인 카메라가 하나도 없을 때만 확인 불가
 ])
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
     fw.on_key(key)
@@ -68,6 +67,7 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
 @pytest.mark.parametrize("key, reason, early, seconds", [
     ("4", "confirmed_without_A", 2.9, 3.8),                             # A 고장: 3초 뒤 B·RGB로 통과 (2026-12-05)
     ("5", "confirmed_without_RGB", 8.0, 9.0),                           # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 통과
+    ("7", "confirmed_without_A_B_RGB", 2.9, 3.8),                       # 모두 고장도 SAFE (wizard.unknown_as_safe, 현장 기본)
 ])
 def test_one_bad_camera_still_reaches_safe(fw, key, reason, early, seconds):
     fw.on_key(key)

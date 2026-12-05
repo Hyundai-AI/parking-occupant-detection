@@ -59,7 +59,7 @@ def test_store_clears_when_active_changes():
 
 def _started():
     """대기 화면(STANDBY)에서 터치 1로 WELCOME까지 온 위저드 (분석 0.4초: 단위 시험용)"""
-    w = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.4, light_settle_s=0.0), 8.0, first_confirm_id=CID)
+    w = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.4, light_settle_s=0.0, unknown_as_safe=False), 8.0, first_confirm_id=CID)
     assert w.evidence_id is None                              # STANDBY
     assert w.handle("start", w.token, 0.5)
     return w

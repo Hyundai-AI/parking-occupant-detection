@@ -9,7 +9,8 @@
             ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
             │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
             ├─ 한 대라도 미검출이고 나머지가 fault·무응답 ──► SAFE (confirmed_without_<노드>, 2026-12-05)
-            ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► WARN_UNKNOWN "확인할 수 없습니다" (실패로 세지 않음)
+            ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► SAFE (wizard.unknown_as_safe=true, 현장 기본, 2026-12-05)
+            │     unknown_as_safe=false면 WARN_UNKNOWN "확인할 수 없습니다" (실패로 세지 않음)
             │     WARN_UNKNOWN ──recheck──► ANALYZING        WARN_UNKNOWN ──home──► STANDBY
             └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
     2차 분석에서 사람이 없으면 SAFE, 모든 카메라가 확인 불가면 WARN_UNKNOWN(다시 확인 가능). 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
@@ -390,6 +391,11 @@ class WizardFSM:
         assert self._inspection is not None
         self._outcome_id = self._inspection.confirm_id
         self._inspection = None
+        if outcome.kind == VerdictKind.UNKNOWN and self.cfg.unknown_as_safe:
+            # 카메라 확인 불가(fault·무응답·시간 초과)를 통과로 (2026-12-05 팀 결정, wizard.unknown_as_safe).
+            # 빠진 카메라는 사유로 C 로그에 남긴다. 확장의 통과 관문(pass_gate, psafe_v3 전용)은 아래에서 그대로 본다
+            outcome = InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(outcome.unknown_nodes),
+                                        (), outcome.unknown_nodes)
         if outcome.kind == VerdictKind.EMPTY and self.pass_gate is not None:
             veto = self.pass_gate(now)
             if veto is not None:

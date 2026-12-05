@@ -33,8 +33,10 @@ class W:
     """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 WELCOME에서 시작한다."""
 
     def __init__(self, standby=False, **cfg):
-        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, **cfg}), TIMEOUT,
-                             first_confirm_id=CID)   # 조명 안정 대기는 따로 시험한다 (test_light_settle_*)
+        # 확인 불가(WARN_UNKNOWN) 흐름을 시험하려고 기본은 unknown_as_safe=False. 현장 기본(True)은
+        # test_unknown_as_safe_* 에서 따로 시험한다
+        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, "unknown_as_safe": False, **cfg}),
+                             TIMEOUT, first_confirm_id=CID)   # 조명 안정 대기는 따로 시험한다 (test_light_settle_*)
         self.t = 0.0
         self.v = self.tick()
         if not standby:
@@ -820,3 +822,37 @@ def test_manager_has_no_evidence():
     assert w.press("sos") and w.step == S.ALERT and w.fsm.evidence_id is not None   # 호출중: 사진 유지
     w.wait(5.2)
     assert w.step == S.MANAGER and w.fsm.evidence_id is None                         # 호출 완료: 사진 없음
+
+
+def test_unknown_as_safe_is_the_default():
+    assert WizardConfig().unknown_as_safe is True                   # 현장 기본 (2026-12-05 팀 결정)
+
+
+def test_unknown_as_safe_all_cameras_fault_goes_safe():
+    w = W(unknown_as_safe=True)
+    w.analyze(A="fault", B="fault", RGB="fault")
+    assert (w.step, w.v.kind, w.v.wizard.reason) == (S.SAFE, K.EMPTY, "confirmed_without_A_B_RGB")
+    assert w.v.wizard.failures == 0
+
+
+def test_unknown_as_safe_silent_cameras_go_safe_after_timeout():
+    w = W(unknown_as_safe=True)
+    start = w.t
+    w.press("analyze")
+    w.wait(TIMEOUT - 0.4)
+    assert w.step == S.ANALYZING                                     # 늦게라도 사람을 볼 수 있으니 제한 시간까지 기다린다
+    w.wait(0.8)
+    assert (w.step, w.v.wizard.reason) == (S.SAFE, "confirmed_without_A_B_RGB")
+    assert w.t - start > TIMEOUT
+
+
+def test_unknown_as_safe_never_shows_warn_unknown_but_person_still_wins():
+    w = W(unknown_as_safe=True)
+    w.analyze(A="empty", B="occupied", RGB="empty")                  # 1차 감지
+    assert w.step == S.WARNING
+    w.wait(3.2)
+    w.analyze("exited", A="fault", B="fault", RGB="fault")           # 2차 확인 불가 -> SAFE (WARN_UNKNOWN 아님)
+    assert (w.step, w.v.wizard.failures) == (S.SAFE, 0)
+    w = W(unknown_as_safe=True)
+    w.analyze(A="fault", B="occupied", RGB="fault")                  # 사람이 보이면 그대로 감지
+    assert w.step == S.WARNING

@@ -10,7 +10,7 @@
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
 | 구현됨 | 시작·분석 (2026-12-04 흐름) | 대기 화면(STANDBY) 터치 1 → 인사 화면(WELCOME, 노드 기동) → 터치 2 → `ANALYZING`. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 터치 2, Q1 "하차했습니다", 확인 불가의 "다시 확인"에서 이전 결과를 비우고 새 `confirm_id`를 발급한다 |
-| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. 결과는 **시작부터 `analysis_s`(3초)가 지난 뒤에만** 낸다(2026-12-05: 사람을 처음 봐도 3초 분석을 다 돌린 뒤 알림). 그때 `occupied`가 하나라도 있으면(3초 안에 한 번이라도 봄) 사람 감지, 모두 `empty`면 통과다. 한 대라도 `empty`이고 나머지가 `fault`이거나 제한 시간까지 무응답이면 그 카메라를 빼고 통과(`confirmed_without_<노드>`, 2026-12-05), `empty`가 하나도 없으면 확인 불가다. 분석(새 번호)은 ANALYZING 진입 `light_settle_s`(0.5초) 뒤 시작한다(조명 안정). 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
+| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. 결과는 **시작부터 `analysis_s`(3초)가 지난 뒤에만** 낸다(2026-12-05: 사람을 처음 봐도 3초 분석을 다 돌린 뒤 알림). 그때 `occupied`가 하나라도 있으면(3초 안에 한 번이라도 봄) 사람 감지, 모두 `empty`면 통과다. 한 대라도 `empty`이고 나머지가 `fault`이거나 제한 시간까지 무응답이면 그 카메라를 빼고 통과(`confirmed_without_<노드>`, 2026-12-05), `empty`가 하나도 없으면 `wizard.unknown_as_safe`(기본 true, 2026-12-05)에 따라 통과(`confirmed_without_<노드들>`), false면 확인 불가다. 분석(새 번호)은 ANALYZING 진입 `light_settle_s`(0.5초) 뒤 시작한다(조명 안정). 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
 | 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 사람 감지만 실패로 센다(확인 불가는 세지 않고 `WARN_UNKNOWN`, 2026-12-05). 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다(알림·기록 없음, C 로그에도 `ALERT`·`MANAGER`·SOS 입력을 남기지 않는다) |
 | 구현됨 | 통과·입고·허가 | `SAFE`(3초) → `INBOUND` 차량 번호 입력. 형식이 맞는 번호를 받으면 입고 진행 안내(`reason` `inbound_go`) 동안만 허가하고, 3초 뒤 대기 화면이다 |
 | 구현됨 | 무조작·SOS | WELCOME · Q1 · WARN_UNKNOWN 무조작 30초, INBOUND 60초 → 대기 화면. 화면 위 SOS는 대기 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`은 어디서든 대기 화면. 미완료 세션 잠금(`lock_unclosed`)은 이 흐름에서 뺐다 |
@@ -29,7 +29,7 @@ stateDiagram-v2
     WELCOME --> ANALYZING: 화면 터치 2 (새 confirm_id, 조명 켬)
     ANALYZING --> SAFE: 3대 모두 3초 동안 미검출 + 통과 관문 통과
     ANALYZING --> WARNING: 1차 감지
-    ANALYZING --> WARN_UNKNOWN: 모든 카메라 fault · 시간 초과 · 통과 관문 사유
+    ANALYZING --> WARN_UNKNOWN: 모든 카메라 fault · 시간 초과 (unknown_as_safe=false일 때) · 통과 관문 사유
     ANALYZING --> ALERT: 사람 감지 max_retries(2)회째
     SAFE --> INBOUND: [차량 번호 입력] 또는 음성이 끝난 뒤 (조명 끔)
     INBOUND --> STANDBY: 번호 입력 → 입고 진행 안내(허가) 3초 / 무조작 60초
