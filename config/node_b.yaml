@@ -9,8 +9,12 @@ source:
     height: 240
 
 model:
-  name: dummy
-  options: {}
+  name: yolo_onnx
+  options:
+    weights: yoloModels/finetune_1204.onnx
+    class_map: {item: person}
+    conf_threshold: 0.20
+    threads: 3
 
 outputs:
   - name: console
