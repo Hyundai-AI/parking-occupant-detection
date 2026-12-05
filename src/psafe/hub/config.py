@@ -45,7 +45,7 @@ class WizardConfig:
     D 화면의 두 번째 터치(WELCOME)·'하차했습니다'(Q1)·'다시 확인'(WARN_UNKNOWN)을 받을 때만 분석한다.
     CycleFSM과 함께 켤 수 없다. 수치는 잠정값이다: 현장에서 실측해 반영할 것 (SCENARIOS §5)."""
     enabled: bool = False
-    # 감지·확인 불가로 끝난 분석이 이 횟수가 되면 ALERT. 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
+    # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
     analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
     # ANALYZING에 들어간 뒤 조명(ESP32)이 안정될 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다

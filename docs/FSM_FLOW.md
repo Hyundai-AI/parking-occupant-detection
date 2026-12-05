@@ -11,7 +11,7 @@
 |---|---|---|
 | 구현됨 | 시작·분석 (2026-12-04 흐름) | 대기 화면(STANDBY) 터치 1 → 인사 화면(WELCOME, 노드 기동) → 터치 2 → `ANALYZING`. `hub/wizard.py`의 `WizardFSM.handle()`·`_start_inspection()`이 터치 2, Q1 "하차했습니다", 확인 불가의 "다시 확인"에서 이전 결과를 비우고 새 `confirm_id`를 발급한다 |
 | 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장한다. `occupied`가 하나라도 있으면 즉시 사람 감지다. 답이 모두 모였을 때 `fault`가 있으면 확인 불가, 모두 `empty`이고 **시작부터 `analysis_s`(3초)가 지났으면** 통과다. 분석(새 번호)은 ANALYZING 진입 `light_settle_s`(0.5초) 뒤 시작한다(조명 안정). 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 제한을 넘긴 뒤에는 새 `empty`를 받지 않고, 답이 부족하면 확인 불가다 |
-| 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 감지·확인 불가를 함께 센다. 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다(알림·기록 없음, C 로그에도 `ALERT`·`MANAGER`·SOS 입력을 남기지 않는다) |
+| 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 사람 감지만 실패로 센다(확인 불가는 세지 않고 `WARN_UNKNOWN`, 2026-12-05). 1차 감지는 `WARNING` → (3초) `Q1` "사람이 전부 하차했나요?", 1차 확인 불가는 `WARN_UNKNOWN`. 합산 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기. 관리자 호출은 시연용이다(알림·기록 없음, C 로그에도 `ALERT`·`MANAGER`·SOS 입력을 남기지 않는다) |
 | 구현됨 | 통과·입고·허가 | `SAFE`(3초) → `INBOUND` 차량 번호 입력. 형식이 맞는 번호를 받으면 입고 진행 안내(`reason` `inbound_go`) 동안만 허가하고, 3초 뒤 대기 화면이다 |
 | 구현됨 | 무조작·SOS | WELCOME · Q1 · WARN_UNKNOWN 무조작 30초, INBOUND 60초 → 대기 화면. 화면 위 SOS는 대기 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`은 어디서든 대기 화면. 미완료 세션 잠금(`lock_unclosed`)은 이 흐름에서 뺐다 |
 | 범위 밖(팀 결정) | 통과 뒤 재진입 감지 | `SAFE`·`INBOUND` 도중에는 노드 상태가 달라져도 분석 결과를 유지한다(DEC-013) |
@@ -30,7 +30,7 @@ stateDiagram-v2
     ANALYZING --> SAFE: 3대 모두 3초 동안 미검출 + 통과 관문 통과
     ANALYZING --> WARNING: 1차 감지
     ANALYZING --> WARN_UNKNOWN: 1차 fault · 시간 초과 · 통과 관문 사유
-    ANALYZING --> ALERT: 감지·확인 불가 max_retries(2)회째
+    ANALYZING --> ALERT: 사람 감지 max_retries(2)회째
     SAFE --> INBOUND: [차량 번호 입력] 또는 음성이 끝난 뒤 (조명 끔)
     INBOUND --> STANDBY: 번호 입력 → 입고 진행 안내(허가) 3초 / 무조작 60초
     WARNING --> Q1: 3초
@@ -135,7 +135,7 @@ stateDiagram-v2
 | N = M | SAFE | — |
 
 - 남은 사람이 늦게 내려 RGB가 세면 재검사에서 N = M이 되어 풀린다. "비어 있음" 검사만으로는 풀리지 않는다(닫힌 선팅 창문 너머는 비어 보이기 때문).
-- 감지·확인 불가 합산 `max_retries`(현장 2)회째면 관리자 호출(ALERT, 시연용)이다.
+- 사람 감지가 `max_retries`(현장 2)회째면 관리자 호출(ALERT, 시연용)이다. 확인 불가는 세지 않는다(다시 확인할 수 있는 `WARN_UNKNOWN`).
 - N 합치기는 `sum`이다. 적게 세면 남은 사람이 있어도 N = M으로 통과할 수 있어서, 많이 세는 쪽(막히는 쪽)을 택했다. N = 0은 확정하지 않는다.
 
 ---

@@ -162,7 +162,7 @@ def test_ignored_window_prompt_never_auto_passes():
         assert v.wizard.step == S.WARN_UNKNOWN and v.wizard.reason == "occupants_unverified"
     b.press("recheck")
     v = b.secs(3.4)
-    assert v.wizard.step == S.ALERT                            # 3회(이 시험의 max_retries): 관리자 호출
+    assert v.wizard.step == S.WARN_UNKNOWN                     # 확인 불가는 실패로 세지 않는다: 통과도 호출도 없음
 
 
 def test_touch_before_count_is_unverified_and_door_close_resets():

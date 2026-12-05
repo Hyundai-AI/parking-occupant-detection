@@ -8,9 +8,10 @@
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
             ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
             │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
-            ├─ fault·무응답·시간 초과 (1차) ──► WARN_UNKNOWN "확인할 수 없습니다"
+            ├─ fault·무응답·시간 초과 (몇 차든) ──► WARN_UNKNOWN "확인할 수 없습니다" (실패로 세지 않음)
             │     WARN_UNKNOWN ──recheck──► ANALYZING        WARN_UNKNOWN ──home──► STANDBY
-            └─ 감지·확인 불가로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
+            └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
+    2차 분석에서 사람이 없으면 SAFE, 확인 불가면 WARN_UNKNOWN(다시 확인 가능). 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
     화면의 SOS 버튼(sos)은 STANDBY를 뺀 어느 단계에서든 ALERT로 간다 (허가 없음). admin_reset(관리 도구)은 어디서든 STANDBY로.
     무조작 시간 초과: WELCOME · Q1 · WARN_UNKNOWN (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
     관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
@@ -373,13 +374,16 @@ class WizardFSM:
             self.failures = 0
             self._go(_S.SAFE, now, "confirmed")
             return
+        if outcome.kind != VerdictKind.OCCUPIED:
+            # 확인 불가(카메라 fault·무응답·시간 초과)는 실패로 세지 않는다: 사람이 보인 것이 아니므로 관리자를
+            # 부르지 않고 다시 확인하게 한다. 통과(SAFE)도 아니다 (비어 있음을 확인하지 못했다) (2026-12-05 팀 검토)
+            self._go(_S.WARN_UNKNOWN, now, outcome.reason, keep_outcome=True)
+            return
         self.failures += 1
         if self.failures >= self.cfg.max_retries:
-            self._go(_S.ALERT, now, "retries_exhausted", keep_outcome=True)   # 2차 분석에서도 감지·확인 불가
-        elif outcome.kind == VerdictKind.OCCUPIED:
-            self._go(_S.WARNING, now, outcome.reason, keep_outcome=True)
+            self._go(_S.ALERT, now, "retries_exhausted", keep_outcome=True)   # 2차 분석에서도 사람 감지
         else:
-            self._go(_S.WARN_UNKNOWN, now, outcome.reason, keep_outcome=True)
+            self._go(_S.WARNING, now, outcome.reason, keep_outcome=True)
 
     def _reset(self, now: float) -> None:
         """처음으로 (대기 화면). 입고 안내 완료, 호출 완료, 첫 화면으로, 무조작, admin_reset."""

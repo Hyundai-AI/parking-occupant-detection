@@ -295,7 +295,7 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
     assert (w.step, w.fsm.evidence_id, w.fsm.nodes_active) == (S.STANDBY, None, False)
 
 
-def test_m5_unknown_then_recheck_and_second_unknown_calls_admin():
+def test_m5_unknown_then_recheck_and_second_unknown_stays_unknown():
     w = W()
     w.press("analyze")
     w.answer(A="fault", B="empty", RGB="empty")
@@ -305,7 +305,32 @@ def test_m5_unknown_then_recheck_and_second_unknown_calls_admin():
     w.press("recheck")
     assert w.step == S.ANALYZING
     w.wait(TIMEOUT + 0.4)                                             # 아무도 답하지 않음 -> 확인 불가 2회째
-    assert (w.step, w.v.kind) == (S.ALERT, K.UNKNOWN)
+    assert (w.step, w.v.kind, w.v.wizard.failures) == (S.WARN_UNKNOWN, K.UNKNOWN, 0)   # 관리자 호출 아님 (2026-12-05)
+    w.analyze("recheck", **ALL_EMPTY)                                 # 다시 확인해서 비어 있으면 통과
+    assert w.step == S.SAFE
+
+
+def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
+    # 1차 사람 감지 -> Q1 -> 하차했습니다 -> 2차: 사람 없음이면 SAFE, 확인 불가면 WARN_UNKNOWN (ALERT 아님)
+    w = W()
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.WARNING and w.v.wizard.failures == 1
+    w.wait(3.2)
+    assert w.step == S.Q1
+    w.press("exited")
+    w.answer(A="fault", B="empty", RGB="empty")
+    assert (w.step, w.v.wizard.failures) == (S.WARN_UNKNOWN, 1)     # 1차 감지 횟수는 유지
+    w.analyze("recheck", **ALL_EMPTY)
+    assert w.step == S.SAFE and w.v.wizard.failures == 0
+    # 감지 -> 하차했습니다 -> 확인 불가 -> 다시 확인 -> 사람 감지 = 2번째 감지 -> ALERT
+    w = W()
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    w.wait(3.2)
+    w.press("exited")
+    w.answer(A="fault", B="empty", RGB="empty")
+    w.press("recheck")
+    w.answer(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.ALERT
 
 
 def test_unknown_then_recheck_pass():
@@ -531,9 +556,9 @@ def test_pass_gate_veto_counts_as_unknown():
     w = W()
     w.fsm.pass_gate = lambda now: "occupant_mismatch"
     w.analyze(**ALL_EMPTY)
-    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.WARN_UNKNOWN, "occupant_mismatch", 1)
+    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.WARN_UNKNOWN, "occupant_mismatch", 0)
     w.analyze("recheck", **ALL_EMPTY)
-    assert w.step == S.ALERT
+    assert w.step == S.WARN_UNKNOWN                                   # 통과하지 않고 관리자도 부르지 않음
 
 
 # ---- Aggregator 요청 모드 --------------------------------------------------------
