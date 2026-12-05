@@ -8,10 +8,11 @@
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
             ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
             │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
-            ├─ fault·무응답·시간 초과 (몇 차든) ──► WARN_UNKNOWN "확인할 수 없습니다" (실패로 세지 않음)
+            ├─ 한 대라도 미검출이고 나머지가 fault·무응답 ──► SAFE (confirmed_without_<노드>, 2026-12-05)
+            ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► WARN_UNKNOWN "확인할 수 없습니다" (실패로 세지 않음)
             │     WARN_UNKNOWN ──recheck──► ANALYZING        WARN_UNKNOWN ──home──► STANDBY
             └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
-    2차 분석에서 사람이 없으면 SAFE, 확인 불가면 WARN_UNKNOWN(다시 확인 가능). 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
+    2차 분석에서 사람이 없으면 SAFE, 모든 카메라가 확인 불가면 WARN_UNKNOWN(다시 확인 가능). 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
     화면의 SOS 버튼(sos)은 STANDBY를 뺀 어느 단계에서든 ALERT로 간다 (허가 없음). admin_reset(관리 도구)은 어디서든 STANDBY로.
     무조작 시간 초과: WELCOME · Q1 · WARN_UNKNOWN (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
     관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
@@ -49,7 +50,7 @@ _FINAL = ("empty", "occupied", "fault")
 @dataclass(frozen=True, slots=True)
 class InspectionOutcome:
     kind: VerdictKind                  # EMPTY / OCCUPIED / UNKNOWN
-    reason: str                        # confirmed / person_<node> / confirm_fault_<node> / confirm_timeout
+    reason: str                        # confirmed / confirmed_without_<nodes> / person_<node> / confirm_fault_<node> / confirm_timeout
     occupied_nodes: tuple[str, ...] = ()
     unknown_nodes: tuple[str, ...] = ()
 
@@ -63,8 +64,11 @@ class Inspection:
 
     결과 (window_s가 지난 뒤, 위가 먼저, I5):
         OCCUPIED  한 노드라도 'occupied' (3초 안에 한 번이라도 사람을 봄)
-        UNKNOWN   모든 노드가 답했는데 'fault'가 있음, 또는 timeout_s 안에 답하지 않은 노드가 있음
-        EMPTY     모든 노드의 지금 답이 'empty' (I4)
+        EMPTY     모든 노드의 지금 답이 'empty' (I4) -> 사유 confirmed
+        EMPTY     한 노드라도 'empty'이고 나머지는 'fault'이거나 timeout_s까지 답하지 않음 -> 사유
+                  confirmed_without_<노드> (2026-12-05 팀 결정: 확인 불가가 잦아 '한 대라도 정상이면 통과'.
+                  답하지 않은 노드는 사람을 볼 수도 있으므로 timeout_s까지는 기다린다)
+        UNKNOWN   'empty'인 노드가 하나도 없이 'fault'뿐이거나, timeout_s까지 아무도 'empty'를 주지 않음
                   -> "카메라 3대가 3초 동안 사람을 한 번도 보지 않음". 그 사이 한 대라도 사람을 보면
                      노드의 답이 'occupied'로 바뀌어 OCCUPIED가 된다 (node/confirm.py: empty -> occupied)
     'fault'만으로는 바로 확정하지 않는다: 다른 노드가 'occupied'라고 답할 수 있어서다.
@@ -136,17 +140,27 @@ class Inspection:
         occupied = tuple(n for n in self.nodes if self.answers.get(n) == "occupied")
         faults = tuple(n for n in self.nodes if self.answers.get(n) == "fault")
         missing = tuple(n for n in self.nodes if n not in self.answers)
+        ok = tuple(n for n in self.nodes if self.answers.get(n) == "empty")
         if occupied:
             return InspectionOutcome(VerdictKind.OCCUPIED, f"person_{occupied[0]}", occupied, faults)
         if not missing:
-            if faults:
-                return InspectionOutcome(VerdictKind.UNKNOWN, f"confirm_fault_{faults[0]}", (), faults)
-            if now - self.started >= self.window_s:
+            if not faults:
                 return InspectionOutcome(VerdictKind.EMPTY, "confirmed")
+            if ok:
+                return self._partial_pass(faults)
+            return InspectionOutcome(VerdictKind.UNKNOWN, f"confirm_fault_{faults[0]}", (), faults)
         if late:
+            if ok:
+                return self._partial_pass(faults + missing)
             reason = f"confirm_fault_{faults[0]}" if faults else "confirm_timeout"
             return InspectionOutcome(VerdictKind.UNKNOWN, reason, (), faults + missing)
-        return None
+        return None                                        # 답하지 않은 노드는 제한 시간까지 기다린다 (사람을 볼 수도 있다)
+
+    @staticmethod
+    def _partial_pass(bad: tuple[str, ...]) -> InspectionOutcome:
+        """한 대라도 3초 동안 사람을 보지 않았으면, 오류·무응답 카메라를 빼고 통과 (2026-12-05 팀 결정).
+        사유에 빠진 카메라를 남긴다 (C 로그의 wizard=SAFE(confirmed_without_A)로 보인다)."""
+        return InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(bad), (), bad)
 
 
 class WizardAction(str, Enum):
@@ -383,10 +397,10 @@ class WizardFSM:
         self._outcome = outcome
         if outcome.kind == VerdictKind.EMPTY:
             self.failures = 0
-            self._go(_S.SAFE, now, "confirmed")
+            self._go(_S.SAFE, now, outcome.reason)            # confirmed 또는 confirmed_without_<노드>
             return
         if outcome.kind != VerdictKind.OCCUPIED:
-            # 확인 불가(카메라 fault·무응답·시간 초과)는 실패로 세지 않는다: 사람이 보인 것이 아니므로 관리자를
+            # 확인 불가(모든 카메라 fault·무응답·시간 초과)는 실패로 세지 않는다: 사람이 보인 것이 아니므로 관리자를
             # 부르지 않고 다시 확인하게 한다. 통과(SAFE)도 아니다 (비어 있음을 확인하지 못했다) (2026-12-05 팀 검토)
             self._go(_S.WARN_UNKNOWN, now, outcome.reason, keep_outcome=True)
             return

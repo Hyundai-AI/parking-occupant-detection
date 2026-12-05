@@ -119,9 +119,10 @@ def test_e2_silent_node_loses_empty():
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     i.step(answers(1.0, A="empty"), 1.0)
     assert i.step({"A": None}, 3.6) is None
-    assert i.step(answers(4.0, B="empty", RGB="empty"), 4.0) is None   # A 답이 없으므로 통과하지 않는다
+    assert i.step(answers(4.0, B="empty", RGB="empty"), 4.0) is None   # A가 사람을 볼 수도 있으니 제한 시간까지 기다린다
     out = i.step(answers(TIMEOUT + 0.1, B="empty", RGB="empty"), TIMEOUT + 0.1)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("A",))
+    # 2026-12-05: 한 대라도 정상이면 통과. 끊긴 A의 예전 empty는 쓰지 않았음이 사유에 남는다
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_A", ("A",))
 
 
 def test_e2_silent_node_can_answer_again():
@@ -154,13 +155,16 @@ def test_e4_rebooted_node_with_new_boot_empty_still_needs_fresh_answer():
 
 
 def test_fault_not_overwritten_by_empty_after_recovery():
-    # Gemini R2-2: fault를 저장한 노드가 재부팅·복구 뒤 empty를 보내도 이 검사는 확인 불가로 끝난다
+    # Gemini R2-2: fault를 저장한 노드가 재부팅·복구 뒤 empty를 보내도 그 노드는 fault로 남는다
+    recovered = Report("A", "bA-new", 1, State.CLEAR, True, 0, "r", 100, CID, "empty")
     i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
     assert i.step(answers(1.0, A="fault"), 1.0) is None                     # B 답 대기
-    recovered = Report("A", "bA-new", 1, State.CLEAR, True, 0, "r", 100, CID, "empty")
-    latest = {"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="empty")}
-    out = i.step(latest, 1.5)
-    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")
+    out = i.step({"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="empty")}, 1.5)
+    assert (out.kind, out.reason) == (K.EMPTY, "confirmed_without_A")      # A는 빼고 B로 통과 (2026-12-05)
+    i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
+    assert i.step(answers(1.0, A="fault"), 1.0) is None
+    out = i.step({"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="fault")}, 1.5)
+    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")        # 정상인 카메라가 없으면 확인 불가
 
 
 def test_fault_can_still_become_occupied():
@@ -184,7 +188,7 @@ def test_no_new_empty_after_timeout():
     i.step(answers(1.0, A="empty", B="empty"), 1.0)
     late = answers(TIMEOUT + 0.1, A="empty", B="empty", RGB="empty")
     out = i.step(late, TIMEOUT + 0.1)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("RGB",))
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_RGB", ("RGB",))  # 늦은 RGB 답은 안 씀
 
 
 def test_occupied_still_accepted_after_timeout():
@@ -206,13 +210,38 @@ def test_i4_missing_node_is_unknown_after_timeout():
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     assert i.step(answers(TIMEOUT, A="empty", B="empty"), TIMEOUT) is None
     out = i.step(answers(TIMEOUT + 0.1, A="empty", B="empty"), TIMEOUT + 0.1)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("RGB",))
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_RGB", ("RGB",))
+
+
+def test_all_nodes_silent_is_unknown_after_timeout():
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    assert i.step(answers(TIMEOUT, ), TIMEOUT) is None
+    out = i.step(answers(TIMEOUT + 0.1), TIMEOUT + 0.1)
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", NODES)
 
 
 def test_fault_reported_when_all_answered():
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     out = i.step(answers(1.0, A="empty", B="fault", RGB="empty"), 1.0)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_fault_B", ("B",))
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_B", ("B",))   # 2026-12-05
+
+
+def test_all_faults_or_fault_and_silent_is_unknown():
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    out = i.step(answers(1.0, A="fault", B="fault", RGB="fault"), 1.0)
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_fault_A", NODES)
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    assert i.step(answers(1.0, A="fault"), 1.0) is None
+    out = i.step(answers(TIMEOUT + 0.1, A="fault"), TIMEOUT + 0.1)
+    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")
+
+
+def test_partial_pass_still_waits_for_silent_node_that_may_see_person():
+    # 오류 카메라를 빼고 통과하더라도, 아직 답하지 않은 카메라는 제한 시간까지 기다린다: 늦게라도 사람을 보면 감지
+    i = Inspection(NODES, CID, 0.0, TIMEOUT)
+    assert i.step(answers(1.0, A="empty", B="fault"), 1.0) is None
+    out = i.step(answers(5.0, A="empty", B="fault", RGB="occupied"), 5.0)
+    assert (out.kind, out.reason, out.occupied_nodes) == (K.OCCUPIED, "person_RGB", ("RGB",))
 
 
 def test_empty_then_occupied_takes_latest_answer():
@@ -293,10 +322,10 @@ def test_analysis_fault_also_waits_full_three_seconds():
     w = W()
     start = w.t                                                      # 분석 시작 시각 (조명 안정 대기 0)
     w.press("analyze")
-    w.answer(A="fault", B="empty", RGB="empty")
+    w.answer(A="fault", B="fault", RGB="fault")
     assert w.step == S.ANALYZING                                     # 확인 불가도 3초 뒤에
     while w.step == S.ANALYZING:
-        w.answer(A="fault", B="empty", RGB="empty")
+        w.answer(A="fault", B="fault", RGB="fault")
     assert w.t - start >= 3.0 - 1e-9 and w.step == S.WARN_UNKNOWN
 
 
@@ -330,8 +359,8 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
 
 def test_m5_unknown_then_recheck_and_second_unknown_stays_unknown():
     w = W()
-    w.analyze(A="fault", B="empty", RGB="empty")
-    assert (w.step, w.v.kind, w.v.wizard.unknown_nodes) == (S.WARN_UNKNOWN, K.UNKNOWN, ("A",))
+    w.analyze(A="fault", B="fault", RGB="fault")
+    assert (w.step, w.v.kind, w.v.wizard.unknown_nodes) == (S.WARN_UNKNOWN, K.UNKNOWN, ("A", "B", "RGB"))
     assert w.v.wizard.actions == ("recheck", "home") and w.fsm.evidence_id is None
     assert w.fsm.light_on                                             # 곧 다시 분석: 조명 유지
     w.press("recheck")
@@ -342,6 +371,19 @@ def test_m5_unknown_then_recheck_and_second_unknown_stays_unknown():
     assert w.step == S.SAFE
 
 
+def test_one_camera_fault_others_empty_is_safe_not_unknown():
+    # 2026-12-05 팀 결정: 확인 불가가 잦아, 한 대라도 3초 동안 사람을 보지 않았으면 오류 카메라를 빼고 SAFE
+    w = W()
+    w.analyze(A="fault", B="empty", RGB="empty")
+    assert (w.step, w.v.wizard.reason, w.v.kind) == (S.SAFE, "confirmed_without_A", K.EMPTY)
+    w = W()
+    w.analyze(A="empty", B="fault", RGB="fault")                     # 한 대만 정상이어도
+    assert (w.step, w.v.wizard.reason) == (S.SAFE, "confirmed_without_B_RGB")
+    w = W()
+    w.analyze(A="fault", B="occupied", RGB="empty")                  # 사람이 보이면 그대로 감지
+    assert w.step == S.WARNING
+
+
 def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
     # 1차 사람 감지 -> Q1 -> 하차했습니다 -> 2차: 사람 없음이면 SAFE, 확인 불가면 WARN_UNKNOWN (ALERT 아님)
     w = W()
@@ -349,7 +391,7 @@ def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
     assert w.step == S.WARNING and w.v.wizard.failures == 1
     w.wait(3.2)
     assert w.step == S.Q1
-    w.analyze("exited", A="fault", B="empty", RGB="empty")
+    w.analyze("exited", A="fault", B="fault", RGB="fault")
     assert (w.step, w.v.wizard.failures) == (S.WARN_UNKNOWN, 1)     # 1차 감지 횟수는 유지
     w.analyze("recheck", **ALL_EMPTY)
     assert w.step == S.SAFE and w.v.wizard.failures == 0
@@ -357,14 +399,14 @@ def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
     w = W()
     w.analyze(A="empty", B="occupied", RGB="empty")
     w.wait(3.2)
-    w.analyze("exited", A="fault", B="empty", RGB="empty")
+    w.analyze("exited", A="fault", B="fault", RGB="fault")
     w.analyze("recheck", A="empty", B="occupied", RGB="empty")
     assert w.step == S.ALERT
 
 
 def test_unknown_then_recheck_pass():
     w = W()
-    w.analyze(A="fault", B="empty", RGB="empty")
+    w.analyze(A="fault", B="fault", RGB="fault")
     w.analyze("recheck", **ALL_EMPTY)
     assert w.step == S.SAFE
 
@@ -377,7 +419,7 @@ def test_first_screen_button_goes_to_standby(how):
         w.wait(3.0)
         assert w.step == S.Q1
     else:
-        w.analyze(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="fault", RGB="fault")
         assert w.step == S.WARN_UNKNOWN
     assert w.press("home")
     assert (w.step, w.v.wizard.failures, w.fsm.light_on, w.fsm.evidence_id) == (S.STANDBY, 0, False, None)
@@ -390,7 +432,7 @@ def test_m7_input_timeout_returns_to_standby(where):
         w.analyze(A="occupied", B="empty", RGB="empty")
         w.wait(3.0)
     elif where == "warn_unknown":
-        w.analyze(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="fault", RGB="fault")
     step = w.step
     w.wait(29.6)
     assert w.step == step
@@ -442,7 +484,7 @@ def _to(step):
             w.wait(3.0)
         return w
     if step == S.WARN_UNKNOWN:
-        w.analyze(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="fault", RGB="fault")
         return w
     w.analyze(A="occupied", B="empty", RGB="empty")
     if step in (S.Q1, S.ALERT, S.MANAGER):

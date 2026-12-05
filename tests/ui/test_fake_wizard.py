@@ -53,8 +53,7 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
 @pytest.mark.parametrize("key, step, occupied, unknown, seconds", [
     ("2", S.WARNING, ("B",), (), 3.8),                                  # 조명 안정 0.5초 + 3초 분석을 다 채운 뒤 (2026-12-05)
     ("3", S.WARNING, ("RGB",), (), 3.8),
-    ("4", S.WARN_UNKNOWN, (), ("A",), 3.8),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
-    ("5", S.WARN_UNKNOWN, (), ("RGB",), 9.0),                           # 확인 대기 8초 뒤
+    ("7", S.WARN_UNKNOWN, (), ("A", "B", "RGB"), 3.8),                  # 정상인 카메라가 하나도 없을 때만 확인 불가
 ])
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
     fw.on_key(key)
@@ -64,6 +63,20 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
     v = run(fw, seconds)
     assert (v.wizard.step, v.wizard.occupied_nodes, v.wizard.unknown_nodes) == (step, occupied, unknown)
     assert not v.safe
+
+
+@pytest.mark.parametrize("key, reason, early, seconds", [
+    ("4", "confirmed_without_A", 2.9, 3.8),                             # A 고장: 3초 뒤 B·RGB로 통과 (2026-12-05)
+    ("5", "confirmed_without_RGB", 8.0, 9.0),                           # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 통과
+])
+def test_one_bad_camera_still_reaches_safe(fw, key, reason, early, seconds):
+    fw.on_key(key)
+    run(fw, 1.0)
+    press(fw, "start")
+    press(fw, "analyze")
+    assert run(fw, early).wizard.step == S.ANALYZING
+    v = run(fw, seconds - early)
+    assert (v.wizard.step, v.wizard.reason) == (S.SAFE, reason)
 
 
 def test_second_detection_calls_admin_demo(fw):
