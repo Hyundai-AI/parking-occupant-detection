@@ -280,8 +280,16 @@
     return cids.size ? { cid: [...cids].join(","), nodes } : null;
   }
 
+  // SOS 결과 창("관리자 확인 상태로 바꿨습니다")은 관리자 호출중(ALERT) 화면 동안만 띄운다.
+  // C는 manager 음성이 끝날 때까지 ALERT를 유지하므로, ALERT를 본 뒤 다른 단계가 오면(= 음성이 끝남) 닫는다.
+  // saw: 창을 연 뒤 ALERT를 본 적이 있는가 (창을 연 직후에는 아직 이전 단계 메시지가 올 수 있다)
+  function sosResultTrack(saw, step) {
+    if (step === "ALERT") return { saw: true, close: false };
+    return { saw: saw, close: saw };
+  }
+
   const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, tapAction,
-                validPlate, plateKeyAllowed, PLATE_LETTERS,
+                validPlate, plateKeyAllowed, PLATE_LETTERS, sosResultTrack,
                 layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
@@ -294,6 +302,7 @@
   const params = new URLSearchParams(location.search);
   const DEMO = params.has("demo");
   const DEBUG = params.has("debug");
+  let sosWatch = null;                                // SOS 결과 창 추적: null(안 함) | false(ALERT 기다림) | true(ALERT 봄)
   const modalTimers = {};                            // 모달 자동 닫힘 (첫 그리기에서 closeModal을 불러도 되게 맨 앞에 둔다)
   const now = () => performance.now();
   const rx = createReceiver(now);
@@ -342,6 +351,11 @@
 
   function render() {
     const cur = rx.current();
+    if (sosWatch !== null) {                      // SOS 결과 창: 관리자 호출중 화면(음성)이 끝나면 닫는다
+      const step = cur.kind === "message" && cur.msg.wizard ? cur.msg.wizard.step : null;
+      const t = sosResultTrack(sosWatch, step);
+      if (t.close) { closeModal("modal-sos-result"); sosWatch = null; } else { sosWatch = t.saw; }
+    }
     let color, icon, tag, title, message, action;
     if (cur.kind === "fault") {
       const f = LOCAL_FAULTS[cur.reason] || LOCAL_FAULTS.bad_message;
@@ -706,7 +720,7 @@
   // ---- SOS (UI_SCREEN §5). 호출에 성공했다는 응답이 없으면 "호출했다"고 표시하지 않는다 ----
   $("btn-sos").addEventListener("click", () => { closeModal("modal-help"); openModal("modal-sos", 15000); });
   $("btn-sos-no").addEventListener("click", () => closeModal("modal-sos"));
-  $("btn-sos-result-close").addEventListener("click", () => closeModal("modal-sos-result"));
+  $("btn-sos-result-close").addEventListener("click", () => { closeModal("modal-sos-result"); sosWatch = null; });
   $("btn-sos-yes").addEventListener("click", async () => {
     closeModal("modal-sos");
     let ok = false, reason = "";
@@ -731,7 +745,9 @@
         ? "실제로 호출하지 않았습니다."
         : "비상 인터폰 또는 관리실 전화를 이용해 주세요.";
     }
-    openModal("modal-sos-result", 10000);
+    // 성공: 관리자 호출중(ALERT) 화면이 끝날 때 닫는다 (render의 sosWatch). 20초는 C가 응답하지 않을 때의 대비
+    sosWatch = ok ? false : null;
+    openModal("modal-sos-result", ok ? 20000 : 10000);
   }
 
   // ---- 시계 · 주기 -----------------------------------------------------------

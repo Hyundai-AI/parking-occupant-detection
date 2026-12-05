@@ -11,13 +11,13 @@ from tests.hub.test_exit_count import run
 from tests.hub.test_wizard import ALL_EMPTY, CID, W
 
 
-def test_pass_gate_veto_turns_empty_into_unknown_and_counts_failure():
+def test_pass_gate_veto_turns_empty_into_unknown_without_counting_failure():
     w = W()
     asked = []
     w.fsm.pass_gate = lambda now: asked.append(now) or "occupant_mismatch"
     w.analyze(**ALL_EMPTY)
     assert asked and w.step == S.WARN_UNKNOWN and w.v.kind == K.UNKNOWN
-    assert w.v.wizard.reason == "occupant_mismatch" and w.v.wizard.failures == 1
+    assert w.v.wizard.reason == "occupant_mismatch" and w.v.wizard.failures == 0      # 확인 불가는 실패로 세지 않음
     w.fsm.pass_gate = lambda now: None                                 # 조건이 풀리면 재분석으로 통과
     w.press("recheck")
     assert w.fsm.confirm_id == CID + 1

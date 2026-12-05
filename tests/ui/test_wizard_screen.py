@@ -406,3 +406,17 @@ def test_voiceless_wizard_steps_stop_previous_voice():
         out.append((f.voice_name, f.voice_seq))
     assert out == [("welcome", 1), ("analysis", 2), ("manager", 3), (None, 4), (None, 5), ("welcome", 6),
                    ("analysis", 7), ("safe", 8), ("inbound_car_num", 9), ("inbound", 10), ("inbound", 10), (None, 11)]
+
+
+@needs_node
+def test_js_sos_result_closes_when_alert_ends():
+    # SOS 결과 창은 관리자 호출중(ALERT, manager 음성 동안) 화면에서만. 창을 연 직후 이전 단계 메시지는 무시
+    out = run_js("""
+      let saw = false; out.seq = [];
+      for (const step of ["Q1", "ALERT", "ALERT", "MANAGER"]) {
+        const t = S.sosResultTrack(saw, step); saw = t.saw; out.seq.push(t.close);
+      }
+      out.nomsg = S.sosResultTrack(false, null).close;
+    """)
+    assert out["seq"] == [False, False, False, True]
+    assert out["nomsg"] is False
