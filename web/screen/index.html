@@ -43,7 +43,7 @@
       </div>
     </section>
 
-    <!-- 검사 중(DETECTING): 로고 + 로딩 -->
+    <!-- 분석 중(ANALYZING): 로고 + 로딩 -->
     <section id="card-loading" class="card card-loading" hidden>
       <img class="loading-logo" src="assets/hyundai_aic_logo.png" alt="HYUNDAI AI INSIGHT CAMPUS">
       <div class="spinner" aria-hidden="true"></div>
@@ -60,12 +60,29 @@
         <p id="action-message" class="action-message"></p>
       </div>
     </section>
-    <!-- 탐지 근거 사진: wizard.evidence 주소만 그린다 (WARN_OCCUPIED·CALL_ADMIN·ADMIN_WAIT).
+    <!-- 탐지 근거 사진: wizard.evidence 주소만 그린다 (WARNING·Q1·ALERT. 호출 완료 MANAGER에는 없음).
          사진이 있으면 요청 사항(파란 카드) 자리에 대신 나온다 (#body.has-evidence, style.css). 누르면 배너로 크게 본다 -->
     <section id="card-evidence" class="card card-evidence" role="button" aria-label="사람으로 인식된 화면 크게 보기">
       <div class="evidence-label">사람으로 인식된 화면</div>
       <div id="wizard-evidence" class="wizard-evidence" hidden></div>
       <div class="evidence-hint">사진을 누르면 크게 볼 수 있습니다</div>
+    </section>
+    <!-- 차량 번호 입력 (INBOUND). 형식: 숫자 2~3자리 + 한글 1자 + 숫자 4자리. 입력한 번호는 기록하지 않는다 -->
+    <section id="inbound-view" class="card inbound-view" hidden>
+      <div class="inbound-top">
+        <div class="inbound-head">
+          <h1 id="inbound-title" class="inbound-title"></h1>
+          <p id="inbound-message" class="inbound-message"></p>
+        </div>
+        <div id="plate-display" class="plate-display empty">예: 12가3456</div>
+      </div>
+      <div id="plate-digits" class="plate-keys plate-digits"></div>
+      <div id="plate-letters" class="plate-keys plate-letters"></div>
+      <div class="plate-actions">
+        <button id="plate-back" class="btn btn-wiz btn-gray" type="button">지우기</button>
+        <button id="plate-submit" class="btn btn-wiz btn-go" type="button">입고</button>
+      </div>
+      <div id="inbound-notice" class="wizard-notice" hidden></div>
     </section>
   </main>
 
@@ -90,7 +107,7 @@
     <div id="clock" class="clock">--:--:--</div>
   </footer>
 
-  <!-- 대기 화면(위저드 STANDBY): 로고 + "기계식 주차장". 아무 곳이나 누르면 시작 (신호등은 꺼짐) -->
+  <!-- 대기 화면(위저드 STANDBY): 로고 + "멈춰 시스템". 아무 곳이나 누르면 시작 (신호등은 꺼짐) -->
   <section id="idle-view" class="idle-view" hidden>
    <div class="idle-card">
     <div class="idle-top">
@@ -104,7 +121,7 @@
     </div>
     <div class="idle-center">
       <img class="idle-logo" src="assets/hyundai_aic_logo.png" alt="HYUNDAI AI INSIGHT CAMPUS">
-      <div id="idle-title" class="idle-title">기계식 주차장</div>
+      <div id="idle-title" class="idle-title">멈춰 시스템</div>
       <div class="idle-sub">SMART TOWER PARKING SOLUTION</div>
     </div>
     <div class="idle-hint">
@@ -117,10 +134,10 @@
 
   <div id="demo-bar" class="demo-bar" hidden>
     시연 모드 (판정 Pi 연결 없음) · 1 시작 2 대기 3 확인 완료 4 확인 중 5 사람 있음 6 판단 불가 7 RGB 끊김 · 0 수신 중단
-    · 위저드 a 대기 q 질문 s 이용불가 w 검사 e 주차? d 취소? r 주차진행 f 취소됨 t 감지 y 확인불가 u SOS? o 관리자대기
+    · 위저드 a 대기 q 인사 g 인사(측면 경고) w 분석 e 사람없음 r 번호입력 f 입고진행 t 경고 s 하차확인 y 확인불가 u 호출중 o 호출완료
   </div>
 
-  <!-- 사람 감지 사진 배너: 감지 결과(검사 번호)마다 한 번 자동으로 열린다. 닫은 뒤에는 화면의 작은 사진을 누르면 다시 연다.
+  <!-- 사람 감지 사진 배너: 감지 결과(분석 번호)마다 한 번 자동으로 열린다 (경고 화면). 닫은 뒤에는 사진 카드를 누르면 다시 연다.
        도움말·SOS 창이 이 위에 뜨도록 그보다 앞에 둔다 -->
   <div id="modal-evidence" class="modal" hidden>
     <div class="modal-box modal-evidence">
@@ -138,20 +155,17 @@
       <div class="help-grid">
         <!-- 터치 위저드 기준 (docs/SCENARIOS.md §1). 위저드를 끈 자동 모드 안내는 두지 않는다 -->
         <div class="help-item hi-yellow">
-          <div class="help-h">노란 화면 · 질문 / 검사 중</div>
-          <p>차량 안에 남은 사람이 없는지 확인한 뒤 "예, 모두 내렸습니다"를 눌러 주세요.</p>
+          <div class="help-h">노란 화면 · AI 분석</div>
+          <p>카메라가 3초 동안 차량 안을 확인합니다. 잠시 기다려 주세요.</p>
         </div>
         <div class="help-item hi-green">
-          <div class="help-h">초록 화면 · 사람 없음 / 주차 진행</div>
-          <p>'주차하시겠습니까?'에 '예'를 누르면 주차를 진행합니다.</p>
+          <div class="help-h">초록 화면 · 사람 없음 / 입고</div>
+          <p>차량 번호를 입력하고 '입고'를 누르면 입고를 진행합니다.</p>
         </div>
-        <div class="help-item hi-red">
-          <div class="help-h">빨간 화면 · 사람 감지</div>
-          <p>승강기 이용을 중단합니다. 감지된 사진을 보고 차량 안을 확인한 뒤 다시 검사해 주세요.</p>
-        </div>
-        <div class="help-item hi-blue">
-          <div class="help-h">빨간 화면 · 확인할 수 없음</div>
-          <p>카메라·통신 문제로 확인하지 못했습니다. 여러 번 실패하면 관리자 호출을 안내합니다. 급하면 SOS 버튼을 눌러 주세요.</p>
+        <div class="help-item hi-red help-wide">
+          <div class="help-h">빨간 화면 · 관리자 호출</div>
+          <p>사람이 감지되면 사진을 보고 모두 내린 뒤 "하차했습니다"를 눌러 주세요. 다시 확인했는데도 사람이 감지되면
+             관리자를 호출합니다. 차량 근처에서 기다려 주세요. 급하면 화면 위 SOS 버튼을 눌러 주세요.</p>
         </div>
       </div>
       <button id="btn-help-close" class="btn btn-wide btn-blue" type="button">닫기</button>
@@ -163,7 +177,7 @@
     <div class="modal-box modal-small">
       <svg class="ic-big ic-red"><use href="#i-phone"/></svg>
       <h2 class="modal-title">관리자 확인이 필요하신가요?</h2>
-      <p class="modal-text">화면을 관리자 확인 상태로 바꾸고 운행을 막습니다.</p>
+      <p class="modal-text">관리자를 호출하고 운행을 막습니다.</p>
       <div class="btn-row">
         <button id="btn-sos-no" class="btn btn-wide btn-gray" type="button">취소</button>
         <button id="btn-sos-yes" class="btn btn-wide btn-red" type="button">호출하기</button>

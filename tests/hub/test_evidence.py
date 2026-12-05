@@ -58,8 +58,8 @@ def test_store_clears_when_active_changes():
 # ---- 위저드가 정하는 '보여 줄 검사' -------------------------------------------------
 
 def _started():
-    """대기 화면(STANDBY)에서 화면을 눌러 Q1까지 온 위저드"""
-    w = WizardFSM(("A",), WizardConfig(enabled=True), 8.0, first_confirm_id=CID)
+    """대기 화면(STANDBY)에서 터치 1로 WELCOME까지 온 위저드 (분석 0.4초: 단위 시험용)"""
+    w = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.4, light_settle_s=0.0), 8.0, first_confirm_id=CID)
     assert w.evidence_id is None                              # STANDBY
     assert w.handle("start", w.token, 0.5)
     return w
@@ -68,76 +68,81 @@ def _rep(node, cid, answer):
     return Report(node, "b" + node, 1, State.CLEAR, False, 0, "r", 100, cid, answer)
 
 
-def test_evidence_id_follows_wizard_steps():
-    from psafe.common.peer import Received
-    from psafe.common.verdict import NodeView, Verdict, VerdictKind
-    live = Verdict(VerdictKind.CHECKING, "x", (NodeView("A", True, State.CLEAR, 0, "r", 100, None),), None, 0.0)
-    w = _started()
-    assert w.evidence_id is None                              # Q1
-    w.handle("q1_yes", w.token, 1.0)
-    assert w.evidence_id == CID                               # DETECTING: 진행 중 검사
-    w.step(live, {"A": Received(_rep("A", CID, "occupied"), 1.2, 0.0)}, 1.2)
-    assert (w.current, w.evidence_id) == (S.WARN_OCCUPIED, CID)   # 결과를 낸 검사 유지
-    w.handle("sos", None, 1.4)
-    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, CID)      # 관리자도 같은 사진을 본다
-    w.handle("admin_reset", None, 1.6)
-    assert (w.current, w.evidence_id) == (S.STANDBY, None)    # 대기 화면 복귀: 지운다
-    w.handle("start", w.token, 1.8)
-    w.handle("q1_yes", w.token, 2.0)
-    assert w.evidence_id == CID + 1                           # 새 검사 번호
-    w.step(live, {"A": Received(_rep("A", CID + 1, "empty"), 2.2, 0.0)}, 2.2)
-    assert (w.current, w.evidence_id) == (S.PASS_Q2, None)    # 통과: 사진 없음
-
-
 def _live():
     from psafe.common.verdict import NodeView, Verdict, VerdictKind
     return Verdict(VerdictKind.CHECKING, "x", (NodeView("A", True, State.CLEAR, 0, "r", 100, None),), None, 0.0)
 
 
-def test_sos_after_pass_does_not_reopen_old_inspection():
-    # Gemini R2-1 경로 A: 통과 -> SOS. 통과한 검사 번호가 사진 번호로 되살아나지 않는다
+def _answer(w, answer, t):
     from psafe.common.peer import Received
+    w.step(_live(), {"A": Received(_rep("A", w.confirm_id, answer), t, 0.0)}, t)
+
+
+def test_evidence_id_follows_wizard_steps():
     w = _started()
-    w.handle("q1_yes", w.token, 1.0)
-    w.step(_live(), {"A": Received(_rep("A", CID, "empty"), 1.2, 0.0)}, 1.2)
-    assert w.current == S.PASS_Q2
-    w.handle("sos", None, 1.4)
-    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
+    assert w.evidence_id is None                              # WELCOME
+    w.handle("analyze", w.token, 1.0)
+    assert w.evidence_id == CID                               # ANALYZING: 진행 중 분석
+    _answer(w, "occupied", 1.2)
+    assert (w.current, w.evidence_id) == (S.WARNING, CID)     # 결과를 낸 분석 유지
+    w.step(_live(), {}, 4.3)
+    assert (w.current, w.evidence_id) == (S.Q1, CID)          # 하차 확인에서도 같은 사진
+    w.handle("sos", None, 4.4)
+    assert (w.current, w.evidence_id) == (S.ALERT, CID)       # 감지 뒤 SOS: 관리자 호출 화면에도 같은 사진
+    w.handle("admin_reset", None, 4.6)
+    assert (w.current, w.evidence_id) == (S.STANDBY, None)    # 대기 화면 복귀: 지운다
+    w.handle("start", w.token, 4.8)
+    w.handle("analyze", w.token, 5.0)
+    assert w.evidence_id == CID + 1                           # 새 분석 번호
+    _answer(w, "empty", 5.2)
+    _answer(w, "empty", 5.6)
+    assert (w.current, w.evidence_id) == (S.SAFE, None)       # 통과: 사진 없음
+
+
+def test_sos_after_pass_does_not_reopen_old_inspection():
+    # Gemini R2-1 경로 A: 통과 -> SOS. 통과한 분석 번호가 사진 번호로 되살아나지 않는다
+    w = _started()
+    w.handle("analyze", w.token, 1.0)
+    _answer(w, "empty", 1.2)
+    _answer(w, "empty", 1.6)
+    assert w.current == S.SAFE
+    w.handle("sos", None, 1.8)
+    assert (w.current, w.evidence_id) == (S.ALERT, None)
 
 
 def test_unknown_outcome_keeps_no_evidence_even_after_sos():
     # Gemini R2-1 경로 B: 확인 불가(시간 초과)로 끝나면 사진을 두지 않는다. SOS 뒤에도 마찬가지
     w = _started()
-    w.handle("q1_yes", w.token, 1.0)
+    w.handle("analyze", w.token, 1.0)
     assert w.evidence_id == CID
     w.step(_live(), {"A": None}, 9.5)
     assert (w.current, w.evidence_id) == (S.WARN_UNKNOWN, None)
     w.handle("sos", None, 9.7)
-    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
+    assert (w.current, w.evidence_id) == (S.ALERT, None)
 
 
-def test_photo_stays_through_call_admin_and_admin_wait():
-    # 연속 실패 3회(max_retries) -> CALL_ADMIN "SOS 관리자 호출하시겠습니까?" -> 예 -> ADMIN_WAIT. 마지막 감지 사진을 계속 보여 준다
-    from psafe.common.peer import Received
+def test_photo_stays_through_alert_not_manager():
+    # 1차 감지 -> 경고 -> 하차했습니다 -> 2차 감지 -> ALERT(사진 유지) -> (5초) MANAGER(사진 없음)
     w = _started()
-    t, cid = 1.0, CID
-    for i in range(3):
-        w.handle("q1_yes" if i == 0 else "recheck", w.token, t)
-        assert w.evidence_id == cid
-        w.step(_live(), {"A": Received(_rep("A", cid, "occupied"), t + 0.2, 0.0)}, t + 0.2)
-        t, cid = t + 1.0, cid + 1
-    assert (w.current, w.evidence_id) == (S.CALL_ADMIN, CID + 2)
-    w.handle("sos_yes", w.token, t)
-    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, CID + 2)
-    w.handle("home", w.token, t + 0.5)                        # [처음으로 (시연용)]
+    w.handle("analyze", w.token, 1.0)
+    _answer(w, "occupied", 1.2)
+    w.step(_live(), {}, 4.3)
+    assert w.current == S.Q1
+    w.handle("exited", w.token, 4.4)
+    assert w.evidence_id == CID + 1
+    _answer(w, "occupied", 4.6)
+    assert (w.current, w.evidence_id) == (S.ALERT, CID + 1)
+    w.step(_live(), {}, 9.7)
+    assert (w.current, w.evidence_id) == (S.MANAGER, None)
+    w.step(_live(), {}, 14.8)
     assert (w.current, w.evidence_id) == (S.STANDBY, None)
 
 
-def test_sos_during_detecting_has_no_evidence():
+def test_sos_during_analyzing_has_no_evidence():
     w = _started()
-    w.handle("q1_yes", w.token, 1.0)
+    w.handle("analyze", w.token, 1.0)
     w.handle("sos", None, 1.2)
-    assert (w.current, w.evidence_id) == (S.ADMIN_WAIT, None)
+    assert (w.current, w.evidence_id) == (S.ALERT, None)
 
 
 # ---- Hub + 상태 서버 ----------------------------------------------------------------
@@ -146,7 +151,7 @@ def hub_cfg(outputs=()):
     return parse_hub_config({
         "hub": {"bind": "c:5005", "nodes": [{"name": "A", "address": "a:5006"}, {"name": "B", "address": "b:5007"}],
                 "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-                "wizard": {"enabled": True}},
+                "wizard": {"enabled": True, "light_settle_s": 0.0}},
         "outputs": list(outputs),
     })
 
@@ -184,23 +189,26 @@ class Bench:
     def detect_occupied(self):
         self.tick()
         self.hub.wizard.handle("start", None, self.clock.now())
-        self.hub.wizard.handle("q1_yes", None, self.clock.now())
+        self.hub.wizard.handle("analyze", None, self.clock.now())
         self.tick()                                           # confirm_id 송신
         return self.ctl["A"].confirm_id
 
 
-def test_hub_attaches_photos_and_clears_on_q1_no():
+def test_hub_attaches_photos_and_clears_on_first_screen():
     b = Bench()
     cid = b.detect_occupied()
-    assert b.hub.evidence.put(cid, "B", 0, JPG) == "ok"       # 사진이 Report보다 먼저 와도 받는다 (DETECTING)
+    assert b.hub.evidence.put(cid, "B", 0, JPG) == "ok"       # 사진이 Report보다 먼저 와도 받는다 (ANALYZING)
     b.report({"A": "empty", "B": "occupied"})
     v = b.tick()
-    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.WARN_OCCUPIED, cid, ("B/0",))
+    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.WARNING, cid, ("B/0",))
     assert b.hub.evidence.put(cid, "B", 1, JPG) == "ok"       # 결과 뒤 늦게 온 사진도 같은 검사면 받는다 (E12)
     assert b.tick().wizard.evidence == ("B/0", "B/1")
-    b.hub.wizard.handle("q1_no", None, b.clock.now())          # 경고 화면의 "모두 내렸습니까?"에 아니오
+    for _ in range(16):
+        v = b.tick()
+    assert (v.wizard.step, v.wizard.evidence) == (S.Q1, ("B/0", "B/1"))   # 하차 확인에서도 사진 유지
+    b.hub.wizard.handle("home", None, b.clock.now())           # 하차 확인의 [첫 화면으로]
     v = b.tick()
-    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.STAY, None, ())
+    assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.STANDBY, None, ())
     assert b.hub.evidence.get(cid, "B", 0) is None            # 메모리에서 지워짐 (E14)
 
 
@@ -325,6 +333,6 @@ def test_node_upload_reaches_screen_json(served):
     b.report({"A": "occupied", "B": "empty"})
     b.tick()
     m = from_json(server.latest())
-    assert (m.wizard.step, m.wizard.evidence) == ("WARN_OCCUPIED", (f"/api/evidence/{cid}/A/0",))
+    assert (m.wizard.step, m.wizard.evidence) == ("WARNING", (f"/api/evidence/{cid}/A/0",))
     status, body, _ = _http(server.port, m.wizard.evidence[0])
     assert status == 200 and body[:3] == b"\xff\xd8\xff"

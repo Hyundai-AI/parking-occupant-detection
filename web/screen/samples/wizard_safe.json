@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 210,
+  "seq": 204,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "Q3",
+  "state": "SAFE",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "정말 주차를 취소하시겠습니까?",
-    "message": "'아니오'를 누르면 다시 확인합니다.",
+    "level": "IDLE",
+    "color": "green",
+    "title": "사람이 감지되지 않았습니다!",
+    "message": "승강기 이용이 가능합니다!",
     "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "safe",
+    "seq": 1
   },
   "signal": {
-    "light": "yellow",
+    "light": "green",
     "permit": false
   },
   "verdict": {
-    "kind": "CHECKING",
-    "reason": "cancel_ask"
+    "kind": "EMPTY",
+    "reason": "confirmed"
   },
   "nodes": [
     {
@@ -56,14 +56,13 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "Q3",
+    "step": "SAFE",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
-    "reason": "cancel_ask",
+    "max_retries": 2,
+    "reason": "confirmed",
     "actions": [
-      "q3_yes",
-      "q3_no"
+      "proceed"
     ],
     "occupied_nodes": [],
     "unknown_nodes": [],

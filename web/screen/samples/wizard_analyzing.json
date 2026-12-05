@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 212,
+  "seq": 203,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "ADMIN_WAIT",
+  "state": "ANALYZING",
   "display": {
-    "level": "BLOCKED",
-    "color": "red",
-    "title": "관리자 확인을 기다리고 있습니다",
-    "message": "차량 근처에서 기다려 주십시오.",
-    "action": "call_admin"
+    "level": "WARNING",
+    "color": "yellow",
+    "title": "잔류인원 감지 AI 분석중입니다.",
+    "message": "잠시만 기다려주십시오.",
+    "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "analysis",
+    "seq": 1
   },
   "signal": {
-    "light": "red",
+    "light": "yellow",
     "permit": false
   },
   "verdict": {
-    "kind": "OCCUPIED",
-    "reason": "admin_called"
+    "kind": "CHECKING",
+    "reason": "analyzing"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "OCCUPIED",
-      "count": 1,
-      "reason": "person_in_roi",
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,21 +52,17 @@
     }
   ],
   "estimate": {
-    "interior": 1,
+    "interior": 0,
     "exterior": 0
   },
   "wizard": {
-    "step": "ADMIN_WAIT",
+    "step": "ANALYZING",
     "token": 7,
-    "failures": 3,
-    "max_retries": 3,
-    "reason": "admin_called",
-    "actions": [
-      "home"
-    ],
-    "occupied_nodes": [
-      "B"
-    ],
+    "failures": 0,
+    "max_retries": 2,
+    "reason": "analyzing",
+    "actions": [],
+    "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],
     "exit_count": null,

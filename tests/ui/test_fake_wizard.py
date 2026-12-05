@@ -32,40 +32,62 @@ def press(fw, action):
     return v
 
 
-def test_empty_car_reaches_pass_then_permit(fw):
+def test_empty_car_reaches_safe_then_inbound_permit(fw):
     run(fw, 1.0)
-    assert press(fw, "start").wizard.step == S.Q1                       # 대기 화면을 눌러 시작
-    v = press(fw, "q1_yes")
-    assert v.wizard.step == S.DETECTING
-    v = run(fw, 2.6)                                                     # 노드 10장 확인 약 2초
-    assert v.wizard.step == S.PASS_Q2 and not v.safe                    # 초록이지만 허가는 Q2 '예' 뒤
-    v = press(fw, "q2_yes")
-    assert v.wizard.step == S.PERMIT and v.safe
+    assert press(fw, "start").wizard.step == S.WELCOME                   # 대기 화면을 눌러 인사 화면
+    v = press(fw, "analyze")
+    assert v.wizard.step == S.ANALYZING
+    v = run(fw, 2.9)
+    assert v.wizard.step == S.ANALYZING                                  # 조명 안정 0.5초 + 3초 분석
+    v = run(fw, 1.0)
+    assert v.wizard.step == S.SAFE and not v.safe                        # 초록이지만 허가는 번호 입력 뒤
+    v = run(fw, 2.8)
+    assert v.wizard.step == S.SAFE                                       # safe.wav(3.6초)가 끝날 때까지
+    v = run(fw, 1.0)
+    assert v.wizard.step == S.INBOUND
+    ticket = fw.hub.queue_action("inbound", fw.hub.wizard.token, "12가3456")
+    v = run(fw, 0.2)
+    assert ticket.accepted and v.wizard.reason == "inbound_go" and v.safe
 
 
 @pytest.mark.parametrize("key, step, occupied, unknown, seconds", [
-    ("2", S.WARN_OCCUPIED, ("B",), (), 1.0),
-    ("3", S.WARN_OCCUPIED, ("RGB",), (), 1.0),
-    ("4", S.WARN_UNKNOWN, (), ("A",), 2.6),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
+    ("2", S.WARNING, ("B",), (), 1.0),
+    ("3", S.WARNING, ("RGB",), (), 1.0),
+    ("4", S.WARN_UNKNOWN, (), ("A",), 3.1),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
     ("5", S.WARN_UNKNOWN, (), ("RGB",), 9.0),                           # 확인 대기 8초 뒤
 ])
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
     fw.on_key(key)
     run(fw, 1.0)
     press(fw, "start")
-    press(fw, "q1_yes")
+    press(fw, "analyze")
     v = run(fw, seconds)
     assert (v.wizard.step, v.wizard.occupied_nodes, v.wizard.unknown_nodes) == (step, occupied, unknown)
     assert not v.safe
+
+
+def test_second_detection_calls_admin_demo(fw):
+    fw.on_key("2")
+    run(fw, 1.0)
+    press(fw, "start")
+    press(fw, "analyze")
+    run(fw, 1.0)
+    assert run(fw, 3.0).wizard.step == S.WARNING                         # warning.wav(6.9초)가 끝날 때까지
+    assert run(fw, 4.5).wizard.step == S.Q1
+    press(fw, "exited")
+    assert run(fw, 1.0).wizard.step == S.ALERT
+    assert run(fw, 4.6).wizard.step == S.ALERT                           # 관리자 음성 manager.wav(5.9초)
+    assert run(fw, 1.4).wizard.step == S.MANAGER
+    assert run(fw, 5.2).wizard.step == S.STANDBY                         # 완료 화면은 무음, manager_s 5초
 
 
 def test_slow_node_still_passes_within_confirm_timeout(fw):
     fw.on_key("6")
     run(fw, 1.0)
     press(fw, "start")
-    press(fw, "q1_yes")
-    assert run(fw, 3.0).wizard.step == S.DETECTING
-    assert run(fw, 2.6).wizard.step == S.PASS_Q2
+    press(fw, "analyze")
+    assert run(fw, 3.5).wizard.step == S.ANALYZING
+    assert run(fw, 2.6).wizard.step == S.SAFE
 
 
 def test_field_wifi_delay_still_passes(fw):
@@ -73,6 +95,6 @@ def test_field_wifi_delay_still_passes(fw):
     fw.set_wifi(True)
     run(fw, 3.0)
     press(fw, "start")
-    press(fw, "q1_yes")
+    press(fw, "analyze")
     v = run(fw, 5.0)
-    assert v.wizard.step == S.PASS_Q2, v.reason
+    assert v.wizard.step == S.SAFE, v.reason

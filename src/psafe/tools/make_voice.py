@@ -30,12 +30,28 @@ VOICE_TEXTS: dict[str, str] = {
     "checking": "확인 중입니다. 잠시만 기다려 주세요.",
     "occupied": "차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요.",
     "blocked": "운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요.",
-    "unknown": "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",
+    "unknown": "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",   # 자동 모드 UNKNOWN (위저드는 warn_unknown)
     "link_lost": "시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요.",
     # 진입 확인 안내 (output_fsm.ANNOUNCE_VOICES, psafe_v3)
     "window_down": "차 안을 확인합니다. 창문을 모두 내려 주세요.",
     "window_up_exit": "확인되었습니다. 창문을 올리고 시동을 끈 뒤 내려 주세요.",
 }
+
+# 위저드 단계 음성 (2026-12-04 흐름, ui/output_fsm.py DEFAULT_LOOKS). 팀이 만든 녹음 파일을 그대로 쓴다.
+# 기본 실행에서는 다시 만들지 않는다 (녹음을 덮어쓰지 않게). 문구는 참고용 (파일과 다르면 파일이 기준):
+# 고쳐서 다시 만들 때만  python -m psafe.tools.make_voice --only welcome analysis ...
+RECORDED_VOICES: dict[str, str] = {
+    "welcome": "안녕하세요. 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
+    "analysis": "잔류인원 감지 AI 분석중입니다. 잠시만 기다려주십시오.",
+    "safe": "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!",
+    "inbound_car_num": "차량 번호를 입력해주십시오.",
+    "inbound": "입고를 진행합니다.",
+    "warning": "입고 전 모든 사람의 하차를 확인해주십시오. 확인 후 단말기에 버튼을 눌러주세요.",
+    "q1": "사람이 전부 하차했나요? 모든 인원이 하차했을 시 버튼을 눌러주세요.",
+    "warn_unknown": "내부를 확인할 수 없습니다.",
+    "manager": "관리자 호출 안내 (호출중 화면에서 재생)",
+}
+ALL_TEXTS: dict[str, str] = {**VOICE_TEXTS, **RECORDED_VOICES}
 
 SAMPLE_RATE = 22050
 EDGE_VOICE = "ko-KR-SunHiNeural"
@@ -145,11 +161,15 @@ def main() -> int:
     p.add_argument("--engine", choices=sorted(ENGINES), default="sapi" if os.name == "nt" else "espeak")
     p.add_argument("--out", default="assets/voice", help="저장 폴더 (기본 assets/voice, 저장소 폴더 기준)")
     p.add_argument("--rate", type=int, default=0, help="말 빠르기 -5(느림) ~ 5(빠름). 고령자 안내는 0 또는 -1 권장")
-    p.add_argument("--only", nargs="*", choices=sorted(VOICE_TEXTS), help="일부만 다시 만들기")
+    p.add_argument("--only", nargs="*", choices=sorted(ALL_TEXTS),
+                   help="일부만 다시 만들기 (위저드 녹음 파일 welcome·analysis·…는 이 옵션으로만)")
     p.add_argument("--list", action="store_true", help="문구만 출력")
     args = p.parse_args()
 
-    items = {k: v for k, v in VOICE_TEXTS.items() if not args.only or k in args.only}
+    if args.only:
+        items = {k: v for k, v in ALL_TEXTS.items() if k in args.only}
+    else:
+        items = dict(VOICE_TEXTS) if not args.list else dict(ALL_TEXTS)
     if args.list:
         for k, v in items.items():
             print(f"{k + '.wav':14s} {v}")

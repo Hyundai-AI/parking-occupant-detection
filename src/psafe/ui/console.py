@@ -9,9 +9,12 @@ import logging
 
 from psafe.common.output_api import VERDICT_OUTPUTS, VerdictOutput
 from psafe.common.packets import State
-from psafe.common.verdict import CycleInfo, Verdict, VerdictKind, WizardInfo
+from psafe.common.verdict import CycleInfo, Verdict, VerdictKind, WizardInfo, WizardStep
 
 log = logging.getLogger("psafe.ui.console")
+
+# 관리자 호출 화면 (시연용, hub/wizard.py ADMIN_CALL_STEPS와 같음): 기록을 남기지 않는다
+_NO_LOG_STEPS = frozenset({WizardStep.ALERT, WizardStep.MANAGER})
 
 _LABELS = {
     VerdictKind.EMPTY: "비었음 확인",
@@ -37,6 +40,8 @@ class ConsoleVerdictOutput(VerdictOutput):
         if not self.every and key == self._last:
             return
         self._last = key
+        if w is not None and w.step in _NO_LOG_STEPS:
+            return                                       # 관리자 호출(시연용)은 기록하지 않는다
         log.info("%s", format_verdict(verdict))
 
 
@@ -58,7 +63,7 @@ def format_verdict(v: Verdict) -> str:
 
 
 def format_wizard(w: WizardInfo) -> str:
-    """위저드 요약. 예: wizard=WARN_OCCUPIED(person_B) fail=1/3 token=4 occupied=B"""
+    """위저드 요약. 예: wizard=WARNING(person_B) fail=1/2 token=4 occupied=B (차량 번호는 출력하지 않는다)"""
     extra = ""
     if w.occupied_nodes:
         extra += f" occupied={','.join(w.occupied_nodes)}"

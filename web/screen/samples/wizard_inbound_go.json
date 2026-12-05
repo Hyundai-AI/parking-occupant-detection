@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 202,
+  "seq": 206,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "DETECTING",
+  "state": "INBOUND",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "승강기 내부의 인원을 파악하고 있습니다",
-    "message": "잠시만 기다려주십시오.",
+    "level": "IDLE",
+    "color": "green",
+    "title": "12가3456 입고를 진행합니다",
+    "message": "차량에서 떨어져 주십시오.",
     "action": null
   },
   "voice": {
-    "name": "checking",
-    "seq": 1
+    "name": "inbound",
+    "seq": 2
   },
   "signal": {
-    "light": "yellow",
-    "permit": false
+    "light": "green",
+    "permit": true
   },
   "verdict": {
-    "kind": "CHECKING",
-    "reason": "inspecting"
+    "kind": "EMPTY",
+    "reason": "inbound_go"
   },
   "nodes": [
     {
@@ -56,16 +56,17 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "DETECTING",
+    "step": "INBOUND",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
-    "reason": "inspecting",
+    "max_retries": 2,
+    "reason": "inbound_go",
     "actions": [],
     "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],
     "exit_count": null,
-    "exit_gap": null
+    "exit_gap": null,
+    "plate": "12가3456"
   }
 }

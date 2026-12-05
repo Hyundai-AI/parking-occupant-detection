@@ -29,9 +29,9 @@ def test_counts_exits_before_touch_and_during_session():
         (0, S.STANDBY, 5, 0),          # 처음 봄 (그 전은 모름)
         (100, S.STANDBY, 5, 0),
         (110, S.STANDBY, 7, 0),        # 차에서 2명 내림 (터치 전)
-        (120, S.Q1, 7, 0),             # 터치 -> Q1
-        (125, S.Q1, 8, 0),             # 세션 중 1명 더
-        (130, S.DETECTING, 8, 0),
+        (120, S.WELCOME, 7, 0),             # 터치 -> WELCOME
+        (125, S.WELCOME, 8, 0),             # 세션 중 1명 더
+        (130, S.ANALYZING, 8, 0),
     ])
     assert got == [None, None, None, 2, 3, 3]          # 대기 화면에서는 표시 안 함
 
@@ -39,7 +39,7 @@ def test_counts_exits_before_touch_and_during_session():
 def test_reentry_cancels_and_never_negative():
     c = ExitCounter(["RGB"], window_s=60)
     got = run(c, [(0, S.STANDBY, 0, 0), (100, S.STANDBY, 2, 0), (101, S.STANDBY, 2, 1),
-                  (102, S.Q1, 2, 1), (103, S.Q1, 2, 4)])
+                  (102, S.WELCOME, 2, 1), (103, S.WELCOME, 2, 4)])
     assert got[-2] == 1                                  # 2명 내리고 1명 다시 탐
     assert got[-1] == 0                                  # 순 인원은 음수로 내려가지 않는다
 
@@ -48,39 +48,39 @@ def test_old_exits_outside_window_are_dropped():
     # 대기 화면이 오래 켜져 있던 동안 지나간 사람은 이번 세션에 넣지 않는다
     c = ExitCounter(["RGB"], window_s=60)
     got = run(c, [(0, S.STANDBY, 0, 0), (10, S.STANDBY, 1, 0),      # 오래전 행인
-                  (500, S.STANDBY, 3, 0), (520, S.Q1, 3, 0)])        # 진짜 하차 2명
+                  (500, S.STANDBY, 3, 0), (520, S.WELCOME, 3, 0)])        # 진짜 하차 2명
     assert got[-1] == 2
 
 
 def test_new_session_starts_from_zero():
     c = ExitCounter(["RGB"], window_s=60)
-    got = run(c, [(0, S.STANDBY, 0, 0), (100, S.STANDBY, 2, 0), (105, S.Q1, 2, 0),
-                  (110, S.PERMIT, 2, 0), (300, S.STANDBY, 2, 0),           # 세션 끝
-                  (500, S.STANDBY, 3, 0), (510, S.Q1, 3, 0)])              # 다음 차: 1명
+    got = run(c, [(0, S.STANDBY, 0, 0), (100, S.STANDBY, 2, 0), (105, S.WELCOME, 2, 0),
+                  (110, S.INBOUND, 2, 0), (300, S.STANDBY, 2, 0),           # 세션 끝
+                  (500, S.STANDBY, 3, 0), (510, S.WELCOME, 3, 0)])              # 다음 차: 1명
     assert got[2] == 2 and got[-1] == 1
 
 
 def test_unknown_when_node_silent_or_tracker_off():
     c = ExitCounter(["RGB"], window_s=60)
-    assert run(c, [(0, S.STANDBY, 0, 0), (100, S.Q1, None, 0)]) == [None, None]   # 무응답
+    assert run(c, [(0, S.STANDBY, 0, 0), (100, S.WELCOME, None, 0)]) == [None, None]   # 무응답
     c2 = ExitCounter(["RGB"], window_s=60)
     latest = {"RGB": Received(Report("RGB", "b", 1, State.CLEAR, True, 0, "clear", 100, None, None), 0.0)}
-    assert c2.step(S.Q1, latest, 100) is None                                     # exit_tracker 꺼짐
+    assert c2.step(S.WELCOME, latest, 100) is None                                     # exit_tracker 꺼짐
 
 
 def test_previous_car_exits_are_not_added_to_the_next_car():
     # 회귀 (Gemini 리뷰): 앞 차량 2명이 window 안이라도 다음 차량(1명)에 더해지면 안 된다 (과다 = 위험 방향)
     c = ExitCounter(["RGB"], window_s=120)
     got = run(c, [(0, S.STANDBY, 0, 0), (200, S.STANDBY, 0, 0),
-                  (300, S.STANDBY, 2, 0), (310, S.Q1, 2, 0), (325, S.PERMIT, 2, 0),     # 차량 1: 2명
-                  (326, S.STANDBY, 2, 0), (370, S.STANDBY, 3, 0), (380, S.Q1, 3, 0)])   # 차량 2: 1명
+                  (300, S.STANDBY, 2, 0), (310, S.WELCOME, 2, 0), (325, S.INBOUND, 2, 0),     # 차량 1: 2명
+                  (326, S.STANDBY, 2, 0), (370, S.STANDBY, 3, 0), (380, S.WELCOME, 3, 0)])   # 차량 2: 1명
     assert got[3] == 2 and got[-1] == 1
 
 
 def test_counts_right_after_c_starts_without_waiting_a_window():
     # C를 켜자마자 시험해도 숫자가 뜬다 (처음 본 시각은 끊김이 아니다: 그 전 하차는 셀 수 없을 뿐)
     c = ExitCounter(["RGB"], window_s=120)
-    assert run(c, [(0, S.STANDBY, 4, 0), (10, S.STANDBY, 6, 0), (15, S.Q1, 6, 0)]) == [None, None, 2]
+    assert run(c, [(0, S.STANDBY, 4, 0), (10, S.STANDBY, 6, 0), (15, S.WELCOME, 6, 0)]) == [None, None, 2]
 
 
 def test_unknown_until_history_covers_the_window():
@@ -89,15 +89,15 @@ def test_unknown_until_history_covers_the_window():
     run(c2, [(0, S.STANDBY, 9, 0), (100, S.STANDBY, 9, 0)])
     latest = {"RGB": rec(1, 0, boot="b2")}                                        # 재부팅: 9 -> 1
     assert c2.step(S.STANDBY, latest, 110) is None
-    assert c2.step(S.Q1, latest, 120) is None                                     # 재부팅이 센 구간 안
+    assert c2.step(S.WELCOME, latest, 120) is None                                     # 재부팅이 센 구간 안
     c3 = ExitCounter(["RGB"], window_s=60)
     run(c3, [(0, S.STANDBY, 9, 0), (100, S.STANDBY, 9, 0)])
     c3.step(S.STANDBY, {"RGB": rec(1, 0, boot="b2")}, 110)
     c3.step(S.STANDBY, {"RGB": rec(2, 0, boot="b2")}, 300)                        # 재부팅 뒤 1명
-    assert c3.step(S.Q1, {"RGB": rec(2, 0, boot="b2")}, 310) == 1
+    assert c3.step(S.WELCOME, {"RGB": rec(2, 0, boot="b2")}, 310) == 1
 
 
 def test_no_nodes_or_bad_window():
-    assert ExitCounter([], 60).step(S.Q1, {}, 0) is None
+    assert ExitCounter([], 60).step(S.WELCOME, {}, 0) is None
     with pytest.raises(ValueError):
         ExitCounter(["RGB"], 0)

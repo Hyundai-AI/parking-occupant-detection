@@ -28,7 +28,7 @@ class Bench:
         cfg = parse_hub_config({"hub": {
             "bind": "c:5005",
             "nodes": [{"name": n, "address": f"{h}:{p}"} for n, (h, p) in ADDR.items()],
-            "wizard": {"enabled": True, "exit_nodes": ["RGB"], "max_retries": 3},
+            "wizard": {"enabled": True, "light_settle_s": 0.0, "exit_nodes": ["RGB"], "max_retries": 3},
         }, "outputs": []})
         self.hub = Hub(cfg, self.clock, transport=net.endpoint(("c", 5005)), outputs=[])
         self.hub.transport.open()
@@ -120,9 +120,9 @@ def test_counted_and_all_exited_passes():
     b.inside, b.exits = 0, 2                                   # 2명 내림 (RGB)
     b.secs(2)
     b.press("start")
-    v = b.press("q1_yes")
-    v = b.secs(1)
-    assert v.wizard.step == S.PASS_Q2 and v.wizard.exit_count == 2
+    v = b.press("analyze")
+    v = b.secs(3.4)                                            # 3초 분석
+    assert v.wizard.step == S.SAFE and v.wizard.exit_count == 2
 
 
 def test_mismatch_blocks_until_late_exit_is_counted():
@@ -131,19 +131,19 @@ def test_mismatch_blocks_until_late_exit_is_counted():
     b.inside, b.exits = 0, 1                                   # 1명만 하차로 셈 (1명 남았을 수 있음)
     b.secs(1)
     b.press("start")
-    b.press("q1_yes")
-    v = b.secs(1)
+    b.press("analyze")
+    v = b.secs(3.4)
     assert v.wizard.step == S.WARN_UNKNOWN and v.wizard.reason == "occupant_mismatch"
     frame = b.out.step(v, b.clock.now())
     assert "탑승 2명 · 하차 1명" in frame.display.message      # 화면 문구에 N·M
     b.press("recheck")
-    v = b.secs(1)
+    v = b.secs(3.4)
     assert v.wizard.step == S.WARN_UNKNOWN                     # 빈 차 검사만으로는 풀리지 않는다
     b.exits = 2                                                # 남아 있던 사람이 내림 -> RGB가 셈
     b.secs(0.4)
     b.press("recheck")
-    v = b.secs(1)
-    assert v.wizard.step == S.PASS_Q2
+    v = b.secs(3.4)
+    assert v.wizard.step == S.SAFE
 
 
 def test_ignored_window_prompt_never_auto_passes():
@@ -157,12 +157,12 @@ def test_ignored_window_prompt_never_auto_passes():
     b.inside, b.exits, b.side = 0, 1, {"A": 0, "B": 0}
     b.press("start")
     for _ in range(2):
-        b.press("q1_yes" if b.hub.wizard.current == S.Q1 else "recheck")
-        v = b.secs(1)
+        b.press("analyze" if b.hub.wizard.current == S.WELCOME else "recheck")
+        v = b.secs(3.4)
         assert v.wizard.step == S.WARN_UNKNOWN and v.wizard.reason == "occupants_unverified"
     b.press("recheck")
-    v = b.secs(1)
-    assert v.wizard.step == S.CALL_ADMIN                       # 3회: 관리자 (기존 규칙)
+    v = b.secs(3.4)
+    assert v.wizard.step == S.ALERT                            # 3회(이 시험의 max_retries): 관리자 호출
 
 
 def test_touch_before_count_is_unverified_and_door_close_resets():
@@ -196,8 +196,8 @@ def test_left_and_right_occupants_are_not_merged_into_one():
     b.inside, b.exits = 0, 1        # 운전자만 내림. 아이는 남았지만 검사가 못 보는 최악을 가정 (모두 empty)
     b.secs(1)
     b.press("start")
-    b.press("q1_yes")
-    v = b.secs(1)
+    b.press("analyze")
+    v = b.secs(3.4)
     assert v.wizard.step == S.WARN_UNKNOWN and v.wizard.reason == "occupant_mismatch"
 
 
@@ -209,8 +209,8 @@ def test_zero_occupants_is_unverified_not_counted():
     assert b.voices == ["window_down"]                         # "확인되었습니다"를 말하지 않는다
     b.secs(1)
     b.press("start")
-    b.press("q1_yes")
-    v = b.secs(1)
+    b.press("analyze")
+    v = b.secs(3.4)
     assert v.wizard.step == S.WARN_UNKNOWN and v.wizard.reason == "occupants_unverified"
 
 
@@ -221,20 +221,20 @@ def test_gate_sees_exit_counted_in_the_same_heartbeat():
     b.exits = 1
     b.secs(1)
     b.press("start")
-    b.press("q1_yes")
+    b.press("analyze")
     b.inside = 0
     b.exits = 2                                                # 검사 답과 같은 하트비트에 도착
     v = b.beat()
-    while v.wizard.step == S.DETECTING:
+    while v.wizard.step == S.ANALYZING:
         v = b.beat()
-    assert v.wizard.step == S.PASS_Q2
+    assert v.wizard.step == S.SAFE
 
 
 def test_attach_requires_wizard_exit_nodes_and_known_count_nodes():
     clock = FakeClock()
     net = LoopbackNetwork(clock)
     cfg = parse_hub_config({"hub": {"bind": "c:5005", "nodes": [{"name": "A", "address": "a:5006"}],
-                                    "wizard": {"enabled": True}}, "outputs": []})
+                                    "wizard": {"enabled": True, "light_settle_s": 0.0}}, "outputs": []})
     hub = Hub(cfg, clock, transport=net.endpoint(("c", 5005)), outputs=[])
     with pytest.raises(ValueError, match="exit_nodes"):
         EntryExtension(EntryConfig(), InputState()).attach(hub)

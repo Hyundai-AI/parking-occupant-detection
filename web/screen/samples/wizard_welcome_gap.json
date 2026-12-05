@@ -2,25 +2,25 @@
   "v": 1,
   "seq": 202,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "Q1",
+  "state": "WELCOME",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "사람이 모두 내렸습니까?",
-    "message": "차량 안을 확인해 주십시오.",
+    "level": "OFF",
+    "color": "off",
+    "title": "안녕하세요.",
+    "message": "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
     "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "welcome",
+    "seq": 1
   },
   "signal": {
-    "light": "yellow",
+    "light": "off",
     "permit": false
   },
   "verdict": {
     "kind": "CHECKING",
-    "reason": "q1"
+    "reason": "welcome"
   },
   "nodes": [
     {
@@ -56,14 +56,13 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "Q1",
+    "step": "WELCOME",
     "token": 7,
     "failures": 0,
-    "max_retries": 3,
-    "reason": "q1",
+    "max_retries": 2,
+    "reason": "welcome",
     "actions": [
-      "q1_yes",
-      "q1_no"
+      "analyze"
     ],
     "occupied_nodes": [],
     "unknown_nodes": [],

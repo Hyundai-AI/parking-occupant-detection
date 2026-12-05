@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 204,
+  "seq": 207,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "PERMIT",
+  "state": "WARNING",
   "display": {
-    "level": "IDLE",
-    "color": "green",
-    "title": "A1 구역으로 주차 진행하겠습니다",
-    "message": "차량에서 떨어져 주십시오.",
-    "action": null
+    "level": "BLOCKED",
+    "color": "red",
+    "title": "하차를 확인해주십시오.",
+    "message": "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
+    "action": "check_inside"
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "warning",
+    "seq": 1
   },
   "signal": {
-    "light": "green",
-    "permit": true
+    "light": "red",
+    "permit": false
   },
   "verdict": {
-    "kind": "EMPTY",
-    "reason": "parking_go"
+    "kind": "OCCUPIED",
+    "reason": "person_B"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "CLEAR",
-      "count": 0,
-      "reason": "clear",
+      "state": "OCCUPIED",
+      "count": 1,
+      "reason": "person_in_roi",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,17 +52,19 @@
     }
   ],
   "estimate": {
-    "interior": 0,
+    "interior": 1,
     "exterior": 0
   },
   "wizard": {
-    "step": "PERMIT",
+    "step": "WARNING",
     "token": 7,
-    "failures": 0,
-    "max_retries": 3,
-    "reason": "parking_go",
+    "failures": 1,
+    "max_retries": 2,
+    "reason": "person_B",
     "actions": [],
-    "occupied_nodes": [],
+    "occupied_nodes": [
+      "B"
+    ],
     "unknown_nodes": [],
     "evidence": [],
     "exit_count": null,

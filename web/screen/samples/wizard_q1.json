@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 201,
+  "seq": 208,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
   "state": "Q1",
   "display": {
-    "level": "WARNING",
-    "color": "yellow",
-    "title": "사람이 모두 내렸습니까?",
-    "message": "차량 안을 확인해 주십시오.",
-    "action": null
+    "level": "BLOCKED",
+    "color": "red",
+    "title": "사람이 전부 하차했나요?",
+    "message": "모든 인원이 하차했을 시 버튼을 눌러주세요.",
+    "action": "check_inside"
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "q1",
+    "seq": 1
   },
   "signal": {
-    "light": "yellow",
+    "light": "red",
     "permit": false
   },
   "verdict": {
-    "kind": "CHECKING",
-    "reason": "q1"
+    "kind": "OCCUPIED",
+    "reason": "person_B"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "CLEAR",
-      "count": 0,
-      "reason": "clear",
+      "state": "OCCUPIED",
+      "count": 1,
+      "reason": "person_in_roi",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,23 +52,25 @@
     }
   ],
   "estimate": {
-    "interior": 0,
+    "interior": 1,
     "exterior": 0
   },
   "wizard": {
     "step": "Q1",
     "token": 7,
-    "failures": 0,
-    "max_retries": 3,
-    "reason": "q1",
+    "failures": 1,
+    "max_retries": 2,
+    "reason": "person_B",
     "actions": [
-      "q1_yes",
-      "q1_no"
+      "exited",
+      "home"
     ],
-    "occupied_nodes": [],
+    "occupied_nodes": [
+      "B"
+    ],
     "unknown_nodes": [],
     "evidence": [],
-    "exit_count": 2,
+    "exit_count": null,
     "exit_gap": null
   }
 }

@@ -15,23 +15,22 @@ def test_pass_gate_veto_turns_empty_into_unknown_and_counts_failure():
     w = W()
     asked = []
     w.fsm.pass_gate = lambda now: asked.append(now) or "occupant_mismatch"
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
+    w.analyze(**ALL_EMPTY)
     assert asked and w.step == S.WARN_UNKNOWN and w.v.kind == K.UNKNOWN
     assert w.v.wizard.reason == "occupant_mismatch" and w.v.wizard.failures == 1
-    w.fsm.pass_gate = lambda now: None                                 # 조건이 풀리면 재검사로 통과
+    w.fsm.pass_gate = lambda now: None                                 # 조건이 풀리면 재분석으로 통과
     w.press("recheck")
     assert w.fsm.confirm_id == CID + 1
-    w.answer(**ALL_EMPTY)
-    assert w.step == S.PASS_Q2 and w.v.wizard.failures == 0
+    w.wait(3.2, **ALL_EMPTY)
+    assert w.step == S.SAFE and w.v.wizard.failures == 0
 
 
 def test_pass_gate_is_not_asked_when_someone_is_seen():
     w = W()
     w.fsm.pass_gate = lambda now: (_ for _ in ()).throw(AssertionError("asked"))
-    w.press("q1_yes")
+    w.press("analyze")
     w.answer(A="empty", B="occupied", RGB="empty")
-    assert w.step == S.WARN_OCCUPIED
+    assert w.step == S.WARNING
 
 
 def test_since_override_counts_from_given_time():
@@ -41,13 +40,13 @@ def test_since_override_counts_from_given_time():
         (0, S.STANDBY, 5, 0),
         (40, S.STANDBY, 6, 0),         # 문 열림(50) 전: 앞 차
         (55, S.STANDBY, 8, 0),         # 문 열림 뒤 2명
-        (200, S.Q1, 8, 0),             # window_s(60)보다 오래 지났지만 그 시각부터 센다
+        (200, S.WELCOME, 8, 0),        # window_s(60)보다 오래 지났지만 그 시각부터 센다
     ])
     assert got[-1] == 2
 
 
 def _v(announce):
-    v = W().v                                                          # Q1 화면
+    v = W().v                                                          # 인사 화면
     return replace(v, wizard=replace(v.wizard, announce=announce))
 
 

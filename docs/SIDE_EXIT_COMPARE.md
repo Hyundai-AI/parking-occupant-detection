@@ -30,7 +30,7 @@ C (hub/recap.py RecapStore, 메모리 전용)
   세션 안 노드별 최댓값(두 번 동결 중 큰 값) -> 측면 노드들의 합 = recap.count (exit 노드 RGB는 받지 않음)
   합인 이유: A·B는 서로 다른 쪽 문을 본다. 측면은 넉넉하게(같은 사람 중복 = 헛경고 쪽), RGB는 엄격하게
   Hub.tick: exit_count(RGB) 와 비교 -> exit_gap
-D: wizard-info 줄 (Q1·STAY·PASS_Q2·WARN_*·CALL_ADMIN·ADMIN_WAIT)
+D: wizard-info 줄 (WELCOME·SAFE·WARNING·Q1·WARN_UNKNOWN·ALERT·MANAGER)
 ```
 
 ## 설정

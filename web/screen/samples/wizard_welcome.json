@@ -1,26 +1,26 @@
 {
   "v": 1,
-  "seq": 207,
+  "seq": 201,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "CALL_ADMIN",
+  "state": "WELCOME",
   "display": {
-    "level": "BLOCKED",
-    "color": "red",
-    "title": "SOS 관리자 호출하시겠습니까?",
-    "message": "3회 확인을 통과하지 못했습니다.",
-    "action": "call_admin"
+    "level": "OFF",
+    "color": "off",
+    "title": "안녕하세요.",
+    "message": "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
+    "action": null
   },
   "voice": {
-    "name": null,
-    "seq": 0
+    "name": "welcome",
+    "seq": 1
   },
   "signal": {
-    "light": "red",
+    "light": "off",
     "permit": false
   },
   "verdict": {
-    "kind": "OCCUPIED",
-    "reason": "retries_exhausted"
+    "kind": "CHECKING",
+    "reason": "welcome"
   },
   "nodes": [
     {
@@ -36,9 +36,9 @@
       "name": "B",
       "role": "interior",
       "alive": true,
-      "state": "OCCUPIED",
-      "count": 1,
-      "reason": "person_in_roi",
+      "state": "CLEAR",
+      "count": 0,
+      "reason": "clear",
       "evidence_age_ms": 200.0
     },
     {
@@ -52,25 +52,22 @@
     }
   ],
   "estimate": {
-    "interior": 1,
+    "interior": 0,
     "exterior": 0
   },
   "wizard": {
-    "step": "CALL_ADMIN",
+    "step": "WELCOME",
     "token": 7,
-    "failures": 3,
-    "max_retries": 3,
-    "reason": "retries_exhausted",
+    "failures": 0,
+    "max_retries": 2,
+    "reason": "welcome",
     "actions": [
-      "sos_yes",
-      "home"
+      "analyze"
     ],
-    "occupied_nodes": [
-      "B"
-    ],
+    "occupied_nodes": [],
     "unknown_nodes": [],
     "evidence": [],
-    "exit_count": null,
+    "exit_count": 2,
     "exit_gap": null
   }
 }

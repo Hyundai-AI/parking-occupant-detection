@@ -13,7 +13,7 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 "받지 못한 것"과 같이 빨간 표시로 처리한다:
     - 초록(IDLE)은 판정이 EMPTY일 때만, 운행 허가(permit)는 EMPTY이고 초록일 때만
     - 화면 level과 color, 신호등 light는 서로 맞아야 한다 (IDLE=green, WARNING=yellow, BLOCKED=red, OFF=off)
-    - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 PASS_Q2·PERMIT에서만, 허가는 PERMIT에서만
+    - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 SAFE·INBOUND에서만, 허가는 INBOUND(번호 입력 뒤)에서만, 꺼짐은 STANDBY·WELCOME에서만
     - 신호등 끔(off)은 위저드 대기 화면(STANDBY)에서만. 끔은 허가가 아니다 (permit=false)
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
@@ -35,12 +35,11 @@ LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED":
 ACTIONS: tuple[str | None, ...] = (None, "check_inside", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
-WIZARD_STEPS = ("STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
-                "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT")
-WIZARD_ACTIONS = ("start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "q3_yes", "q3_no",
-                  "sos_yes", "home", "sos", "admin_reset")
-WIZARD_GREEN = ("PASS_Q2", "PERMIT")
-WIZARD_OFF = ("STANDBY",)
+WIZARD_STEPS = ("STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
+                "ALERT", "MANAGER")
+WIZARD_ACTIONS = ("start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset")
+WIZARD_GREEN = ("SAFE", "INBOUND")
+WIZARD_OFF = ("STANDBY", "WELCOME")
 EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)
 RECAP_PREFIX = "/api/recap/"
 # 진입 확인 단계 (psafe_v3 entry.py와 같다). 대기 -> 문 열림 -> 창문 안내 -> 세는 중 -> 셈 끝 / 미확인
@@ -115,6 +114,7 @@ class WizardMsg:
     exit_gap: int | None = None       # 측면이 본 인원 - RGB 하차 인원 (>= 1일 때만). 그 밖에는 None = 경고 없음
     occupant_count: int | None = None  # 진입 확인의 탑승 인원 N (psafe_v3). 모르면 None
     entry: str | None = None           # 진입 확인 단계 (psafe_v3). 없으면 None
+    plate: str | None = None           # 입력한 차량 번호 (INBOUND 입고 진행 안내 때만). 기록하지 않는다
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,8 +165,10 @@ def check(m: StateMessage) -> None:
             raise ContractError(f"wizard.actions: {w.actions!r}")
         if s.light == "green" and w.step not in WIZARD_GREEN:
             raise ContractError(f"green is only allowed in wizard steps {WIZARD_GREEN}, got {w.step}")
-        if s.permit and w.step != "PERMIT":
-            raise ContractError("signal.permit is only allowed in wizard step PERMIT")
+        if s.permit and w.step != "INBOUND":
+            raise ContractError("signal.permit is only allowed in wizard step INBOUND (after the plate is entered)")
+        if w.plate is not None and w.step != "INBOUND":
+            raise ContractError("wizard.plate is only allowed in wizard step INBOUND")
         if w.exit_count is not None and w.exit_count < 0:
             raise ContractError(f"wizard.exit_count must be >= 0 or null, got {w.exit_count}")
         if w.occupant_count is not None and not 0 <= w.occupant_count <= 99:
@@ -216,6 +218,7 @@ def to_dict(m: StateMessage) -> dict[str, Any]:
                {"occupant_count": m.wizard.occupant_count, "entry": m.wizard.entry}),
             **({} if m.wizard.recap is None else
                {"recap": {"count": m.wizard.recap.count, "photos": list(m.wizard.recap.photos)}}),
+            **({} if m.wizard.plate is None else {"plate": m.wizard.plate}),
         },
     }
 
@@ -279,6 +282,7 @@ def _wizard(w: Any) -> WizardMsg | None:
         _opt(w.get("exit_gap"), int),
         _opt(w.get("occupant_count"), int),
         _opt(w.get("entry"), str),
+        _opt(w.get("plate"), str),
     )
 
 

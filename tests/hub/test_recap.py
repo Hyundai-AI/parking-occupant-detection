@@ -28,11 +28,11 @@ def _config(**hub):
 
 
 class Bench:
-    def __init__(self, enabled=True, start_screen=True):
+    def __init__(self, enabled=True):
         self.clock = FakeClock()
         net = LoopbackNetwork(self.clock)
         recap = {"recap": {"enabled": True, "max_photos_per_node": 2, "max_photo_bytes": len(JPG)}} if enabled else {}
-        self.hub = Hub(_config(wizard={"enabled": True, "start_screen": start_screen}, **recap), self.clock,
+        self.hub = Hub(_config(wizard={"enabled": True, "light_settle_s": 0.0}, **recap), self.clock,
                        transport=net.endpoint(("c", 5005)))
         self.link = NodeLink("A", net.endpoint(("a", 5006)), ("c", 5005), self.clock)
         self.hub.transport.open()
@@ -63,7 +63,7 @@ def test_recap_config_defaults_and_requires_wizard():
         _config(recap={"enabled": True}, wizard={"enabled": False})
     with pytest.raises(ConfigError, match="max_photo_bytes"):
         _config(recap={"max_photo_bytes": True})
-    assert _config(wizard={"enabled": True}, recap={"enabled": True, "max_photos_per_node": 2}).hub.recap.enabled
+    assert _config(wizard={"enabled": True, "light_settle_s": 0.0}, recap={"enabled": True, "max_photos_per_node": 2}).hub.recap.enabled
 
 
 def test_runner_recap_off():
@@ -80,7 +80,7 @@ def test_runner_sessions_follow_active_and_outlast_individual_inspections():
     _, asleep = b.tick()
     _, first = b.press("start")
     _, next_tick = b.tick()
-    _, inspecting = b.press("q1_yes")
+    _, inspecting = b.press("analyze")
     assert (asleep.active, asleep.session) == (False, None)
     assert (first.active, first.session, next_tick.session, inspecting.session) == (True, 0, 0, 0)
     assert inspecting.confirm_id is not None
@@ -117,14 +117,6 @@ def test_runner_session_wraps_and_expires_on_idle_timeout():
     assert not idle.active and idle.session is None and b.hub.recap.listing() == (None, ())
     _, first = b.press("start")
     assert first.active and first.session == 0
-
-
-def test_admin_reset_rotates_session_when_always_active():
-    b = Bench(start_screen=False)
-    _, first = b.tick()
-    b.press("q1_no")
-    _, reset = b.press("admin_reset")
-    assert first.active and reset.active and reset.session == first.session + 1
 
 
 def test_recap_store_session_validation_and_summary():

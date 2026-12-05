@@ -10,8 +10,9 @@
 // 터치 위저드(msg.wizard, docs/SCENARIOS.md): 화면은 C가 보낸 wizard.actions의 버튼만 그리고, 누르면
 // 그때 화면에 있던 wizard.token과 함께 POST /api/wizard/<action>로 보낸다. 단계를 바꾸는 것은 C뿐이다:
 // 화면은 응답을 보고 스스로 단계를 바꾸지 않고, 바뀐 상태가 /api/events로 돌아와야 다시 그린다.
-// 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면(아무 곳이나 눌러 시작), DETECTING = 로고 + 로딩,
-// 그 밖 = 상태 카드 + 버튼. 문구는 모두 C의 display 블록 그대로다 (버튼 위 질문 문구만 화면에 둔다).
+// 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면(아무 곳이나 눌러 시작), ANALYZING = 로고 + 로딩,
+// INBOUND(번호 입력) = 차량 번호 키패드, 그 밖 = 상태 카드 + 버튼. WELCOME도 아무 곳이나 누르면 분석을 시작한다.
+// 문구는 모두 C의 display 블록 그대로다 (버튼 위 안내 문구와 키패드만 화면에 둔다).
 
 (function () {
   "use strict";
@@ -24,38 +25,28 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["STANDBY", "Q1", "STAY", "DETECTING", "PASS_Q2", "Q3", "PERMIT", "CANCELLED",
-                        "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"];
-  const WIZARD_ACTIONS = ["start", "q1_yes", "q1_no", "recheck", "q2_yes", "q2_no", "q3_yes", "q3_no",
-                          "sos_yes", "home", "sos", "admin_reset"];
-  const WIZARD_GREEN = ["PASS_Q2", "PERMIT"];
-  const WIZARD_OFF = ["STANDBY"];
+  const WIZARD_STEPS = ["STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
+                        "ALERT", "MANAGER"];
+  const WIZARD_ACTIONS = ["start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset"];
+  const WIZARD_GREEN = ["SAFE", "INBOUND"];
+  const WIZARD_OFF = ["STANDBY", "WELCOME"];
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
   const RECAP_PREFIX = "/api/recap/";                // contract.py RECAP_PREFIX와 같다
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
+  // inbound(입고)는 번호 키패드가 따로 그린다 (INBOUND 화면)
   const WIZARD_LABELS = {
     start: { text: "시작하기", cls: "btn-go" },
-    q1_yes: { text: "예, 모두 내렸습니다", cls: "btn-go" },
-    q1_no: { text: "아니오", cls: "btn-gray" },
-    recheck: { text: "예, 모두 내렸습니다", cls: "btn-go" },       // 경고 화면의 "사람이 모두 내렸습니까?" -> 다시 검사
-    q2_yes: { text: "예, 주차합니다", cls: "btn-go" },
-    q2_no: { text: "아니오", cls: "btn-gray" },
-    q3_yes: { text: "예, 취소합니다", cls: "btn-gray" },
-    q3_no: { text: "아니오, 다시 확인합니다", cls: "btn-go" },
-    sos_yes: { text: "예, 관리자를 호출합니다", cls: "btn-red" },
-    home: { text: "처음으로", cls: "btn-gray" },
+    analyze: { text: "AI 분석 시작", cls: "btn-go" },
+    proceed: { text: "차량 번호 입력", cls: "btn-go" },
+    exited: { text: "하차했습니다", cls: "btn-go" },
+    recheck: { text: "예, 다시 확인합니다", cls: "btn-go" },
+    home: { text: "첫 화면으로", cls: "btn-gray" },
   };
-  const WIZARD_LABEL_BY_STEP = {
-    WARN_UNKNOWN: { recheck: "예, 다시 확인합니다" },
-    CALL_ADMIN: { home: "아니오, 처음으로" },
-    ADMIN_WAIT: { home: "처음으로 (시연용)" },
-  };
-  // 버튼 위 질문 (제목이 이미 질문인 단계는 비운다)
+  const WIZARD_LABEL_BY_STEP = {};
+  // 버튼 위 안내 (제목이 이미 질문인 단계는 비운다)
   const WIZARD_PROMPTS = {
-    PASS_Q2: "주차하시겠습니까?",
-    WARN_OCCUPIED: "사람이 모두 내렸습니까?",
-    WARN_UNKNOWN: "사람이 모두 내렸습니까?",
+    WELCOME: "화면을 터치하면 잔류인원 감지 AI 분석을 시작합니다",
   };
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
@@ -100,8 +91,9 @@
       if (!WIZARD_STEPS.includes(w.step)) return "wizard.step";
       if (!Number.isInteger(w.token) || w.token < 0) return "wizard.token";
       if (!Array.isArray(w.actions) || !w.actions.every((a) => WIZARD_ACTIONS.includes(a))) return "wizard.actions";
-      if (s.light === "green" && !WIZARD_GREEN.includes(w.step)) return "green only in wizard PASS_Q2/PERMIT";
-      if (s.permit && w.step !== "PERMIT") return "permit only in wizard PERMIT";
+      if (s.light === "green" && !WIZARD_GREEN.includes(w.step)) return "green only in wizard SAFE/INBOUND";
+      if (s.permit && w.step !== "INBOUND") return "permit only in wizard INBOUND";
+      if (w.plate !== undefined && w.plate !== null && (w.step !== "INBOUND" || typeof w.plate !== "string")) return "wizard.plate";
       if (w.evidence !== undefined && (!Array.isArray(w.evidence) ||
           !w.evidence.every((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX)))) return "wizard.evidence";
       if (w.exit_count !== undefined && w.exit_count !== null &&
@@ -116,7 +108,7 @@
             !r.photos.every((u) => typeof u === "string" && u.startsWith(RECAP_PREFIX))) return "wizard.recap.photos";
       }
     }
-    if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
+    if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY/WELCOME";
     return null;
   }
 
@@ -161,8 +153,9 @@
   //   ok=false        보내지 못함 (네트워크 · 시간 초과 · HTTP 오류) -> 화면에 "다시 눌러 주세요" (SCENARIOS E7)
   //   accepted=false  C가 무시함 (이미 화면이 바뀐 뒤의 입력 등) -> 아무것도 하지 않는다 (새 상태가 곧 온다)
   const WIZARD_TIMEOUT_MS = 3000;
-  function requestWizard(fetchFn, action, token, timeoutMs) {
-    return postJson(fetchFn, "/api/wizard/" + encodeURIComponent(action), { token: token }, timeoutMs)
+  // extra: 동작에 붙는 값 (inbound의 { plate }). 차량 번호는 화면·C 어디에도 기록하지 않는다
+  function requestWizard(fetchFn, action, token, timeoutMs, extra) {
+    return postJson(fetchFn, "/api/wizard/" + encodeURIComponent(action), Object.assign({ token: token }, extra || {}), timeoutMs)
       .then((r) => ({ ok: r.sent, accepted: r.ok, reason: r.reason }));
   }
 
@@ -203,21 +196,43 @@
     return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
   }
 
-  // 대기 화면(STANDBY)에서 화면을 눌렀을 때 보낼 token. 시작할 수 없는 상태(다른 단계 · 연결 끊김)면 null.
-  // 버튼만이 아니라 화면 아무 곳이나 눌러도 시작한다. 단계를 바꾸는 것은 여전히 C다 (start를 보낼 뿐)
-  function startTapToken(cur) {
+  // 화면 아무 곳이나 눌렀을 때 보낼 동작: 대기 화면(STANDBY) = start(터치 1), 인사 화면(WELCOME) = analyze(터치 2).
+  // { action, token } 또는 null (그 밖의 단계 · 연결 끊김). 단계를 바꾸는 것은 여전히 C다 (동작을 보낼 뿐)
+  const TAP_ACTIONS = { STANDBY: "start", WELCOME: "analyze" };
+  function tapAction(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return null;
-    const w = cur.msg.wizard;
-    return w.step === "STANDBY" && w.actions.includes("start") ? w.token : null;
+    const w = cur.msg.wizard, action = TAP_ACTIONS[w.step];
+    return action && w.actions.includes(action) ? { action: action, token: w.token } : null;
   }
 
-  // 화면 배치: "idle"(로고 대기) | "loading"(검사 중) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
+  // 화면 배치: "idle"(로고 대기) | "welcome"(안내 문구 + 분석 시작 버튼만 가운데) | "loading"(분석 중) |
+  //           "inbound"(차량 번호 입력) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
   function layoutOf(cur) {
     const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
     if (!w) return "card";
     if (w.step === "STANDBY") return "idle";
-    if (w.step === "DETECTING") return "loading";
+    if (w.step === "WELCOME") return "welcome";
+    if (w.step === "ANALYZING") return "loading";
+    if (w.step === "INBOUND" && w.actions.includes("inbound")) return "inbound";
     return "card";
+  }
+
+  // ---- 차량 번호 키패드 (INBOUND) -------------------------------------------------
+  // 형식: 숫자 2~3자리 + 한글 1자 + 숫자 4자리 (예: 12가3456, 123가4567). C도 같은 형식만 받는다 (hub/wizard.py)
+  const PLATE_LETTERS = ["가", "나", "다", "라", "마", "거", "너", "더", "러", "머",
+                         "버", "서", "어", "저", "고", "노", "도", "로", "모", "보",
+                         "소", "오", "조", "구", "누", "두", "루", "무", "부", "수",
+                         "우", "주", "아", "바", "사", "자", "배", "하", "허", "호"];
+  const PLATE_RE = /^[0-9]{2,3}[가-힣][0-9]{4}$/;
+  function validPlate(p) { return typeof p === "string" && PLATE_RE.test(p); }
+  // 지금 입력(plate) 뒤에 key를 붙일 수 있는가. 형식을 벗어나는 입력은 키를 막아 아예 만들 수 없게 한다
+  function plateKeyAllowed(plate, key) {
+    const m = /^([0-9]*)([가-힣]?)([0-9]*)$/.exec(plate);
+    if (!m) return false;
+    const [, head, letter, tail] = m;
+    if (/^[0-9]$/.test(key)) return letter ? tail.length < 4 : head.length < 3;
+    if (PLATE_LETTERS.includes(key)) return !letter && head.length >= 2;
+    return false;
   }
 
   // 대기 화면의 시스템 상태 표시: 카메라 노드가 모두 응답하는지 (휴면 중에도 보고는 계속 온다)
@@ -235,7 +250,7 @@
 
 
   // RGB 하차 인원 (C의 hub/exit_count.py, 표시 전용). 모르면(null·없음) 아무것도 쓰지 않는다: "모름"은 0명이 아니다
-  const EXIT_COUNT_STEPS = ["Q1", "STAY", "PASS_Q2", "WARN_OCCUPIED", "WARN_UNKNOWN", "CALL_ADMIN", "ADMIN_WAIT"];
+  const EXIT_COUNT_STEPS = ["WELCOME", "SAFE", "WARNING", "Q1", "WARN_UNKNOWN", "ALERT", "MANAGER"];
   function exitCountText(w) {
     if (!w || !EXIT_COUNT_STEPS.includes(w.step) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
     const text = `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
@@ -246,8 +261,8 @@
     return text;
   }
 
-  // 탐지 근거 사진: 사람 감지·관리자 호출·관리자 대기 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
-  const EVIDENCE_STEPS = ["WARN_OCCUPIED", "CALL_ADMIN", "ADMIN_WAIT"];
+  // 탐지 근거 사진: 사람 감지 경고·하차 확인·관리자 호출 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
+  const EVIDENCE_STEPS = ["WARNING", "Q1", "ALERT"];   // 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다
   function wizardEvidence(w) {
     if (!w || !EVIDENCE_STEPS.includes(w.step) || !Array.isArray(w.evidence)) return [];
     return w.evidence.filter((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX));
@@ -265,7 +280,8 @@
     return cids.size ? { cid: [...cids].join(","), nodes } : null;
   }
 
-  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, startTapToken,
+  const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, tapAction,
+                validPlate, plateKeyAllowed, PLATE_LETTERS,
                 layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
@@ -379,15 +395,22 @@
     const layout = layoutOf(cur);
     $("idle-view").hidden = layout !== "idle";
     $("card-loading").hidden = layout !== "loading";
-    $("card-status").hidden = layout === "loading";
+    $("card-status").hidden = layout === "loading" || layout === "inbound" || layout === "welcome";
+    $("root").classList.toggle("lay-welcome", layout === "welcome");   // 상태 카드 없이 안내 문구·버튼을 가운데로
     if (layout === "loading") {
       $("card-action").hidden = true;
       $("loading-title").textContent = title;
       $("loading-message").textContent = message;
     }
+    if (layout === "inbound") {
+      $("card-action").hidden = true;
+      $("inbound-title").textContent = title;
+      $("inbound-message").textContent = message;
+    }
+    renderInbound();
     if (layout === "idle") {
       const h = idleHealth(cur.msg);
-      $("idle-title").textContent = title;           // C의 display.title ("기계식 주차장")
+      $("idle-title").textContent = title;           // C의 display.title ("멈춰 시스템")
       $("idle-hint-text").textContent = message.replace(/[.。]$/, "");
       $("idle-pill").classList.toggle("warn", !h.ok);
       $("idle-pill-text").textContent = h.pill;
@@ -402,13 +425,13 @@
   const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
 
   function wizardInfoText(w) {
-    if (w.step === "DETECTING") return `확인 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
+    if (w.step === "ANALYZING") return `분석 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
     const parts = [];
     const exited = exitCountText(w);
     if (exited) parts.push(exited);
     if (w.occupied_nodes && w.occupied_nodes.length) parts.push("감지: " + w.occupied_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
     if (w.unknown_nodes && w.unknown_nodes.length) parts.push("확인 불가: " + w.unknown_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
-    if (w.failures > 0) parts.push(`검사 ${w.failures}/${w.max_retries}회 실패`);
+    if (w.failures > 0 && w.step !== "MANAGER") parts.push(`분석 ${w.failures}/${w.max_retries}회 감지`);
     return parts.join(" · ");
   }
 
@@ -475,8 +498,6 @@
 
   function renderWizard(cur) {
     const w = cur.kind === "message" ? cur.msg.wizard : null;
-    // 관리자 확인 단계에서는 SOS 버튼을 눈에 띄게 (재검사 한도 도달 시 SOS로 유도)
-    $("btn-sos").classList.toggle("sos-hint", !!w && w.step === "CALL_ADMIN");
     const buttons = wizardButtons(cur);
     const photos = wizardEvidence(w);
     const evid = photos.join(",");
@@ -489,7 +510,7 @@
     if (key === wizKey) return;
     wizKey = key;
     hideWizardNotice();                              // 화면이 바뀌면 이전 단계의 "전송하지 못했습니다"는 지운다
-    $("wizard").hidden = !w || w.step === "STANDBY";   // 대기 화면은 화면 전체가 시작 버튼
+    $("wizard").hidden = !w || w.step === "STANDBY" || layoutOf(cur) === "inbound";   // 대기 화면은 화면 전체가 시작 버튼
     if (!w) return;
     $("wizard-prompt").textContent = prompt;
     $("wizard-info").textContent = wizardInfoText(w);
@@ -506,16 +527,64 @@
     }
   }
 
-  // 대기 화면: 화면 아무 곳이나 누르면 시작 (도움말·SOS 등 다른 버튼과 열린 창은 제외)
+  // ---- 차량 번호 입력 (INBOUND) --------------------------------------------------
+  // 키는 한 번만 만든다. 지금 입력에 붙일 수 없는 키는 막는다 (형식을 벗어난 번호를 만들 수 없게).
+  // 입력은 화면 메모리에만 있고, 새 INBOUND 화면(token이 바뀜)이 되면 지운다
+  let plate = "", plateToken = null, inboundNoticeTimer = null;
+  function buildKeypad() {
+    const mk = (box, key) => {
+      const el = document.createElement("button");
+      el.type = "button"; el.className = "pkey"; el.textContent = key; el.dataset.key = key;
+      el.addEventListener("click", () => {
+        if (plateKeyAllowed(plate, key)) { plate += key; renderInbound(); }
+      });
+      $(box).appendChild(el);
+    };
+    for (const d of "1234567890") mk("plate-digits", d);
+    for (const l of PLATE_LETTERS) mk("plate-letters", l);
+    $("plate-back").addEventListener("click", () => { plate = plate.slice(0, -1); renderInbound(); });
+    $("plate-submit").addEventListener("click", () => {
+      const cur = rx.current();
+      if (layoutOf(cur) !== "inbound" || !validPlate(plate)) return;
+      pressWizard("inbound", cur.msg.wizard.token, { plate: plate });
+    });
+  }
+  buildKeypad();
+
+  function renderInbound() {
+    const cur = rx.current();
+    const show = layoutOf(cur) === "inbound";
+    $("inbound-view").hidden = !show;
+    if (!show) { plateToken = null; return; }
+    const w = cur.msg.wizard;
+    if (w.token !== plateToken) { plateToken = w.token; plate = ""; hideInboundNotice(); }
+    const disp = $("plate-display");
+    disp.textContent = plate || "예: 12가3456";
+    disp.classList.toggle("empty", !plate);
+    for (const el of document.querySelectorAll(".pkey")) el.disabled = wizPending || !plateKeyAllowed(plate, el.dataset.key);
+    $("plate-back").disabled = wizPending || !plate;
+    $("plate-submit").disabled = wizPending || !validPlate(plate);
+  }
+
+  function showInboundNotice(text) {
+    $("inbound-notice").textContent = text;
+    $("inbound-notice").hidden = false;
+    clearTimeout(inboundNoticeTimer);
+    inboundNoticeTimer = setTimeout(hideInboundNotice, 5000);
+  }
+  function hideInboundNotice() { $("inbound-notice").hidden = true; clearTimeout(inboundNoticeTimer); }
+
+  // 대기·인사 화면: 화면 아무 곳이나 누르면 다음으로 (도움말·SOS 등 다른 버튼과 열린 창은 제외)
   $("root").addEventListener("click", (e) => {
     if (e.target.closest("button, .modal")) return;
-    const token = startTapToken(rx.current());
-    if (token !== null) pressWizard("start", token);
+    const t = tapAction(rx.current());
+    if (t !== null) pressWizard(t.action, t.token);
   });
 
   function setWizardPending(on) {
     wizPending = on;
     for (const el of $("wizard-buttons").children) el.disabled = on;
+    renderInbound();
   }
 
   function showWizardNotice(text) {
@@ -530,15 +599,19 @@
     clearTimeout(wizNoticeTimer);
   }
 
-  async function pressWizard(action, token) {
+  async function pressWizard(action, token, extra) {
     if (wizPending) return;
     if (DEMO) { showWizardNotice("시연 모드입니다. 실제로 보내지 않았습니다."); return; }
     hideWizardNotice();
     setWizardPending(true);
-    const r = await requestWizard(fetch.bind(window), action, token, WIZARD_TIMEOUT_MS);
+    const r = await requestWizard(fetch.bind(window), action, token, WIZARD_TIMEOUT_MS, extra);
     setWizardPending(false);
-    if (!r.ok) showWizardNotice("전송하지 못했습니다. 다시 눌러 주세요.");
-    if (typeof console !== "undefined") {
+    renderInbound();                                 // 입고 버튼을 다시 켠다 (실패했을 때 다시 누를 수 있게)
+    if (!r.ok) {
+      if (layoutOf(rx.current()) === "inbound") showInboundNotice("전송하지 못했습니다. 다시 눌러 주세요.");
+      else showWizardNotice("전송하지 못했습니다. 다시 눌러 주세요.");
+    }
+    if (typeof console !== "undefined") {                // 차량 번호는 남기지 않는다
       console.info(`[screen] wizard ${action} token=${token} -> ${r.ok ? (r.accepted ? "accepted" : "ignored") : r.reason}`);
     }
   }
@@ -585,10 +658,9 @@
 
   // ---- 시연 모드: samples/ JSON을 200 ms마다 보내는 것처럼 흉내 ------------------
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
-  const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_q1", s: "wizard_stay", w: "wizard_detecting",
-                           e: "wizard_pass_q2", d: "wizard_q3", r: "wizard_permit", f: "wizard_cancelled",
-                           t: "wizard_warn_occupied", y: "wizard_warn_unknown",
-                           u: "wizard_call_admin", o: "wizard_admin_wait", g: "wizard_q1_gap" };
+  const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_welcome", w: "wizard_analyzing", g: "wizard_welcome_gap",
+                           e: "wizard_safe", r: "wizard_inbound", f: "wizard_inbound_go", t: "wizard_warning",
+                           s: "wizard_q1", y: "wizard_warn_unknown", u: "wizard_alert", o: "wizard_manager" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;

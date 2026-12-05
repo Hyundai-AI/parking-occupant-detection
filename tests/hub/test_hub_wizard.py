@@ -37,7 +37,7 @@ def wizard_cfg(**wizard):
             "bind": "c:5005",
             "nodes": [{"name": "A", "address": "a:5006"}, {"name": "B", "address": "b:5007"}],
             "node_timeout_ms": 2500, "max_evidence_age_ms": 3000, "confirm_timeout_s": 8.0,
-            "wizard": {"enabled": True, **wizard},
+            "wizard": {"enabled": True, "light_settle_s": 0.0, **wizard},
         },
         "outputs": [],
     })
@@ -46,14 +46,14 @@ def wizard_cfg(**wizard):
 class Bench:
     """Hub + 루프백 노드 A·B. 노드는 마지막으로 받은 Control을 echo해 왕복 시간을 알려 준다."""
 
-    def __init__(self):
+    def __init__(self, **wizard):
         self.clock = FakeClock()
         net = LoopbackNetwork(self.clock)
         self.ep = {"A": net.endpoint(("a", 5006)), "B": net.endpoint(("b", 5007))}
         for e in self.ep.values():
             e.open()
         self.rec = Rec()
-        self.hub = Hub(wizard_cfg(), self.clock, transport=net.endpoint(("c", 5005)),
+        self.hub = Hub(wizard_cfg(**wizard), self.clock, transport=net.endpoint(("c", 5005)),
                        outputs=[self.rec], first_confirm_id=CID)
         self.hub.transport.open()
         self.ctl: dict[str, Control] = {}
@@ -79,9 +79,9 @@ class Bench:
         while self.hub.poll(0):
             pass
 
-    def press(self, action, token="current"):
+    def press(self, action, token="current", plate=None):
         tok = self.hub.wizard.token if token == "current" else token
-        ticket = self.hub.queue_action(action, tok)
+        ticket = self.hub.queue_action(action, tok, plate)
         v = self.tick()
         assert ticket is not None and ticket.done.is_set()
         return ticket.accepted, v
@@ -92,15 +92,15 @@ def test_wizard_disables_auto_confirm_and_sends_its_own_confirm_id():
     b.tick()
     b.report({"A": None, "B": None})
     v = b.tick()
-    # 모든 노드가 CLEAR여도 C는 스스로 확인 요청을 보내지 않는다 (대기 화면 -> Q1에서도 마찬가지)
+    # 모든 노드가 CLEAR여도 C는 스스로 확인 요청을 보내지 않는다 (대기 -> 인사 화면에서도 마찬가지)
     assert v.wizard.step == S.STANDBY and v.kind == K.CHECKING and b.ctl["A"].confirm_id is None
     assert not b.ctl["A"].active and not b.ctl["B"].active                  # 대기 화면: 노드 휴면 지시
     accepted, v = b.press("start")
-    assert accepted and v.wizard.step == S.Q1 and b.ctl["A"].confirm_id is None
-    assert b.ctl["A"].active and b.ctl["B"].active                          # 화면 터치를 받은 tick에 노드 기동
-    accepted, v = b.press("q1_yes")
-    assert accepted and v.wizard.step == S.DETECTING
-    assert b.ctl["A"].confirm_id == CID and b.ctl["B"].confirm_id == CID   # q1_yes를 받은 tick에 바로 나간다
+    assert accepted and v.wizard.step == S.WELCOME and b.ctl["A"].confirm_id is None
+    assert b.ctl["A"].active and b.ctl["B"].active                          # 터치 1을 받은 tick에 노드 기동
+    accepted, v = b.press("analyze")
+    assert accepted and v.wizard.step == S.ANALYZING
+    assert b.ctl["A"].confirm_id == CID and b.ctl["B"].confirm_id == CID   # 터치 2를 받은 tick에 바로 나간다
 
 
 def test_full_flow_over_loopback():
@@ -108,16 +108,23 @@ def test_full_flow_over_loopback():
     b.tick()
     b.report({"A": None, "B": None})
     b.press("start")
-    b.press("q1_yes")
+    b.press("analyze")
     b.report({"A": "pending", "B": "pending"})
-    assert b.tick().wizard.step == S.DETECTING
-    b.report({"A": "empty", "B": "empty"})
-    v = b.tick()
-    assert v.wizard.step == S.PASS_Q2 and v.kind == K.EMPTY and not v.safe
-    assert b.ctl["A"].confirm_id is None                                   # 검사가 끝나면 요청을 거둔다
-    accepted, v = b.press("q2_yes")
-    assert accepted and v.wizard.step == S.PERMIT and v.safe
-    assert [x.wizard.step for x in b.rec.got][-1] == S.PERMIT
+    assert b.tick().wizard.step == S.ANALYZING
+    steps = []
+    for _ in range(16):                                                    # 3초 동안 계속 empty
+        b.report({"A": "empty", "B": "empty"} if b.ctl["A"].confirm_id is not None else {"A": None, "B": None})
+        steps.append(b.tick().wizard.step)
+    assert steps[:12] == [S.ANALYZING] * 12 and steps[-1] == S.SAFE        # 3초가 지나야 통과
+    v = b.rec.got[-1]
+    assert v.kind == K.EMPTY and not v.safe
+    assert b.ctl["A"].confirm_id is None                                   # 분석이 끝나면 요청을 거둔다
+    for _ in range(16):
+        v = b.tick()
+    assert v.wizard.step == S.INBOUND and not v.safe
+    accepted, v = b.press("inbound", plate="12가3456")
+    assert accepted and v.wizard.reason == "inbound_go" and v.safe
+    assert [x.wizard.step for x in b.rec.got][-1] == S.INBOUND
 
 
 def test_occupied_answer_goes_to_warn_and_stale_click_ignored():
@@ -125,21 +132,24 @@ def test_occupied_answer_goes_to_warn_and_stale_click_ignored():
     b.tick()
     b.report({"A": None, "B": None})
     b.press("start")
-    b.press("q1_yes")
+    b.press("analyze")
     b.report({"A": "empty", "B": "occupied"}, count=1)
     v = b.tick()
-    assert v.wizard.step == S.WARN_OCCUPIED and v.kind == K.OCCUPIED and v.wizard.occupied_nodes == ("B",)
-    accepted, _ = b.press("q2_yes")                                        # 경고에서 주차로 건너뛸 수 없다 (I2)
+    assert v.wizard.step == S.WARNING and v.kind == K.OCCUPIED and v.wizard.occupied_nodes == ("B",)
+    accepted, _ = b.press("inbound", plate="12가3456")                    # 경고에서 입고로 건너뛸 수 없다 (I2)
     assert not accepted
-    accepted, v = b.press("recheck", token=v.wizard.token - 1)            # 이전 화면에서 누른 버튼 (I9)
-    assert not accepted and v.wizard.step == S.WARN_OCCUPIED
+    for _ in range(16):
+        v = b.tick()
+    assert v.wizard.step == S.Q1
+    accepted, v = b.press("exited", token=v.wizard.token - 1)             # 이전 화면에서 누른 버튼 (I9)
+    assert not accepted and v.wizard.step == S.Q1
 
 
 def test_actions_ignored_when_wizard_disabled():
     hub = Hub(parse_hub_config({"hub": {"bind": "c:5005", "nodes": [{"name": "A", "address": "a:1"}]},
                                 "outputs": []}),
               FakeClock(), transport=LoopbackNetwork(FakeClock()).endpoint(("c", 5005)), outputs=[])
-    assert hub.wizard is None and hub.queue_action("q1_yes", 0) is None and hub.submit_action("q1_yes", 0) is False
+    assert hub.wizard is None and hub.queue_action("analyze", 0) is None and hub.submit_action("analyze", 0) is False
 
 
 def test_console_line_shows_wizard():
@@ -147,8 +157,8 @@ def test_console_line_shows_wizard():
     b.tick()
     b.report({"A": None, "B": None})
     b.press("start")
-    _, v = b.press("q1_yes")
-    assert "wizard=DETECTING(inspecting) fail=0/3 token=2" in format_verdict(v)
+    _, v = b.press("analyze")
+    assert "wizard=ANALYZING(analyzing) fail=0/2 token=2" in format_verdict(v)
 
 
 # ---- 상태 서버 HTTP ---------------------------------------------------------------
@@ -191,18 +201,18 @@ def test_http_wizard_action_accepted_then_duplicate_ignored(served):
     hub, server = served
     token = hub.wizard.token
     assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
-    assert hub.wizard.current == S.Q1
+    assert hub.wizard.current == S.WELCOME
     assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
     token = hub.wizard.token
-    assert _post(server.port, "/api/wizard/q1_yes", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
-    assert hub.wizard.current == S.DETECTING
-    assert _post(server.port, "/api/wizard/q1_yes", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
+    assert _post(server.port, "/api/wizard/analyze", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
+    assert hub.wizard.current == S.ANALYZING
+    assert _post(server.port, "/api/wizard/analyze", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
 
 
 @pytest.mark.parametrize("body", [b"{bad", b"[1, 2]"])
 def test_http_wizard_bad_body(served, body):
     _, server = served
-    assert _post(server.port, "/api/wizard/q1_yes", body)[0] == 400
+    assert _post(server.port, "/api/wizard/analyze", body)[0] == 400
 
 
 def test_http_wizard_bool_token_ignored(served):
@@ -216,14 +226,32 @@ def test_http_sos_goes_to_wizard(served):
     assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": False})   # 대기 화면에는 SOS가 없다
     _post(server.port, "/api/wizard/start", json.dumps({"token": hub.wizard.token}).encode())
     assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": True})
-    assert hub.wizard.current == S.ADMIN_WAIT
+    assert hub.wizard.current == S.ALERT
+
+
+def test_http_inbound_passes_plate_without_logging():
+    got = []
+
+    def submit(action, token, plate=None):
+        got.append((action, token, plate))
+        return True
+    server = StateServer(RealClock(), bind="127.0.0.1:0", submit_action=submit)
+    server.open()
+    try:
+        assert _post(server.port, "/api/wizard/inbound", '{"token": 5, "plate": "12가3456"}'.encode()) == (200, {"accepted": True})
+        assert _post(server.port, "/api/wizard/inbound", b'{"token": 5}') == (400, {"accepted": False, "reason": "missing_plate"})
+        assert _post(server.port, "/api/wizard/inbound", b'{"token": 5, "plate": 1234}')[0] == 400
+        assert _post(server.port, "/api/wizard/exited", b'{"token": 6, "plate": "x"}') == (200, {"accepted": True})
+    finally:
+        server.close()
+    assert got == [("inbound", 5, "12가3456"), ("exited", 6, None)]   # 번호는 inbound에만 넘긴다
 
 
 def test_http_wizard_disabled_is_404():
     server = StateServer(RealClock(), bind="127.0.0.1:0")
     server.open()
     try:
-        assert _post(server.port, "/api/wizard/q1_yes", b"{}") == (404, {"accepted": False, "reason": "wizard_disabled"})
+        assert _post(server.port, "/api/wizard/analyze", b"{}") == (404, {"accepted": False, "reason": "wizard_disabled"})
         assert _post(server.port, "/api/sos", b"{}")[0] == 501                    # 위저드 없으면 기존과 같다
     finally:
         server.close()
@@ -234,7 +262,7 @@ def test_http_busy_when_hub_not_ticking():
     server = StateServer(RealClock(), bind="127.0.0.1:0", submit_action=lambda a, t: hub.submit_action(a, t, 0.2))
     server.open()
     try:
-        assert _post(server.port, "/api/wizard/q1_yes", b'{"token": 0}') == (503, {"accepted": False, "reason": "busy"})
+        assert _post(server.port, "/api/wizard/analyze", b'{"token": 0}') == (503, {"accepted": False, "reason": "busy"})
     finally:
         server.close()
 
@@ -244,7 +272,7 @@ def test_field_hub_config_runs_wizard():
     cfg = parse_hub_config(read_yaml("config/field/hub_c.yaml"))
     h = cfg.hub
     assert h.wizard.enabled and h.cycle is None
-    assert h.wizard.lock_unclosed and h.wizard.start_screen          # 현장은 미완료 세션 잠금 (트랙 1)
+    assert (h.wizard.max_retries, h.wizard.analysis_s) == (2, 3.0)      # 1차 경고 뒤 재분석 1회, 3초 분석
     assert (h.node_timeout_ms, h.max_evidence_age_ms, h.confirm_timeout_s) == (2500, 3000, 8.0)
 
 
@@ -263,7 +291,7 @@ def test_hub_without_wizard_keeps_old_http_answers():
     assert server.submit_action is None
     server.open()
     try:
-        assert _post(server.port, "/api/wizard/q1_yes", b'{"token": 0}') == (404, {"accepted": False, "reason": "wizard_disabled"})
+        assert _post(server.port, "/api/wizard/analyze", b'{"token": 0}') == (404, {"accepted": False, "reason": "wizard_disabled"})
         assert _post(server.port, "/api/sos", b"{}")[0] == 501
     finally:
         server.close()
@@ -291,6 +319,45 @@ def test_http_sos_and_admin_reset_need_no_token(served):
     hub, server = served
     _post(server.port, "/api/wizard/start", json.dumps({"token": hub.wizard.token}).encode())
     assert _post(server.port, "/api/wizard/sos", b"{}") == (200, {"accepted": True})
-    assert hub.wizard.current == S.ADMIN_WAIT
+    assert hub.wizard.current == S.ALERT
     assert _post(server.port, "/api/wizard/admin_reset", b"{}") == (200, {"accepted": True})
     assert hub.wizard.current == S.STANDBY
+
+
+def test_admin_call_is_not_logged(caplog):
+    # 관리자 호출은 시연용: ALERT·MANAGER 화면과 SOS 입력은 C 로그(콘솔·버튼 입력)에 남기지 않는다
+    import logging
+    from psafe.ui.console import ConsoleVerdictOutput
+    b = Bench()
+    console = ConsoleVerdictOutput()
+    b.hub.outputs.append(console)
+    b.tick()
+    b.report({"A": None, "B": None})
+    with caplog.at_level(logging.INFO):
+        b.press("start")
+        assert "wizard=WELCOME" in caplog.text and "wizard action start" in caplog.text
+        caplog.clear()
+        accepted, v = b.press("sos")
+        assert accepted and v.wizard.step == S.ALERT
+        for _ in range(30):                                                 # ALERT 5초 -> MANAGER
+            v = b.tick()
+        assert v.wizard.step == S.MANAGER
+        assert "ALERT" not in caplog.text and "MANAGER" not in caplog.text and "sos" not in caplog.text
+        assert b.press("admin_reset", token=None)[0]
+        assert "wizard=STANDBY" in caplog.text                              # 호출이 끝난 뒤에는 다시 남긴다
+
+
+def test_auto_advance_waits_for_step_voice(tmp_path):
+    # hub.wizard.voice_dir가 있으면 SAFE·WARNING·MANAGER의 자동 전환을 그 단계 음성이 끝날 때까지 미룬다
+    import math, struct, wave
+    from psafe.hub.runner import wizard_voice_hold
+    def wav(name, secs):
+        with wave.open(str(tmp_path / f"{name}.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+            w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 9))) for i in range(int(22050 * secs))))
+    wav("safe", 4.0); wav("warning", 7.0); wav("manager", 6.0)
+    hold = wizard_voice_hold(str(tmp_path))
+    assert hold == pytest.approx({S.SAFE: 4.0, S.WARNING: 7.0, S.ALERT: 6.0}, abs=0.01)    # manager.wav는 ALERT 음성   # 없는 파일은 기다리지 않음
+    assert wizard_voice_hold(None) == {}
+    b = Bench(voice_dir=str(tmp_path))
+    assert b.hub.wizard.voice_hold_s == hold

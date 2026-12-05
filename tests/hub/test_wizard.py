@@ -10,7 +10,7 @@ from psafe.common.verdict import VerdictKind as K
 from psafe.common.verdict import WizardStep as S
 from psafe.hub.aggregator import Aggregator
 from psafe.hub.config import WizardConfig
-from psafe.hub.wizard import Inspection, WizardFSM
+from psafe.hub.wizard import EVIDENCE_STEPS, LIGHT_ON, Inspection, WizardFSM, valid_plate
 
 NODES = ("A", "B", "RGB")
 CID = 500
@@ -30,20 +30,40 @@ LIVE = Verdict(K.CHECKING, "no_request", tuple(NodeView(n, True, State.CLEAR, 0,
 
 
 class W:
-    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 start를 눌러 Q1에서 시작한다."""
+    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 WELCOME에서 시작한다."""
 
     def __init__(self, standby=False, **cfg):
-        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **cfg), TIMEOUT, first_confirm_id=CID)
+        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, **cfg}), TIMEOUT,
+                             first_confirm_id=CID)   # 조명 안정 대기는 따로 시험한다 (test_light_settle_*)
         self.t = 0.0
         self.v = self.tick()
-        if not standby and self.fsm.current == S.STANDBY:
+        if not standby:
             assert self.press("start")
 
-    def press(self, action, token="current"):
+    def press(self, action, token="current", plate=None):
         tok = self.fsm.token if token == "current" else token
-        ok = self.fsm.handle(action, tok, self.t)
+        ok = self.fsm.handle(action, tok, self.t, plate)
         self.v = self.tick()
         return ok
+
+    def wait(self, seconds, **by_node):
+        """seconds 동안 0.2초마다 틱. by_node를 주면 매 틱 현재 분석 번호에 그 답을 보낸다."""
+        for _ in range(round(seconds / 0.2)):
+            if by_node and self.fsm.confirm_id is not None:
+                self.answer(**by_node)
+            else:
+                self.tick()
+        return self.v
+
+    def analyze(self, action="analyze", **by_node):
+        """분석 시작 버튼을 누르고, 분석이 끝날 때까지(최대 4초) 모든 노드가 같은 답을 보낸다."""
+        assert self.press(action)
+        assert self.step == S.ANALYZING
+        for _ in range(20):
+            if self.step != S.ANALYZING:
+                break
+            self.answer(**by_node)
+        return self.v
 
     def tick(self, latest=None, dt=0.2):
         self.t += dt
@@ -203,238 +223,317 @@ def test_empty_then_occupied_takes_latest_answer():
     assert out.kind == K.OCCUPIED
 
 
-# ---- 메인 시나리오 ---------------------------------------------------------------
+# ---- 메인 시나리오 (docs/SCENARIOS.md §1, 2026-12-04 흐름) ---------------------------------
 
-def test_m1_happy_path():
-    w = W(parking_step_s=3.0, parking_zone="A1")
-    assert w.step == S.Q1 and w.v.kind == K.CHECKING and not w.v.safe
-    assert w.fsm.confirm_id is None                                   # 검사 전에는 요청을 보내지 않는다
-    assert w.press("q1_yes")
-    assert w.step == S.DETECTING and w.fsm.confirm_id == CID and w.v.confirm_id == CID
-    w.answer(**ALL_EMPTY)
-    assert w.step == S.PASS_Q2 and w.v.kind == K.EMPTY and not w.v.safe   # 초록이지만 허가 없음
-    assert w.fsm.confirm_id is None
-    assert w.press("q2_yes")
-    assert w.step == S.PERMIT and w.v.safe and w.v.wizard.permit and w.v.wizard.zone == "A1"
-    token = w.fsm.token
-    seen = [w.v.wizard.reason]
-    for _ in range(14):                                               # 0.2 s씩: 탐색 -> 진행 -> 완료 (3 s 간격)
-        w.tick(dt=0.6)
-        if w.step == S.PERMIT and w.v.wizard.reason != seen[-1]:
-            seen.append(w.v.wizard.reason)
-    assert seen == ["parking_search", "parking_go", "parking_done"]
-    assert w.step == S.PERMIT and w.fsm.token == token                # 안내만 바뀌고 단계·token은 그대로
-    w.tick(dt=1.0)
-    assert w.step == S.STANDBY and not w.v.safe and w.v.wizard.zone is None   # 완료 안내 3 s 뒤 대기
-
-
-def test_m2_q2_no_asks_q3_then_cancel():
-    w = W(notice_s=3.0)
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    assert w.press("q2_no")
-    assert w.step == S.Q3 and w.v.kind == K.CHECKING and not w.v.safe   # Q3는 초록이 아니다
-    assert w.press("q3_yes")
-    assert w.step == S.CANCELLED and w.v.wizard.actions == ()
-    w.tick(dt=2.5)
-    assert w.step == S.CANCELLED
-    w.tick(dt=0.6)
-    assert w.step == S.STANDBY
+def test_m1_happy_path_standby_welcome_analyze_safe_inbound():
+    w = W(standby=True)
+    assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.STANDBY, False, False)
+    assert w.v.wizard.actions == ("start",)
+    assert w.press("start")
+    assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.WELCOME, True, False)   # 노드는 터치 1에 깨어난다
+    assert w.v.wizard.actions == ("analyze",) and w.fsm.confirm_id is None             # 아직 분석 요청 없음
+    assert w.press("analyze")
+    assert (w.step, w.fsm.light_on, w.fsm.confirm_id) == (S.ANALYZING, True, CID)
+    w.wait(2.6, **ALL_EMPTY)
+    assert w.step == S.ANALYZING                                     # 모두 empty여도 3초가 지나야 통과
+    w.wait(0.6, **ALL_EMPTY)
+    assert (w.step, w.v.kind, w.fsm.light_on) == (S.SAFE, K.EMPTY, False)
+    assert not w.v.wizard.permit and not w.v.safe                    # SAFE는 허가가 아니다
+    w.wait(3.0)
+    assert (w.step, w.v.wizard.reason, w.v.wizard.actions) == (S.INBOUND, "plate_input", ("inbound",))
+    assert not w.v.safe
+    assert not w.press("inbound", plate="12가34")                    # 형식이 틀린 번호는 받지 않는다
+    assert not w.press("inbound")                                    # 번호 없음
+    assert w.press("inbound", plate="12가3456")
+    assert (w.step, w.v.wizard.reason, w.v.wizard.plate) == (S.INBOUND, "inbound_go", "12가3456")
+    assert w.v.wizard.permit and w.v.safe and w.v.wizard.actions == ()    # I1: 번호 입력을 마친 뒤에만 허가
+    assert not w.press("inbound", plate="34나5678")                  # 입고 진행 중에는 다시 받지 않는다
+    w.wait(3.0)
+    assert (w.step, w.v.wizard.plate, w.fsm.nodes_active) == (S.STANDBY, None, False)
 
 
-def test_m2b_q3_no_goes_back_to_q1_and_needs_new_inspection():
+def test_analysis_detects_person_anytime_within_three_seconds():
     w = W()
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    w.press("q2_no")
-    assert w.press("q3_no")
-    assert w.step == S.Q1 and w.fsm.confirm_id is None                # 이전 검사 결과로 Q2에 가지 않는다
-    assert not w.press("q2_yes")
-    w.press("q1_yes")
-    assert w.step == S.DETECTING and w.fsm.confirm_id == CID + 1
+    w.press("analyze")
+    w.wait(2.0, **ALL_EMPTY)
+    w.answer(A="empty", B="occupied", RGB="empty")                   # 2초째에 B가 사람을 봄 (node: empty -> occupied)
+    assert (w.step, w.v.wizard.reason, w.v.wizard.occupied_nodes) == (S.WARNING, "person_B", ("B",))
 
 
-def test_m3_occupied_then_recheck_pass():
+def test_analysis_ends_early_on_detection():
     w = W()
-    w.press("q1_yes")
-    w.answer(A="empty", B="occupied", RGB="empty")
-    assert w.step == S.WARN_OCCUPIED and w.v.kind == K.OCCUPIED
-    assert w.v.wizard.occupied_nodes == ("B",) and w.v.wizard.failures == 1
-    assert w.press("recheck")
-    assert w.step == S.DETECTING and w.fsm.confirm_id == CID + 1     # 재검사는 새 confirm_id
-    w.answer(**ALL_EMPTY)
-    assert w.step == S.PASS_Q2 and w.v.wizard.failures == 0
+    w.press("analyze")
+    w.answer(A="empty", B="empty", RGB="occupied")                   # 3초를 다 기다리지 않는다
+    assert w.step == S.WARNING and w.t < 1.0
 
 
-def test_m4_retries_exhausted_asks_sos_then_admin_wait():
-    # 최초 포함 연속 실패 3회째에 CALL_ADMIN "SOS 관리자 호출하시겠습니까?". 감지와 확인 불가를 합쳐 센다
-    w = W(max_retries=3)
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.step == S.WARN_OCCUPIED
+def test_m3_warning_then_q1_exited_then_pass():
+    w = W()
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    assert (w.step, w.v.wizard.failures, w.fsm.light_on) == (S.WARNING, 1, True)
+    assert w.v.wizard.actions == () and w.fsm.evidence_id == CID        # 감지 사진 (배너)
+    w.wait(3.0)
+    assert (w.step, w.v.kind, w.v.reason, w.v.wizard.reason) == (S.Q1, K.OCCUPIED, "person_A", "exit_check")
+    assert w.v.wizard.actions == ("exited", "home") and w.fsm.evidence_id == CID
+    w.analyze("exited", **ALL_EMPTY)
+    assert (w.step, w.v.wizard.failures) == (S.SAFE, 0)
+    assert w.fsm.evidence_id is None
+
+
+def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
+    w = W()
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    w.wait(3.0)
+    first = w.fsm.token
+    w.analyze("exited", A="empty", B="occupied", RGB="empty")
+    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.ALERT, "retries_exhausted", 2)
+    assert w.fsm.token > first and w.fsm.light_on and w.fsm.evidence_id == CID + 1   # 2차 분석의 사진
+    assert not w.v.safe and w.v.wizard.actions == ()
+    w.wait(5.2)
+    assert (w.step, w.fsm.light_on, w.fsm.evidence_id) == (S.MANAGER, False, None)   # 호출 완료: 조명 끔, 사진 없음
+    w.wait(5.2)
+    assert (w.step, w.fsm.evidence_id, w.fsm.nodes_active) == (S.STANDBY, None, False)
+
+
+def test_m5_unknown_then_recheck_and_second_unknown_calls_admin():
+    w = W()
+    w.press("analyze")
+    w.answer(A="fault", B="empty", RGB="empty")
+    assert (w.step, w.v.kind, w.v.wizard.unknown_nodes) == (S.WARN_UNKNOWN, K.UNKNOWN, ("A",))
+    assert w.v.wizard.actions == ("recheck", "home") and w.fsm.evidence_id is None
+    assert w.fsm.light_on                                             # 곧 다시 분석: 조명 유지
     w.press("recheck")
-    w.tick(dt=TIMEOUT + 0.1)
-    assert w.step == S.WARN_UNKNOWN and w.v.wizard.failures == 2
-    w.press("recheck")
-    w.answer(A="occupied")
-    assert w.step == S.CALL_ADMIN and w.v.kind == K.OCCUPIED and w.v.wizard.reason == "retries_exhausted"
-    assert w.v.wizard.actions == ("sos_yes", "home")
-    assert not w.press("recheck") and not w.press("q1_no")           # 더는 다시 검사할 수 없다
-    w.tick(dt=600.0)
-    assert w.step == S.CALL_ADMIN                                    # 시간이 지나도 빨강 유지
-    assert w.press("sos_yes")
-    assert w.step == S.ADMIN_WAIT and w.v.kind == K.OCCUPIED and w.v.wizard.actions == ("home",)
-    token = w.fsm.token
-    assert w.press("sos") and w.step == S.ADMIN_WAIT and w.fsm.token == token   # 이미 대기 중: 받기만
-    w.tick(dt=600.0)
-    assert w.step == S.ADMIN_WAIT and not w.v.safe
-    assert w.press("home")                                           # 시연용 처음으로
-    assert w.step == S.STANDBY and w.v.wizard.failures == 0
+    assert w.step == S.ANALYZING
+    w.wait(TIMEOUT + 0.4)                                             # 아무도 답하지 않음 -> 확인 불가 2회째
+    assert (w.step, w.v.kind) == (S.ALERT, K.UNKNOWN)
 
 
-def test_m4b_call_admin_no_returns_home():
-    w = W(max_retries=1)
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.step == S.CALL_ADMIN
+def test_unknown_then_recheck_pass():
+    w = W()
+    w.press("analyze")
+    w.answer(A="fault", B="empty", RGB="empty")
+    w.analyze("recheck", **ALL_EMPTY)
+    assert w.step == S.SAFE
+
+
+@pytest.mark.parametrize("how", ["q1", "warn_unknown"])
+def test_first_screen_button_goes_to_standby(how):
+    w = W()
+    if how == "q1":
+        w.analyze(A="occupied", B="empty", RGB="empty")
+        w.wait(3.0)
+        assert w.step == S.Q1
+    else:
+        w.press("analyze")
+        w.answer(A="fault", B="empty", RGB="empty")
+        assert w.step == S.WARN_UNKNOWN
     assert w.press("home")
+    assert (w.step, w.v.wizard.failures, w.fsm.light_on, w.fsm.evidence_id) == (S.STANDBY, 0, False, None)
+
+
+@pytest.mark.parametrize("where", ["welcome", "q1", "warn_unknown"])
+def test_m7_input_timeout_returns_to_standby(where):
+    w = W()
+    if where == "q1":
+        w.analyze(A="occupied", B="empty", RGB="empty")
+        w.wait(3.0)
+    elif where == "warn_unknown":
+        w.press("analyze")
+        w.answer(A="fault", B="empty", RGB="empty")
+    step = w.step
+    w.wait(29.6)
+    assert w.step == step
+    w.wait(0.6)
+    assert w.step == S.STANDBY                                       # 관리자 대기로 가지 않는다
+
+
+def test_inbound_timeout_returns_to_standby_without_permit():
+    w = W()
+    w.analyze(**ALL_EMPTY)
+    w.wait(3.0)
+    assert w.step == S.INBOUND
+    w.wait(59.6)
+    assert w.step == S.INBOUND and not w.v.safe
+    w.wait(0.6)
+    assert w.step == S.STANDBY and not w.v.safe
+
+
+def test_m7_input_at_deadline_is_ignored():
+    # 마감 시각에 도착한 입력은 대기 복귀가 먼저 적용되어 바뀐 token 때문에 무시된다
+    w = W()
+    tok = w.fsm.token
+    w.t = 30.0 + 0.2
+    assert not w.fsm.handle("analyze", tok, w.t)
+    assert w.fsm.current == S.STANDBY
+
+
+def test_standby_waits_forever_without_input():
+    w = W(standby=True)
+    w.wait(120.0)
     assert w.step == S.STANDBY
 
 
-def test_m5_unknown_separate_from_occupied():
-    w = W()
-    w.press("q1_yes")
-    w.answer(A="empty", B="fault", RGB="empty")
-    assert w.step == S.WARN_UNKNOWN and w.v.kind == K.UNKNOWN
-    assert w.v.reason == "confirm_fault_B" and w.v.wizard.unknown_nodes == ("B",)
+# ---- SOS · 관리자 초기화 ---------------------------------------------------------
 
-
-def test_m6_q1_no_goes_to_stay_then_home():
-    w = W()
-    assert w.press("q1_no")
-    assert w.step == S.STAY and w.v.kind == K.CHECKING and w.fsm.confirm_id is None
-    assert w.v.wizard.actions == ("home",) and w.fsm.nodes_active          # 노드는 깨어 있는 채로 대기
-    assert not w.press("q1_yes")
-    assert w.press("home")
-    assert w.step == S.STANDBY and not w.fsm.nodes_active
-
-
-def test_m7_input_timeout():
-    w = W(input_timeout_s=30.0)
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    w.tick(dt=29.0)
-    assert w.step == S.PASS_Q2
-    w.tick(dt=1.5)
-    assert w.step == S.STANDBY
-
-
-def test_m7_q2_yes_at_deadline_is_ignored():
-    # 마감 시각에 도착한 q2_yes: Hub.tick은 입력을 step()보다 먼저 처리하지만 PERMIT으로 가지 않는다 (지적 2-2)
-    w = W(input_timeout_s=30.0)
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    token, entered = w.fsm.token, w.t
-    assert not w.fsm.handle("q2_yes", token, entered + 30.0)
-    assert w.fsm.current == S.STANDBY                                # 마감: 대기로 돌아감
-    assert not w.fsm.step(LIVE, {}, entered + 30.0).wizard.permit
-
-
-def test_m7_q2_yes_just_before_deadline_is_accepted():
-    w = W(input_timeout_s=30.0)
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    assert w.fsm.handle("q2_yes", w.fsm.token, w.t + 29.9)
-    assert w.fsm.current == S.PERMIT
-
-
-def test_m8_no_from_warning_goes_to_stay_and_resets_failures():
-    w = W()
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.v.wizard.failures == 1 and w.v.wizard.actions == ("recheck", "q1_no")
-    assert w.press("q1_no")                                          # "사람이 모두 내렸습니까?" 아니오
-    assert w.step == S.STAY and w.v.wizard.failures == 0
-    w.press("home")
+def _to(step):
+    w = W(standby=True)
+    if step == S.STANDBY:
+        return w
     w.press("start")
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.v.wizard.failures == 1                                  # 새로 시작하면 1회째부터
+    if step == S.WELCOME:
+        return w
+    if step == S.ANALYZING:
+        w.press("analyze")
+        return w
+    if step in (S.SAFE, S.INBOUND):
+        w.analyze(**ALL_EMPTY)
+        if step == S.INBOUND:
+            w.wait(3.0)
+        return w
+    if step == S.WARN_UNKNOWN:
+        w.press("analyze")
+        w.answer(A="fault", B="empty", RGB="empty")
+        return w
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    if step in (S.Q1, S.ALERT, S.MANAGER):
+        w.wait(3.0)
+    if step in (S.ALERT, S.MANAGER):
+        w.analyze("exited", A="occupied", B="empty", RGB="empty")
+    if step == S.MANAGER:
+        w.wait(5.2)
+    assert w.step == step
+    return w
+
+
+@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+def test_i8_sos_goes_to_alert_from_every_step_and_never_permits(step):
+    w = _to(step)
+    assert w.fsm.handle("sos", None, w.t)
+    w.tick()
+    expected = step if step in (S.ALERT, S.MANAGER) else S.ALERT       # 이미 호출 중이면 그대로
+    assert w.step == expected and not w.v.safe and not w.v.wizard.permit
+    if expected == S.ALERT and step not in (S.ALERT,):
+        assert w.v.wizard.reason == "sos"
+
+
+def test_sos_rejected_on_standby_and_keeps_detection_photo():
+    w = W(standby=True)
+    assert not w.fsm.handle("sos", None, w.t)
+    w = _to(S.Q1)
+    w.fsm.handle("sos", None, w.t)
+    w.tick()
+    assert (w.step, w.v.kind, w.fsm.evidence_id) == (S.ALERT, K.OCCUPIED, CID)   # 감지 뒤 SOS: 사진 유지
+
+
+def test_sos_during_inbound_cancels_permit():
+    w = _to(S.INBOUND)
+    w.press("inbound", plate="12가3456")
+    assert w.v.safe
+    w.fsm.handle("sos", None, w.t)
+    w.tick()
+    assert w.step == S.ALERT and not w.v.safe
+
+
+@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+def test_admin_reset_from_anywhere(step):
+    w = _to(step)
+    assert w.fsm.handle("admin_reset", None, w.t)
+    w.tick()
+    assert (w.step, w.v.wizard.failures, w.fsm.light_on) == (S.STANDBY, 0, False)
+    assert not w.fsm.handle("admin_reset", None, w.t)                 # 이미 처음이면 False
 
 
 # ---- 안전 불변식 -----------------------------------------------------------------
 
-def test_i1_green_only_after_pass():
+@pytest.mark.parametrize("step", list(S))
+def test_i1_permit_only_after_plate(step):
+    w = _to(step)
+    assert not w.v.wizard.permit and not w.v.safe
+    green = step in (S.SAFE, S.INBOUND)
+    assert (w.v.kind == K.EMPTY) == green
+
+
+@pytest.mark.parametrize("step", [S.WARNING, S.Q1, S.WARN_UNKNOWN, S.ALERT, S.MANAGER])
+@pytest.mark.parametrize("action", ["start", "analyze", "inbound"])
+def test_i2_no_bypass_from_warning_steps(step, action):
+    w = _to(step)
+    assert not w.press(action, plate="12가3456")
+    assert w.step == step and not w.v.safe
+
+
+def test_i3_fresh_confirm_per_analysis():
     w = W()
-    seen = []
-    for action, latest in [("q1_yes", None), (None, {"A": "empty"}), (None, {"B": "empty"})]:
-        if action:
-            w.press(action)
-        else:
-            w.answer(**latest)
-        seen.append((w.step, w.v.kind, w.v.safe))
-    assert all(k != K.EMPTY and not safe for step, k, safe in seen if step in (S.Q1, S.DETECTING))
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    w.wait(3.0)
+    w.press("exited")
+    assert w.fsm.confirm_id == CID + 1
+    w.tick({n: Received(rep(n, CID, "empty"), w.t, 0.0) for n in NODES})   # 이전 번호의 답은 쓰지 않는다
+    w.wait(3.4)
+    assert w.step == S.ANALYZING
 
 
-@pytest.mark.parametrize("action", ["q2_yes", "q1_yes", "home", "q2_no", "q3_yes", "sos_yes", "start"])
-def test_i2_no_bypass_from_warn(action):
+def test_i6_result_latched_after_warning():
     w = W()
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.step == S.WARN_OCCUPIED
-    assert not w.press(action)
-    assert w.step == S.WARN_OCCUPIED and not w.v.safe
-
-
-def test_i3_fresh_confirm_per_detecting():
-    # 이전 검사의 empty 답이 늦게 도착해도 재검사 결과로 쓰지 않는다 (E5)
-    w = W()
-    w.press("q1_yes")
-    old_cid = w.fsm.confirm_id
-    w.answer(A="occupied")
-    w.press("recheck")
-    late = {n: Received(rep(n, old_cid, "empty"), w.t, 0.0) for n in NODES}
-    w.tick(late)
-    assert w.step == S.DETECTING
-
-
-def test_i6_result_latched():
-    # 결과가 나온 뒤에는 노드가 끊기거나 다른 답을 보내도 화면이 바뀌지 않는다
-    w = W()
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    token = w.fsm.token
-    for _ in range(50):
-        w.tick({n: None for n in NODES})
-    w.tick({n: Received(rep(n, CID, "empty"), w.t, 0.0) for n in NODES})
-    assert w.step == S.WARN_OCCUPIED and w.fsm.token == token
-
-
-def test_i8_sos_never_permits():
-    w = W()
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    w.press("q2_yes")
-    assert w.v.safe
-    assert w.press("sos")
-    assert w.step == S.ADMIN_WAIT and not w.v.safe and w.v.kind == K.UNKNOWN and w.v.reason == "sos"
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    w.tick({n: Received(rep(n, CID, "empty"), w.t, 0.0) for n in NODES})   # 결과가 난 뒤 empty가 와도
+    assert (w.step, w.v.kind) == (S.WARNING, K.OCCUPIED)
 
 
 def test_i9_wrong_step_or_stale_token_ignored():
     w = W()
-    assert not w.press("q2_yes")                                     # Q1에서 q2_yes
-    stale = w.fsm.token
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert not w.press("recheck", token=stale)                       # 이전 화면에서 누른 버튼
-    assert w.step == S.WARN_OCCUPIED
-    assert not w.press("dance")                                      # 모르는 동작
-    assert w.press("recheck", token=None)                            # token 없음 = 관리 도구
+    old = w.fsm.token
+    assert w.press("analyze")
+    assert not w.press("analyze", token=old)                         # 늦게 온 두 번째 터치 (같은 token)
+    assert not w.press("exited")                                     # 지금 단계에 없는 버튼
+    assert w.step == S.ANALYZING
 
 
 def test_unknown_action_does_not_raise():
     w = W()
-    assert w.fsm.handle("", 0, 0.0) is False
+    assert not w.press("q1_yes")                                     # 예전 흐름의 동작은 이제 없다
+    assert not w.press("nope")
+
+
+def test_bool_token_rejected():
+    w = W(standby=True)
+    assert w.fsm.token == 0                                         # 시작 token
+    assert not w.fsm.handle("start", False, w.t)                    # JSON false == 0 이지만 정수가 아니다
+    assert w.step == S.STANDBY
+
+
+@pytest.mark.parametrize("step", list(S))
+def test_nodes_light_and_photos_follow_step(step):
+    w = _to(step)
+    assert w.fsm.nodes_active == (step != S.STANDBY)
+    assert w.fsm.light_on == (step in LIGHT_ON)
+    occupied = step in (S.WARNING, S.Q1, S.ALERT)                  # 호출 완료(MANAGER)는 사진 없음
+    assert (w.fsm.evidence_id is not None) == (occupied or step == S.ANALYZING)
+    assert set(EVIDENCE_STEPS) == {S.WARNING, S.Q1, S.ALERT}                   # 호출 완료에는 사진 없음
+
+
+@pytest.mark.parametrize("step", list(S))
+def test_every_drawn_button_is_accepted_in_its_step(step):
+    for action in _to(step).v.wizard.actions:
+        w = _to(step)
+        assert w.press(action, plate="12가3456"), (step, action)
+
+
+@pytest.mark.parametrize("plate, ok", [
+    ("12가3456", True), ("123가4567", True), ("12하3456", True),
+    ("1가3456", False), ("1234가5678", False), ("12가345", False), ("12a3456", False), ("12가 3456", False),
+    ("", False), (None, False), (123, False),
+])
+def test_plate_format(plate, ok):
+    assert valid_plate(plate) is ok
+
+
+def test_pass_gate_veto_counts_as_unknown():
+    w = W()
+    w.fsm.pass_gate = lambda now: "occupant_mismatch"
+    w.analyze(**ALL_EMPTY)
+    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.WARN_UNKNOWN, "occupant_mismatch", 1)
+    w.analyze("recheck", **ALL_EMPTY)
+    assert w.step == S.ALERT
 
 
 # ---- Aggregator 요청 모드 --------------------------------------------------------
@@ -450,32 +549,41 @@ def test_aggregator_without_auto_confirm_never_issues_confirm():
 
 # ---- 설정 ------------------------------------------------------------------------
 
-def _hub(**wizard_and_cycle):
+def _hub(confirm_timeout_s=8.0, **wizard_and_cycle):
     from psafe.hub.config import parse_hub_config
-    return parse_hub_config({"hub": {"nodes": [{"name": "A", "address": "a:1"}], **wizard_and_cycle}})
+    return parse_hub_config({"hub": {"nodes": [{"name": "A", "address": "a:1"}], "confirm_timeout_s": confirm_timeout_s,
+                                     **wizard_and_cycle}})
 
 
 def test_wizard_config_parsed_and_validated():
     from psafe.common.config import ConfigError
-    w = _hub(wizard={"enabled": True, "max_retries": 2}).hub.wizard
-    assert (w.enabled, w.max_retries, w.input_timeout_s) == (True, 2, 30.0)
-    assert (w.parking_step_s, w.parking_zone, w.notice_s) == (3.0, "A1", 3.0)
-    assert w.start_screen is True
-    with pytest.raises(ConfigError, match="window_hint_after"):     # 유리창 안내는 없앴다: 예전 설정 키는 거부
-        _hub(wizard={"window_hint_after": 2})
-    with pytest.raises(ConfigError, match="start_screen"):
-        _hub(wizard={"start_screen": "yes"})
+    w = _hub(wizard={"enabled": True}).hub.wizard
+    assert (w.enabled, w.max_retries, w.analysis_s, w.input_timeout_s) == (True, 2, 3.0, 30.0)
+    assert (w.inbound_timeout_s, w.notice_s, w.alert_s, w.manager_s) == (60.0, 3.0, 5.0, 5.0)
+    assert w.light_settle_s == 0.5
+    for bad in (-0.1, 11, True, "x"):
+        with pytest.raises(ConfigError, match="light_settle_s"):
+            _hub(wizard={"enabled": True, "light_settle_s": bad})
+    assert _hub(wizard={"enabled": True, "light_settle_s": 0}).hub.wizard.light_settle_s == 0
     with pytest.raises(ConfigError, match="max_retries"):
         _hub(wizard={"max_retries": 0})
-    for k in ("parking_step_s", "notice_s", "input_timeout_s"):
+    for k in ("analysis_s", "input_timeout_s", "inbound_timeout_s", "notice_s", "alert_s", "manager_s"):
         with pytest.raises(ConfigError, match=k):
             _hub(wizard={k: 0})
-    with pytest.raises(ConfigError, match="parking_zone"):
-        _hub(wizard={"parking_zone": ""})
-    with pytest.raises(ConfigError, match="unknown keys"):
-        _hub(wizard={"permit_hold_s": 10})                           # 예전 키: 조용히 무시하지 않는다
+    for old in ("lock_unclosed", "start_screen", "parking_zone", "parking_step_s", "permit_hold_s"):
+        with pytest.raises(ConfigError, match="unknown keys"):      # 예전 흐름의 키: 조용히 무시하지 않는다
+            _hub(wizard={old: 1})
+    with pytest.raises(ConfigError, match="confirm_timeout_s"):     # 3초 분석보다 판정 대기가 길어야 한다
+        _hub(confirm_timeout_s=2.0, wizard={"enabled": True})
     with pytest.raises(ConfigError, match="both"):
         _hub(wizard={"enabled": True}, cycle={"enabled": True})
+
+
+def test_field_config_uses_new_flow():
+    import yaml
+    w = yaml.safe_load(open("config/field/hub_c.yaml", encoding="utf-8"))["hub"]["wizard"]
+    assert (w["max_retries"], w["analysis_s"]) == (2, 3.0)
+    assert not {"lock_unclosed", "start_screen", "parking_zone", "parking_step_s"} & set(w)
 
 
 # ---- 'empty' 신선도 (Gemini 리뷰 단위 1 #1) -------------------------------------
@@ -515,322 +623,108 @@ def test_accepted_empty_not_revoked_by_age():
 
 
 def test_wizard_passes_evidence_age_limit_to_inspection():
-    fsm = WizardFSM(("A",), WizardConfig(enabled=True), TIMEOUT, max_evidence_age_ms=500, first_confirm_id=CID)
+    fsm = WizardFSM(("A",), WizardConfig(enabled=True, analysis_s=0.5, light_settle_s=0.0), TIMEOUT, max_evidence_age_ms=500,
+                    first_confirm_id=CID)
     fsm.handle("start", fsm.token, 0.0)
-    fsm.handle("q1_yes", fsm.token, 0.0)
+    fsm.handle("analyze", fsm.token, 0.0)
     v = fsm.step(LIVE, {"A": _aged("A", "empty", 1.0, 0.8)}, 1.0)    # 100 + 800 > 500
-    assert v.wizard.step == S.DETECTING
+    assert v.wizard.step == S.ANALYZING
 
 
-# ---- bool token (Gemini 리뷰 단위 1 #2) -----------------------------------------
-
-def test_bool_token_rejected():
-    w = W(standby=True)
-    assert w.fsm.token == 0                                         # 시작 token
-    assert not w.fsm.handle("start", False, w.t)                    # JSON false == 0 이지만 정수가 아니다
-    assert w.step == S.STANDBY
 
 
-# ---- 대기 화면 STANDBY (화면을 눌러 시작) -----------------------------------------
-
-def test_standby_is_home_and_start_goes_to_q1():
-    w = W(standby=True)
-    assert w.step == S.STANDBY and w.v.kind == K.CHECKING and not w.v.safe
-    assert w.v.wizard.actions == ("start",) and w.v.wizard.reason == "standby"
-    assert w.fsm.confirm_id is None                                   # 대기 중에는 검사 요청을 보내지 않는다
-    assert not w.press("q1_yes")                                      # 시작하지 않고 바로 검사할 수 없다
-    assert w.step == S.STANDBY
-    token = w.fsm.token
-    assert w.press("start")
-    assert w.step == S.Q1 and w.fsm.token == token + 1 and w.fsm.confirm_id is None
-    assert not w.press("start")                                       # 이미 시작함 (연타)
-
-
-def test_standby_waits_forever_without_input():
-    w = W(standby=True)
-    w.tick(dt=3600.0)
-    assert w.step == S.STANDBY
+def test_light_settle_delays_inspection_start():
+    # 조명(ESP32)을 켠 뒤 light_settle_s 동안은 confirm_id를 보내지 않는다. 그 뒤부터 analysis_s를 센다
+    w = W(light_settle_s=0.5)
+    assert w.press("analyze")
+    assert w.step == S.ANALYZING and w.fsm.light_on and w.fsm.nodes_active
+    assert w.fsm.confirm_id is None and w.fsm.evidence_id is None
+    w.wait(0.2, **ALL_EMPTY)                                       # 진입 0.4 s
+    assert w.fsm.confirm_id is None and w.step == S.ANALYZING
+    w.wait(0.2, **ALL_EMPTY)                                       # 진입 0.6 s: 분석 시작
+    assert w.fsm.confirm_id == CID
+    w.wait(2.8, **ALL_EMPTY)                                         # 분석 시작 2.8 s: 아직
+    assert w.step == S.ANALYZING
+    w.wait(0.4, **ALL_EMPTY)
+    assert w.step == S.SAFE
 
 
-@pytest.mark.parametrize("path", [(), ("q1_no",), ("q1_yes", "pass", "q2_no")])
-def test_input_timeout_returns_to_standby(path):
-    # Q1 · STAY · Q3 (PASS_Q2는 M7): 아무것도 누르지 않으면 대기 화면으로
-    w = W(input_timeout_s=30.0)
-    for a in path:
-        if a == "pass":
-            w.answer(**ALL_EMPTY)
-        else:
-            w.press(a)
-    before = w.step
-    w.tick(dt=29.5)
-    assert w.step == before
-    w.tick(dt=0.6)
-    assert w.step == S.STANDBY and w.fsm.confirm_id is None and not w.fsm.nodes_active
-
-
-def test_sos_and_admin_reset():
-    w = W(standby=True)
-    assert not w.press("sos")                                         # 대기 화면에는 SOS 버튼이 없다
-    w.press("start")
+def test_light_settle_cancelled_by_sos_and_home():
+    w = W(light_settle_s=0.5)
+    w.press("analyze")
     assert w.press("sos")
-    assert w.step == S.ADMIN_WAIT and w.v.reason == "sos" and not w.v.safe
-    assert w.press("admin_reset", token=None)                         # 관리 도구: token 없이 어디서든 처음으로
-    assert w.step == S.STANDBY
-    assert not w.press("admin_reset", token=None)                     # 이미 처음
+    assert w.step == S.ALERT
+    w.wait(1.0, **ALL_EMPTY)
+    assert w.fsm.confirm_id is None and w.step == S.ALERT          # 대기 중이던 분석이 뒤늦게 시작하지 않는다
 
 
-def test_start_screen_off_keeps_q1_as_home():
-    w = W(standby=True, start_screen=False)
-    assert w.step == S.Q1 and w.v.wizard.reason == "q1" and w.fsm.nodes_active
-    assert not w.press("start")                                       # STANDBY가 없으면 start는 무의미
-    w.tick(dt=3600.0)
-    assert w.step == S.Q1                                             # 예전처럼 Q1에는 시간 초과가 없다
-    w.press("q1_no")
-    w.press("home")
+def test_auto_advance_waits_until_step_voice_ends():
+    # 음성이 notice_s보다 길면 그 길이만큼 (SAFE 3.6초, WARNING 6.9초). 짧으면 notice_s 그대로
+    w = W()
+    w.fsm.voice_hold_s = {S.SAFE: 3.6, S.WARNING: 6.9, S.MANAGER: 5.9, S.ALERT: 1.0}
+    w.analyze(**ALL_EMPTY)
+    assert w.step == S.SAFE
+    w.wait(3.4)
+    assert w.step == S.SAFE
+    w.wait(0.4)
+    assert w.step == S.INBOUND
+    w = W()
+    w.fsm.voice_hold_s = {S.WARNING: 6.9}
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.WARNING
+    w.wait(6.6)
+    assert w.step == S.WARNING
+    w.wait(0.4)
     assert w.step == S.Q1
+    w = W()
+    w.fsm.voice_hold_s = {S.MANAGER: 5.9, S.ALERT: 1.0}
+    assert w.press("sos") and w.step == S.ALERT
+    w.wait(5.2)
+    assert w.step == S.MANAGER                                     # ALERT는 alert_s(5초)가 더 길다
+    w.wait(5.4)
+    assert w.step == S.MANAGER
+    w.wait(0.6)
+    assert w.step == S.STANDBY
 
 
-# ---- 연속 감지: 같은 경고를 반복하고 3회째 관리자 호출 (유리창 안내 단계는 없다) -------------------
-
-def test_repeated_detection_keeps_same_warning_until_call_admin():
-    w = W(max_retries=3)
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    first = w.v.wizard
-    assert w.step == S.WARN_OCCUPIED and first.failures == 1
-    w.press("recheck")
-    w.answer(B="occupied")
-    assert w.step == S.WARN_OCCUPIED and w.v.wizard.failures == 2
-    assert w.v.wizard.actions == first.actions                       # 2회째도 같은 버튼 (다른 안내로 바뀌지 않음)
-    w.press("recheck")
-    w.answer(A="occupied")
-    assert w.step == S.CALL_ADMIN and w.v.wizard.reason == "retries_exhausted"
-
-
-# ---- 노드 휴면·기동 (Control.active, 프로토콜 v4) ---------------------------------
-
-def test_nodes_sleep_only_on_standby():
-    w = W(standby=True)
-    assert not w.fsm.nodes_active                                     # 대기: 노드 휴면
-    w.press("start")
-    assert w.fsm.nodes_active                                         # 화면 터치 = 노드 기동 (Q1을 읽는 동안 준비)
-    w.press("q1_yes")
-    assert w.fsm.nodes_active and w.fsm.confirm_id is not None
-    w.answer(**ALL_EMPTY)
-    w.press("q2_yes")
-    assert w.fsm.nodes_active
-    w.tick(dt=10.0)
-    assert w.step == S.STANDBY and not w.fsm.nodes_active
-
-
-def test_every_drawn_button_is_accepted_in_its_step():
-    from psafe.hub.wizard import _BUTTONS
-    for step, buttons in _BUTTONS.items():
-        for a in buttons:
-            fsm = WizardFSM(NODES, WizardConfig(enabled=True), TIMEOUT, first_confirm_id=CID)
-            fsm.current = step
-            fsm._outcome = Inspection(NODES, CID, 0.0, TIMEOUT).step(answers(0.0, A="occupied"), 0.0)
-            assert fsm.handle(a, fsm.token, 0.0), (step, a)
-
-
-# ---- 미완료 세션 잠금 (lock_unclosed, 트랙 1: docs/V2_FINAL_DESIGN.md §4) ------------------------------
-
-def locked_w(**cfg):
-    """대기 화면에서 start를 눌러 잠긴 Q1에서 시작."""
-    w = W(lock_unclosed=True, **cfg)
-    assert w.fsm.locked and w.step == S.Q1
-    return w
-
-
-def test_lock_t1_start_locks_only_when_enabled():
-    assert not W().fsm.locked                                        # 기본 꺼짐 (L3)
-    assert locked_w().fsm.locked
-
-
-@pytest.mark.parametrize("path", [[], ["q1_no"], ["q1_yes", "pass"], ["q1_yes", "pass", "q2_no"]])
-def test_lock_t3_input_timeout_goes_to_admin_wait_not_standby(path):
-    # Q1 · STAY · PASS_Q2 · Q3에서 무조작 -> 대기 화면이 아니라 관리자 확인 (확인 없이 떠난 세션)
-    w = locked_w()
-    for a in path:
-        w.answer(**ALL_EMPTY) if a == "pass" else w.press(a)
-    w.tick(dt=30.0)
-    assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop" and not w.v.safe
-    assert w.v.wizard.actions == ("home",) and w.fsm.nodes_active and w.fsm.locked   # 처음으로(시연용)만
-    w.tick(dt=3600.0)
-    assert w.step == S.ADMIN_WAIT                                    # 시간이 지나도 풀리지 않는다
-
-
-def test_lock_t4_stay_home_goes_back_to_q1():
-    w = locked_w()
-    w.press("q1_no")
-    assert w.step == S.STAY and w.v.wizard.actions == ("home",)      # 버튼은 그대로 ("처음으로")
-    assert w.press("home")
-    assert w.step == S.Q1 and w.fsm.locked                           # 처음부터 다시 확인 (대기 화면 아님)
-
-
-def test_lock_t5_call_admin_only_offers_sos_and_rejects_direct_home():
-    w = locked_w(max_retries=1)
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.step == S.CALL_ADMIN and w.v.wizard.actions == ("sos_yes",)
-    token = w.fsm.token
-    assert not w.press("home")                                       # POST /api/wizard/home 직접 호출도 거부 (L2)
-    assert w.step == S.CALL_ADMIN and w.fsm.token == token
-    assert w.press("sos_yes") and w.step == S.ADMIN_WAIT
-
-
-@pytest.mark.parametrize("how", ["timeout", "sos", "call_admin"])
-def test_lock_t6_admin_wait_home_unlocks_to_standby(how):
-    # 잠금 중에도 ADMIN_WAIT의 처음으로(시연용)는 원래대로 둔다 -> 화면에서 해제 (단위 4)
-    w = locked_w(max_retries=1)
-    if how == "timeout":
-        w.tick(dt=30.0)
-    elif how == "sos":
-        w.press("q1_no")
-        assert w.press("sos")
-    else:
-        w.press("q1_yes")
-        w.answer(A="occupied")
-        assert w.step == S.CALL_ADMIN and w.press("sos_yes")
-    assert w.step == S.ADMIN_WAIT and w.fsm.locked and w.v.wizard.actions == ("home",)
-    assert w.press("home")
-    assert w.step == S.STANDBY and not w.fsm.locked and not w.fsm.nodes_active
-
-
-def test_lock_sos_keeps_unclosed_reason():
-    w = locked_w()
-    w.tick(dt=30.0)
-    assert w.v.wizard.reason == "unclosed_loop"
-    assert w.press("sos")                                            # 받기만 하고 잠금 전용 사유는 그대로
-    assert w.step == S.ADMIN_WAIT and w.v.wizard.reason == "unclosed_loop"
-
-
-@pytest.mark.parametrize("end", ["permit", "cancel", "admin_reset", "admin_wait_home"])
-def test_lock_t7_only_normal_end_or_admin_reset_unlocks(end):
-    w = locked_w()
-    if end == "admin_wait_home":
-        w.tick(dt=30.0)
-        assert w.press("home")
-    elif end == "admin_reset":
-        w.tick(dt=30.0)
-        assert w.step == S.ADMIN_WAIT
-        assert w.press("admin_reset", token=None)
-    else:
-        w.press("q1_yes")
-        w.answer(**ALL_EMPTY)
-        if end == "permit":
-            w.press("q2_yes")
-            w.tick(dt=9.1)                                          # 주차 안내 3단계 뒤
-        else:
-            w.press("q2_no")
-            w.press("q3_yes")
-            w.tick(dt=3.1)                                          # 취소 안내 뒤
-    assert w.step == S.STANDBY and not w.fsm.locked and not w.fsm.nodes_active
-    w.press("start")
-    assert w.fsm.locked                                              # 다음 이용자도 다시 잠근다
-
-
-def test_lock_q3_no_back_to_q1_stays_locked():
-    w = locked_w()
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    w.press("q2_no")
-    w.press("q3_no")
-    assert w.step == S.Q1 and w.fsm.locked
-    w.tick(dt=30.0)
-    assert w.step == S.ADMIN_WAIT
-
-
-def test_lock_m7_q2_yes_at_deadline_locks_instead_of_permit():
-    # 마감 시각에 도착한 q2_yes: handle()이 먼저 시간 초과를 적용 -> 잠겨 ADMIN_WAIT, 입력은 바뀐 token으로 무시
-    w = locked_w()
-    w.press("q1_yes")
-    w.answer(**ALL_EMPTY)
-    assert w.step == S.PASS_Q2
-    token, deadline = w.fsm.token, w.fsm._entered_at + 30.0
-    assert not w.fsm.handle("q2_yes", token, deadline)
-    assert w.fsm.current == S.ADMIN_WAIT and w.fsm.locked
-    v = w.fsm.step(LIVE, {}, deadline)
-    assert v.wizard.reason == "unclosed_loop" and not v.wizard.permit
-
-
-def test_lock_off_keeps_old_behavior():
-    # L3: 꺼져 있으면 무조작 -> 대기, CALL_ADMIN·ADMIN_WAIT의 처음으로 -> 대기
-    w = W(max_retries=1)
-    w.press("q1_yes")
-    w.answer(A="occupied")
-    assert w.v.wizard.actions == ("sos_yes", "home") and not w.fsm.locked
-    assert w.press("home") and w.step == S.STANDBY
-
-
-def test_lock_property_no_path_to_standby_while_locked():
-    """L1: 잠금 중에는 admin_reset을 빼고 어떤 버튼·어떤 순서·어떤 시간 경과로도 대기 화면에 바로 갈 수 없다.
-    대기 화면에 도착했다면 직전 단계는 주차 안내(PERMIT)·취소 안내(CANCELLED)(정상 종료)이거나
-    관리자 확인 화면(ADMIN_WAIT)의 처음으로여야 한다. 잠긴 CALL_ADMIN은 ADMIN_WAIT로만."""
-    import random
-    from psafe.hub.wizard import WizardAction
-    actions = [a.value for a in WizardAction if a != WizardAction.ADMIN_RESET] + ["bogus"]
-    rng = random.Random(20261203)
-    seen_steps, normal_ends = set(), 0
-    for _ in range(300):
-        w = locked_w(max_retries=rng.choice([1, 2, 3]))
-        for _ in range(60):
-            before, was_locked = w.step, w.fsm.locked
-            r = rng.random()
-            if r < 0.5:
-                tok = rng.choice(["current", "current", "current", None, w.fsm.token - 1])
-                drawn = list(w.v.wizard.actions)                     # 대개 화면 버튼, 가끔 아무 요청 (직접 POST)
-                w.press(rng.choice(drawn) if drawn and rng.random() < 0.7 else rng.choice(actions), token=tok)
-            elif r < 0.8 and w.fsm.confirm_id is None:
-                w.tick()                                             # 검사 중이 아니면 노드 답이 없다
-            elif r < 0.65:
-                w.answer(**ALL_EMPTY)
-            elif r < 0.72:
-                w.answer(A="occupied")
-            elif r < 0.8:
-                w.answer(A="fault", B="empty", RGB="empty")           # 확인 불가 -> WARN_UNKNOWN
-            else:
-                w.tick(dt=rng.choice([0.2, 1.0, 3.1, 9.5, 29.9, 30.0, 600.0]))
-            seen_steps.add(w.step)
-            if was_locked and before == S.ADMIN_WAIT:
-                assert w.step in (S.ADMIN_WAIT, S.STANDBY), w.step   # admin_reset은 이 시험에서 보내지 않는다
-            if was_locked and before == S.CALL_ADMIN:
-                assert w.step in (S.CALL_ADMIN, S.ADMIN_WAIT), w.step
-            assert w.v.wizard.permit == (w.step == S.PERMIT)          # I1 유지
-            if w.fsm.locked and w.step == S.ADMIN_WAIT:               # L2를 매 입력마다
-                assert w.v.wizard.actions == ("home",)
-            if w.fsm.locked and w.step == S.CALL_ADMIN:
-                assert w.v.wizard.actions == ("sos_yes",)
-            if was_locked and w.step == S.STANDBY:
-                assert before in (S.PERMIT, S.CANCELLED, S.ADMIN_WAIT), (before, w.step)
-                normal_ends += before != S.ADMIN_WAIT
-                assert not w.fsm.locked
-                w.press("start")
-    assert normal_ends > 0                                           # 정상 종료 경로도 실제로 지나갔다
-    assert {S.ADMIN_WAIT, S.CALL_ADMIN, S.STAY, S.PASS_Q2, S.Q3, S.PERMIT, S.CANCELLED,
-            S.WARN_OCCUPIED, S.WARN_UNKNOWN} <= seen_steps
-
-
-def test_lock_every_drawn_button_is_accepted():
-    # 잠금 중 화면에 그리는 버튼은 모두 받아들인다 (그린 버튼이 거부되는 화면이 없게)
-    from psafe.hub.wizard import _BUTTONS
-    for step in _BUTTONS:
-        fsm = WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True), TIMEOUT, first_confirm_id=CID)
-        fsm.current, fsm.locked = step, True
-        fsm._outcome = Inspection(NODES, CID, 0.0, TIMEOUT).step(answers(0.0, A="occupied"), 0.0)
-        for a in fsm._buttons(step):
-            f2 = WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True), TIMEOUT, first_confirm_id=CID)
-            f2.current, f2.locked, f2._outcome = step, True, fsm._outcome
-            assert f2.handle(a, f2.token, 0.0), (step, a)
-
-
-def test_lock_config_validated():
+def test_voice_dir_config():
     from psafe.common.config import ConfigError
-    assert _hub(wizard={"enabled": True, "lock_unclosed": True}).hub.wizard.lock_unclosed is True
-    assert _hub(wizard={"enabled": True}).hub.wizard.lock_unclosed is False
-    with pytest.raises(ConfigError, match="lock_unclosed"):
-        _hub(wizard={"lock_unclosed": "yes"})
-    with pytest.raises(ConfigError, match="start_screen"):
-        _hub(wizard={"lock_unclosed": True, "start_screen": False})
-    with pytest.raises(ValueError, match="start_screen"):            # 설정 파일을 거치지 않고 직접 만들 때도
-        WizardFSM(NODES, WizardConfig(enabled=True, lock_unclosed=True, start_screen=False), TIMEOUT)
+    assert _hub(wizard={"enabled": True}).hub.wizard.voice_dir is None          # 기본: 음성 길이를 보지 않음
+    assert _hub(wizard={"enabled": True, "voice_dir": "assets/voice"}).hub.wizard.voice_dir == "assets/voice"
+    for bad in ("", "  ", 3):
+        with pytest.raises(ConfigError, match="voice_dir"):
+            _hub(wizard={"enabled": True, "voice_dir": bad})
+
+
+def test_inbound_go_waits_for_its_voice():
+    from psafe.hub.wizard import INBOUND_GO_HOLD
+    w = W()
+    w.fsm.voice_hold_s = {INBOUND_GO_HOLD: 4.0}
+    w.analyze(**ALL_EMPTY)
+    w.wait(3.2)
+    assert w.step == S.INBOUND
+    assert w.press("inbound", plate="12가3456")
+    w.wait(3.6)
+    assert w.step == S.INBOUND and w.v.wizard.reason == "inbound_go"          # 음성(4초)이 끝날 때까지
+    w.wait(0.6)
+    assert w.step == S.STANDBY
+
+
+def test_safe_proceed_button_goes_to_plate_input_at_once():
+    w = W()
+    w.fsm.voice_hold_s = {S.SAFE: 3.6}
+    w.analyze(**ALL_EMPTY)
+    assert w.step == S.SAFE and w.v.wizard.actions == ("proceed",)
+    w.wait(0.4)
+    assert w.press("proceed")
+    assert w.step == S.INBOUND and w.v.wizard.reason == "plate_input" and not w.v.safe   # 허가는 번호 입력 뒤
+    assert not w.press("proceed")                                                     # INBOUND에서는 받지 않음
+
+
+def test_manager_has_no_evidence():
+    w = W()
+    w.analyze(A="empty", B="occupied", RGB="empty")
+    assert w.step == S.WARNING and w.fsm.evidence_id is not None
+    assert w.press("sos") and w.step == S.ALERT and w.fsm.evidence_id is not None   # 호출중: 사진 유지
+    w.wait(5.2)
+    assert w.step == S.MANAGER and w.fsm.evidence_id is None                         # 호출 완료: 사진 없음

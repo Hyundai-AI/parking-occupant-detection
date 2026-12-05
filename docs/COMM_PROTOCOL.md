@@ -289,16 +289,17 @@ hub:
 
 | 경로 | 동작 및 요청 본문 |
 |---|---|
-| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `q1_yes`, `q1_no`, `recheck`, `q2_yes`, `q2_no`, `q3_yes`, `q3_no`, `sos_yes`, `home`, `sos`, `admin_reset`. JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다 |
+| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `analyze`, `exited`, `recheck`, `home`, `proceed`, `inbound`, `sos`, `admin_reset`(2026-12-04 흐름). JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다. `inbound`는 문자열 `plate`(차량 번호, 예 `12가3456`)가 함께 있어야 한다. 형식이 틀리면 FSM이 `accepted:false`로 거절한다. C는 번호를 로그·파일에 남기지 않는다 |
 | `POST /api/sos` | D의 별도 SOS 버튼은 `{}`를 보낸다(`requestSos()`). C는 위저드가 켜져 있으면 `sos`를 token 검사 없이 접수한다. SOS가 허가를 내는 경로는 없다 |
 
 | HTTP | 응답 JSON | 조건 |
 |---|---|---|
-| 200 | `{"accepted":true}` | 동작 접수. 이미 `ADMIN_WAIT`일 때의 SOS처럼 상태가 유지될 수 있다 |
+| 200 | `{"accepted":true}` | 동작 접수. 이미 `ALERT`·`MANAGER`일 때의 SOS처럼 상태가 유지될 수 있다 |
 | 200 | `{"accepted":false}` | token 불일치, 정수가 아닌 token(JSON `false` 포함), 현재 단계에서 허용되지 않는 동작 또는 정의되지 않은 동작이 FSM까지 전달된 경우 |
 | 400 | `{"accepted":false,"reason":"bad_length"}` | 잘못된 `Content-Length`, 음수 또는 4096 B 초과 |
 | 400 | `{"accepted":false,"reason":"bad_json"}` | JSON 파싱 실패 또는 객체가 아닌 본문 |
 | 400 | `{"accepted":false,"reason":"missing_token"}` | token이 필요한 동작에서 누락 또는 `null` |
+| 400 | `{"accepted":false,"reason":"missing_plate"}` | `inbound`에서 `plate`가 없거나 문자열이 아님 |
 | 404 | `{"accepted":false,"reason":"wizard_disabled"}` | 위저드 비활성 상태에서 유효한 JSON 객체를 받은 `/api/wizard/<action>` |
 | 501 | `{"accepted":false,"reason":"not_implemented"}` | 위저드 비활성 상태의 `/api/sos` |
 | 503 | `{"accepted":false,"reason":"busy"}` | 큐가 찼거나 C의 처리 확인을 1초 안에 받지 못함 |
@@ -315,8 +316,8 @@ hub:
 |---|---|
 | 항상 | `Report`·`Control`은 200 ms 주기다. 노드 추론은 위저드 `STANDBY` 동안 `Control.active=false`로 쉬고(§1 v4), 그 밖의 단계에서는 계속 돈다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
 | 검사 중 | A·B·RGB의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다. 저장한 `empty`는 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 `empty`가 아닌 답을 보내면 버린다. 저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않는다(`occupied`로는 바뀐다). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다(`occupied`·`fault`는 받는다). 남은 한계: `node_timeout_ms`(현장 2.5초)보다 짧은 끊김 동안에는 C가 마지막 `empty`를 그대로 보므로, 그 사이 다른 노드가 모두 답하면 통과할 수 있다. 근본 완화는 Wi-Fi 절전을 끈 뒤 `node_timeout_ms`를 줄이는 것이다 |
-| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. `PASS_Q2`에서 Q2 ‘예’ 입력은 `PERMIT`으로 전이한다(주차 안내 3단계 뒤 `STANDBY`). 재검사는 새 번호로 시작한다 |
-| 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지. 실시간 보고는 `PASS_Q2`·`PERMIT`의 검사 결과를 바꾸지 않는다(DEC-013) |
+| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 3초 뒤 `INBOUND`에서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’·확인 불가 ‘다시 확인’은 새 번호로 다시 분석한다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
+| 범위 밖(팀 결정) | 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지. 실시간 보고는 `SAFE`·`INBOUND`의 분석 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 근거와 검증 항목은 [SCENARIOS.md §5](SCENARIOS.md#5-수치)를 본다.
 
@@ -329,7 +330,7 @@ hub:
    └─ 업로드 스레드 ── POST http://<C>:8080/api/evidence/<confirm_id>/<node>/<i> ──► C ui/state_server.py
                                                                                      └─ hub/evidence.py EvidenceStore.put
 C heartbeat: Hub.tick() → WizardFSM.evidence_id로 보관함 갱신(바뀌면 삭제) → wizard.evidence에 주소 목록
-D 화면: SSE의 wizard.evidence 주소를 GET (WARN_OCCUPIED·CALL_ADMIN·ADMIN_WAIT에서만 <img>)
+D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img>)
 ```
 
 | 경로 | 요청 | 응답 |
@@ -342,7 +343,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARN_OCCUPIED·CALL_ADMIN·ADMIN
 | 노드: 언제 | 같은 `confirm_id`에 한 번. 그 프레임에 고른 박스가 없으면 같은 번호 동안 다음 프레임에서 다시 시도한다. `fault`·`empty`·`pending`에는 보내지 않는다 |
 | 노드: 무엇 | FSM의 사람 판단과 같은 기준(person, `person_conf_low` 이상, ROI에 닿음)으로 신뢰도 높은 순 최대 `max_crops`(3)장. 박스 크기의 10% 여백, 긴 변 320 px, JPEG 품질 70 |
 | 노드: 실패 | 큐(8장)가 차면 버린다. 연결 실패·시간 초과(2초)·409는 세기만 하고 다시 보내지 않는다. 판정 루프는 네트워크를 기다리지 않는다 |
-| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `DETECTING`은 진행 중 검사, `WARN_OCCUPIED`와 사람 감지로 끝난 뒤의 `CALL_ADMIN`·`ADMIN_WAIT`은 그 검사, 그 밖(`STANDBY`·Q1·`STAY`·`PASS_Q2`·Q3·`PERMIT`·`CANCELLED`, `WARN_UNKNOWN`, 통과·확인 불가 뒤 SOS, 검사 없이 SOS)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
+| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `ANALYZING`은 진행 중 분석, 사람 감지로 끝난 뒤의 `WARNING`·`Q1`·`ALERT`는 그 분석, 그 밖(`STANDBY`·`WELCOME`·`SAFE`·`INBOUND`·`WARN_UNKNOWN`·`MANAGER`, 확인 불가 뒤 `ALERT`, 분석 없이 SOS)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
 | 상태 JSON | `wizard.evidence`: `/api/evidence/...` 주소 목록(없으면 `[]`). C·D 양쪽 규격 검사가 다른 주소를 거부한다([UI_SCREEN.md](UI_SCREEN.md)) |
 | 설정 | 노드 `evidence.url: http://<C IP>:8080/api/evidence`(`config/field/node_*.yaml`). 항목을 빼면 사진을 보내지 않는다. C는 위저드가 켜져 있으면 자동으로 받는다 |
 | 접근 제어 | 없음. 같은 LAN의 누구나 올리고 볼 수 있다(지금 검사 번호를 알아야 함). §9.4 요청 식별·접근 제어와 함께 다룬다 |

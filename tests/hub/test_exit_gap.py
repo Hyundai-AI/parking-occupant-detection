@@ -135,7 +135,7 @@ def test_hub_recap_ignores_exit_nodes():
     clock = FakeClock()
     cfg = parse_hub_config({
         "hub": {"nodes": [{"name": "A", "address": "a:5006"}, {"name": "RGB", "address": "r:5008"}],
-                "wizard": {"enabled": True, "exit_nodes": ["RGB"]}, "recap": {"enabled": True}},
+                "wizard": {"enabled": True, "light_settle_s": 0.0, "exit_nodes": ["RGB"]}, "recap": {"enabled": True}},
         "outputs": [],
     })
     hub = Hub(cfg, clock, transport=LoopbackNetwork(clock).endpoint(("c", 5005)))
@@ -144,8 +144,8 @@ def test_hub_recap_ignores_exit_nodes():
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
 def test_js_adds_side_warning_only_with_gap():
-    q1 = json.loads((SCREEN / "samples" / "wizard_q1.json").read_text(encoding="utf-8"))
-    gap = json.loads((SCREEN / "samples" / "wizard_q1_gap.json").read_text(encoding="utf-8"))
+    q1 = json.loads((SCREEN / "samples" / "wizard_welcome.json").read_text(encoding="utf-8"))
+    gap = json.loads((SCREEN / "samples" / "wizard_welcome_gap.json").read_text(encoding="utf-8"))
     code = (f"const S = require({json.dumps(str((SCREEN / 'app.js').resolve()))});\n"
             f"const q1 = {json.dumps(q1)}, gap = {json.dumps(gap)};\n"
             "const bad = JSON.parse(JSON.stringify(gap)); bad.wizard.exit_gap = 0;\n"

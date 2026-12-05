@@ -15,14 +15,16 @@ import logging
 import queue
 import secrets
 import threading
+import wave
 from collections import OrderedDict
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from psafe.common.clock import Clock, FakeClock, RealClock
 from psafe.common.config import parse_address, require_ip
 from psafe.hub.config import HubAppConfig
-from psafe.common.verdict import NodeView, Verdict, VerdictKind
+from psafe.common.verdict import NodeView, Verdict, VerdictKind, WizardStep
 from psafe.common.messages import MAX_SEQ, Control, Report, decode, encode, new_boot_id
 from psafe.common.peer import PeerTracker
 from psafe.common.transport import Address, Transport, UdpTransport
@@ -32,8 +34,9 @@ from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
 from psafe.hub.exit_count import ExitCounter
 from psafe.hub.extension import HubExtension
+from psafe.hub.light import LightControl, NoLight
 from psafe.hub.recap import RecapStore
-from psafe.hub.wizard import WizardFSM
+from psafe.hub.wizard import ADMIN_CALL_STEPS, INBOUND_GO_HOLD, WizardFSM
 
 log = logging.getLogger("psafe.hub")
 
@@ -46,11 +49,39 @@ SENT_HISTORY = 64
 MAX_PENDING_ACTIONS = 16
 
 
+def wizard_voice_hold(voice_dir: str | None) -> dict[WizardStep | str, float]:
+    """위저드 단계별 음성 길이(초). 출력 FSM(ui/output_fsm.py)이 그 단계에서 내는 음성 파일을 읽는다.
+    파일이 없거나 읽지 못하면 그 단계는 기다리지 않는다 (시간 설정만)."""
+    if not voice_dir:
+        return {}
+    from psafe.ui.output_fsm import DEFAULT_LOOKS, INBOUND_GO_VOICE, OutState   # ui는 C 안에서만 쓰므로 늦게 읽는다
+    root = Path(voice_dir)
+    if not root.is_absolute() and not root.is_dir():          # 저장소 밖에서 실행해도 저장소의 폴더를 찾는다
+        alt = Path(__file__).resolve().parents[3] / voice_dir
+        if alt.is_dir():
+            root = alt
+    hold: dict[WizardStep | str, float] = {}
+    pairs: list[tuple[WizardStep | str, str | None]] = [(s, DEFAULT_LOOKS[OutState(s.value)].voice) for s in WizardStep]
+    pairs.append((INBOUND_GO_HOLD, INBOUND_GO_VOICE))
+    for step, name in pairs:
+        if not name:
+            continue
+        path = root / f"{name}.wav"
+        try:
+            with wave.open(str(path), "rb") as w:
+                hold[step] = w.getnframes() / float(w.getframerate())
+        except (OSError, EOFError, wave.Error, ZeroDivisionError) as e:
+            log.warning("wizard voice %s: %s (자동 전환은 시간 설정만 따른다)", path, e)
+    log.info("wizard voice hold: %s", ", ".join(f"{getattr(s, 'value', s)} {t:.1f}s" for s, t in hold.items()) or "none")
+    return hold
+
+
 @dataclass
 class ActionTicket:
     """버튼 입력 1개. HTTP 스레드가 넣고, heartbeat 스레드가 처리한 뒤 done을 켠다."""
     action: str
     token: int | None
+    plate: str | None = None          # inbound(차량 번호 입력)일 때만. 기록하지 않는다
     done: threading.Event = field(default_factory=threading.Event)
     accepted: bool = False
 
@@ -81,7 +112,8 @@ class Hub:
         self.wizard = None
         if h.wizard is not None and h.wizard.enabled:
             self.wizard = WizardFSM(list(self.peers), h.wizard, h.confirm_timeout_s,
-                                    h.max_evidence_age_ms, first_confirm_id=first_confirm_id)
+                                    h.max_evidence_age_ms, first_confirm_id=first_confirm_id,
+                                    voice_hold_s=wizard_voice_hold(h.wizard.voice_dir))
         # 위저드가 켜져 있으면 확인 요청은 위저드만 보낸다. Aggregator는 노드별 실시간 상태만 만든다
         self.aggregator = Aggregator(
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,
@@ -101,6 +133,9 @@ class Hub:
         self.recap = RecapStore(side, h.recap) if h.recap.enabled else None
         self._tick_latest: dict = {}                 # 이번 하트비트의 노드 최신 보고 (exit_count_now용)
         self.extension: HubExtension | None = None   # 확장 지점 (hub/extension.py). 기본 None = 예전과 같다
+        # 조명 (hub/light.py). 기본은 장치 없음: ESP32 HTTP는 구현 예정. 위저드 단계가 바뀌어 켬/끔이 달라질 때만 보낸다
+        self.light: LightControl = NoLight()
+        self._light_on: bool | None = None
         self._session: int | None = None
         self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
@@ -146,23 +181,24 @@ class Hub:
 
     # ---- 버튼 입력 (위저드) -------------------------------------------------
 
-    def queue_action(self, action: str, token: int | None) -> ActionTicket | None:
+    def queue_action(self, action: str, token: int | None, plate: str | None = None) -> ActionTicket | None:
         """버튼 입력을 쌓는다 (아무 스레드). 다음 tick()에서 처리된다. 위저드가 꺼져 있거나 큐가 차면 None."""
         if self.wizard is None:
             return None
-        ticket = ActionTicket(action, token)
+        ticket = ActionTicket(action, token, plate)
         try:
             self._actions.put_nowait(ticket)
         except queue.Full:
             return None
         return ticket
 
-    def submit_action(self, action: str, token: int | None, timeout_s: float = 1.0) -> bool | None:
+    def submit_action(self, action: str, token: int | None, timeout_s: float = 1.0,
+                      plate: str | None = None) -> bool | None:
         """버튼 입력 1개를 넣고 처리될 때까지 기다린다 (HTTP 스레드용).
         True = 받아들임, False = 무시함(위저드 꺼짐·단계나 token이 안 맞음), None = 처리되지 않음(큐가 참·C가 멈춤)."""
         if self.wizard is None:
             return False
-        ticket = self.queue_action(action, token)
+        ticket = self.queue_action(action, token, plate)
         if ticket is None or not ticket.done.wait(timeout_s):
             return None
         return ticket.accepted
@@ -175,14 +211,15 @@ class Hub:
             except queue.Empty:
                 return
             before = self.wizard.current
-            t.accepted = self.wizard.handle(t.action, t.token, now)
+            t.accepted = self.wizard.handle(t.action, t.token, now, t.plate)
             if self.recap is not None:
                 # 같은 틱에 초기화와 기동이 들어와도 이전 회차를 먼저 닫는다.
                 if t.accepted and t.action == "admin_reset":
                     self._sync_recap_session(False)
                 self._sync_recap_session(self.wizard.nodes_active)
-            log.info("wizard action %s token=%s at %s -> %s",
-                     t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
+            if not ({before, self.wizard.current} & ADMIN_CALL_STEPS or t.action == "sos"):   # 관리자 호출은 기록하지 않는다
+                log.info("wizard action %s token=%s at %s -> %s",
+                         t.action, t.token, before.value, "accepted" if t.accepted else "ignored")
             t.done.set()
 
     # ---- 판정 + 송신 --------------------------------------------------------
@@ -197,9 +234,10 @@ class Hub:
         if self.extension is not None:
             self.extension.on_tick(self, latest, now)
         if self.wizard is not None:
-            self._apply_actions(now)                 # q1_yes를 받은 tick에 바로 confirm_id가 나간다
+            self._apply_actions(now)                 # 분석을 시작한 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
             confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
+            self._sync_light(self.wizard.light_on)
             verdict = self._attach_evidence(verdict)
             verdict = self._attach_exit_count(verdict, latest, now)
         else:
@@ -220,6 +258,16 @@ class Hub:
         self.show_all(verdict)
         self.send_control(confirm_id, active)
         return verdict
+
+    def _sync_light(self, on: bool) -> None:
+        """조명 켬/끔이 바뀔 때만 장치에 보낸다. 장치 오류로 하트비트가 멈추지 않게 한다."""
+        if on == self._light_on:
+            return
+        self._light_on = on
+        try:
+            self.light.set(on)
+        except Exception:                            # noqa: BLE001 - 조명 실패가 판정·화면을 멈추면 안 된다
+            log.exception("light %s failed", "on" if on else "off")
 
     def _attach_evidence(self, verdict: Verdict) -> Verdict:
         """위저드 단계에 맞춰 사진 보관함을 갱신하고(바뀌면 이전 사진 삭제), 받은 사진 목록을 판정에 붙인다."""
@@ -242,7 +290,8 @@ class Hub:
             return verdict
         n = self.exit_counter.step(verdict.wizard.step, latest, now)
         if n != self._last_exit_count:
-            log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
+            if verdict.wizard.step not in ADMIN_CALL_STEPS:
+                log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)
             self._last_exit_count = n
         return replace(verdict, wizard=replace(verdict.wizard, exit_count=n))
 

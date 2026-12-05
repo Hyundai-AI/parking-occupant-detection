@@ -43,9 +43,6 @@ svg.ic-red { color: #ef4444; }
 .btn:active { transform: scale(0.97); }
 .btn-ghost { background: #1f2937; border-color: #4b5563; }
 .btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); }
-/* 관리자 확인 단계(CALL_ADMIN): SOS를 누르도록 눈에 띄게 */
-.btn-sos.sos-hint { animation: sos-pulse 1.4s ease-in-out infinite; }
-@keyframes sos-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.35); } }
 .btn-wide { flex: 1; padding: 15px 20px; font-size: 18px; }
 .btn-blue { background: #2563eb; }
 .btn-gray { background: #374151; }
@@ -104,6 +101,12 @@ svg.ic-red { color: #ef4444; }
 .evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
 .evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
+/* 인사 화면(WELCOME): 상태 카드를 빼고 안내 문구와 '분석 시작' 버튼만 화면 가운데에 둔다 */
+#root.lay-welcome .body { display: none; }
+#root.lay-welcome .wizard { flex: 1; justify-content: center; align-items: center; gap: 26px; padding-bottom: 0; }
+#root.lay-welcome .wizard-prompt { font-size: 34px; }
+#root.lay-welcome .wizard-buttons { width: 600px; }
+#root.lay-welcome .btn-wiz { min-height: 96px; font-size: 32px; }
 .wizard-buttons:empty { display: none; }
 .btn-wiz { flex: 1; min-height: 78px; font-size: 28px; font-weight: 900; border-radius: 18px; }
 .btn-wiz:disabled { opacity: 0.45; }
@@ -161,6 +164,7 @@ svg.ic-red { color: #ef4444; }
 .modal-title { margin: 0; font-size: 28px; font-weight: 900; }
 .modal-text { margin: 0; font-size: 18px; line-height: 1.5; color: #d1d5db; }
 .help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
+.help-item.help-wide { grid-column: 1 / -1; }   /* 두 칸을 합친 넓은 안내 */
 .help-item { background: #1f2937; border: 1px solid #374151; border-left-width: 6px; border-radius: 16px; padding: 14px 18px; }
 .help-item p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: #e5e7eb; }
 .help-h { font-size: 17px; font-weight: 900; }
@@ -169,7 +173,7 @@ svg.ic-red { color: #ef4444; }
 .hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
 .hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
 
-/* ---- 검사 중 (DETECTING): 로고 + 로딩 ---- */
+/* ---- 분석 중 (ANALYZING): 로고 + 로딩 ---- */
 .card-loading { flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
 .card-loading[hidden] { display: none; }
 .loading-logo { height: 46px; border-radius: 6px; }
@@ -211,3 +215,25 @@ svg.ic-red { color: #ef4444; }
 .idle-hint-ko { font-size: 22px; font-weight: 900; color: #f8fafc; }
 .idle-hint-en { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fcd34d; margin-top: 4px; }
 .idle-site { position: absolute; left: 34px; bottom: 30px; font-size: 13px; font-weight: 700; color: #94a3b8; }
+
+/* ---- 차량 번호 입력 (INBOUND): 상태 카드 자리에 키패드. 기준 1024x600 안에 들어가게 ---- */
+.inbound-view { flex: 1; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px 18px; }
+.inbound-view[hidden] { display: none; }
+.inbound-top { display: flex; align-items: center; gap: 18px; }
+.inbound-head { flex: 1; min-width: 0; }
+.inbound-title { margin: 0; font-size: 30px; font-weight: 900; color: var(--c); }
+.inbound-message { margin: 4px 0 0; font-size: 17px; color: #e5e7eb; }
+.plate-display { width: 380px; height: 64px; display: flex; align-items: center; justify-content: center;
+  font-size: 40px; font-weight: 900; letter-spacing: 3px; color: #111827; background: #f9fafb;
+  border: 4px solid #111827; border-radius: 12px; }
+.plate-display.empty { color: #9ca3af; font-size: 26px; letter-spacing: 0; }
+.plate-keys { display: grid; gap: 6px; }
+.plate-digits { grid-template-columns: repeat(10, 1fr); }
+.plate-letters { grid-template-columns: repeat(10, 1fr); }
+.pkey { height: 44px; border-radius: 10px; border: 1px solid #4b5563; background: #1f2937; color: #f9fafb;
+  font-size: 22px; font-weight: 800; }
+.plate-digits .pkey { height: 50px; font-size: 26px; background: #374151; }
+.pkey:disabled { opacity: 0.3; }
+.plate-actions { display: flex; gap: 12px; }
+.plate-actions .btn-wiz { min-height: 58px; font-size: 24px; }
+.plate-actions .btn-wiz:disabled { opacity: 0.35; }

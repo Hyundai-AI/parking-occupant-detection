@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "seq": 206,
+  "seq": 209,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
   "state": "WARN_UNKNOWN",
   "display": {
@@ -11,7 +11,7 @@
     "action": "check_inside"
   },
   "voice": {
-    "name": "unknown",
+    "name": "warn_unknown",
     "seq": 1
   },
   "signal": {
@@ -59,11 +59,11 @@
     "step": "WARN_UNKNOWN",
     "token": 7,
     "failures": 1,
-    "max_retries": 3,
+    "max_retries": 2,
     "reason": "confirm_timeout",
     "actions": [
       "recheck",
-      "q1_no"
+      "home"
     ],
     "occupied_nodes": [],
     "unknown_nodes": [

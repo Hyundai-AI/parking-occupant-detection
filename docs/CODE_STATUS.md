@@ -17,7 +17,7 @@
  측면 A·B (psafe_v2)            RGB (psafe)                  C (psafe 또는 psafe_v3)                D (psafe ui + 키오스크)
  ┌──────────────────────┐      ┌──────────────────┐       ┌───────────────────────────────┐      ┌──────────────────┐
  │ 실시간 감지 (psafe)     │      │ 실시간 감지         │ UDP   │ 판정(Aggregator)                │ SSE  │ 화면 JS           │
- │  + 하차 장면 녹화        │ UDP  │  + 하차 계수        │──────▶│ 위저드(WizardFSM) + 잠금          │─────▶│ 음성 · GPIO LED   │
+ │  + 하차 장면 녹화        │ UDP  │  + 하차 계수        │──────▶│ 위저드(WizardFSM) + 조명(예정)    │─────▶│ 음성 · GPIO LED   │
  │  + 터치 때 8장 분석      │─────▶│  (대기 중에도 추론) │       │ RGB 하차 인원 M (ExitCounter)    │      └──────────────────┘
  │ HTTP: 측면 인원·사진 ───┼──────┼──────────────────┼──────▶│ 측면 인원 (RecapStore)            │
  └──────────────────────┘      └──────────────────┘       │ [v3] 진입 확인 N, N = M 관문       │
@@ -29,7 +29,7 @@
 | 영역 | 내용 | 주요 파일 |
 |---|---|---|
 | `node/` | 카메라 입력(picamera2·웹캠·영상), YOLO ONNX 검출, 화면 상태 검사, 카메라 판단 FSM, 검사 응답, RGB 하차 추적(`exit_tracker`), 탐지 근거 사진 업로드 | `sources/`, `detectors/yolo_onnx.py`, `fsm.py`, `confirm.py`, `exit_tracker.py`, `evidence.py`, `threaded_runner.py` |
-| `hub/` | 판정, 터치 위저드(+ 미완료 세션 잠금), RGB 하차 인원, 측면 인원 보관, 근거 사진 보관, DEC-012 사이클(위저드 끈 모드) | `aggregator.py`, `wizard.py`, `exit_count.py`, `recap.py`, `evidence.py`, `cycle.py`, `runner.py`, `extension.py` |
+| `hub/` | 판정, 터치 위저드(2026-12-04 흐름), ESP32 조명 자리(`light.py`), RGB 하차 인원, 측면 인원 보관, 근거 사진 보관, DEC-012 사이클(위저드 끈 모드) | `aggregator.py`, `wizard.py`, `exit_count.py`, `recap.py`, `evidence.py`, `cycle.py`, `runner.py`, `extension.py` |
 | `ui/` | C: 출력 FSM·상태 서버(HTTP/SSE). D: 상태 수신, 음성, GPIO LED | `output_fsm.py`, `state_server.py`, `contract.py`, `client.py`, `gpio_led.py`, `sinks.py` |
 | `common/` | 메시지·패킷·설정·시계·전송·등록부 | `messages.py`, `verdict.py`, `peer.py`, `transport.py` |
 
@@ -96,8 +96,8 @@
 
 | 기능 | 코드 기본값 | 현장 설정 | 설정 위치 |
 |---|---|---|---|
-| 터치 위저드 | 꺼짐 | 켜짐 (대기 화면 사용) | `config/field/hub_c.yaml` `hub.wizard.enabled`·`start_screen` |
-| 미완료 세션 잠금 | 꺼짐 | 켜짐 | `hub.wizard.lock_unclosed` |
+| 터치 위저드 (2026-12-04 흐름) | 꺼짐 | 켜짐 (분석 3초, 재시도 2회, 무조작 30초) | `config/field/hub_c.yaml` `hub.wizard.enabled`·`analysis_s`·`max_retries`·`input_timeout_s` 등 |
+| ESP32 조명 | 없음 (`NoLight`) | 없음 (HTTP 구현 예정) | `src/psafe/hub/light.py` |
 | RGB 하차 인원 M | 꺼짐 | 켜짐 (RGB, 120 s) | `hub.wizard.exit_nodes`·`exit_window_s`, `config/field/node_rgb.yaml` `exit_tracker` |
 | 측면 인원 수신 | 꺼짐 | 켜짐 | `hub.recap.enabled` |
 | 하차 장면 녹화·분석 | (psafe_v2로 실행할 때만) | A·B 켜짐 | `deploy/run.sh`, `config/v2/recording.yaml` |

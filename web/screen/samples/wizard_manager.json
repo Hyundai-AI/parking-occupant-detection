@@ -1,18 +1,18 @@
 {
   "v": 1,
-  "seq": 205,
+  "seq": 211,
   "sent_at": "2026-12-03T14:03:21.120+09:00",
-  "state": "WARN_OCCUPIED",
+  "state": "MANAGER",
   "display": {
     "level": "BLOCKED",
     "color": "red",
-    "title": "사람이 감지되었습니다!",
-    "message": "승강기 이용을 중단합니다.",
-    "action": "check_inside"
+    "title": "관리자 호출 완료",
+    "message": "처음 화면으로 돌아갑니다.",
+    "action": null
   },
   "voice": {
-    "name": "occupied",
-    "seq": 1
+    "name": null,
+    "seq": 0
   },
   "signal": {
     "light": "red",
@@ -20,7 +20,7 @@
   },
   "verdict": {
     "kind": "OCCUPIED",
-    "reason": "person_B"
+    "reason": "manager"
   },
   "nodes": [
     {
@@ -56,15 +56,12 @@
     "exterior": 0
   },
   "wizard": {
-    "step": "WARN_OCCUPIED",
+    "step": "MANAGER",
     "token": 7,
-    "failures": 1,
-    "max_retries": 3,
-    "reason": "person_B",
-    "actions": [
-      "recheck",
-      "q1_no"
-    ],
+    "failures": 2,
+    "max_retries": 2,
+    "reason": "manager",
+    "actions": [],
     "occupied_nodes": [
       "B"
     ],

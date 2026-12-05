@@ -32,9 +32,9 @@
 
 | 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
 |---|---|---|---|
-| 빨강 | GPIO17 | 11 | 위저드 사람 감지·확인 불가·관리자 호출, 시작 중·연결 끊김·종료 |
-| 노랑 | GPIO27 | 13 | 위저드 Q1·검사 중 |
-| 초록 | GPIO22 | 15 | 위저드 `PASS_Q2`(허가 없음)·`PERMIT`(모의 허가) |
+| 빨강 | GPIO17 | 11 | 위저드 사람 감지·확인 불가·관리자 호출(`WARNING`·`Q1`·`WARN_UNKNOWN`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
+| 노랑 | GPIO27 | 13 | 위저드 분석 중(`ANALYZING`) |
+| 초록 | GPIO22 | 15 | 위저드 `SAFE`(허가 없음)·`INBOUND`(번호 입력 뒤 모의 허가) |
 | GND | — | 9 또는 14 | |
 
 `GPIO 핀 → 저항(220~330 Ω) → LED 긴 다리(+)`, `LED 짧은 다리(−) → GND`. 정상 출력 상태에서는 한 색을 유지합니다. 빨강 전환 때는 빨강을 먼저 켜고 다른 색을 끕니다. 핀을 바꾸려면 `--led-pins 빨강,노랑,초록`(BCM). 모의 운행 허가 출력은 `--permit-pin`으로 지정하며, 초록과 `signal.permit: true`를 모두 확인합니다.
@@ -49,6 +49,7 @@
 sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk \
                     python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
 aplay assets/voice/confirmed.wav  # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
+PYTHONPATH=src python3 -m psafe.tools.voice_check   # 위저드 음성 전부 재생 + 끊고 바로 다음 재생 점검 (마지막 줄 OK)
 ```
 
 **스피커 선택:** USB 스피커가 기본 출력이 아니면 `aplay -l`로 카드 번호를 확인하고, 작업 표시줄 소리 아이콘(오른쪽 클릭)에서 USB 장치를 고르거나 `~/.asoundrc`에 기본 카드를 지정합니다.
@@ -62,7 +63,7 @@ python -m psafe --config config/field/hub_c.yaml
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 q~u, 0 = 수신 중단). 음성·LED는 나오지 않음
+# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t s y u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 
@@ -96,7 +97,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C IP>:8080 --timing
 PYTHONPATH=src python3 -m psafe.tools.sync_report /tmp/d.log      # 화면 대비 LED·음성 시차 표
 ```
 
-> 이 8종은 **위저드를 끈 이전 모드**(`config/hub_c.yaml`)의 출력 상태다. 아래 "운행 허가"도 그 모드 기준이다. 현장 위저드(`config/field/hub_c.yaml`)에서는 `PERMIT` 단계에서만 허가한다([FSM_FLOW.md](../../docs/FSM_FLOW.md) 위저드 용어표).
+> 이 8종은 **위저드를 끈 이전 모드**(`config/hub_c.yaml`)의 출력 상태다. 아래 "운행 허가"도 그 모드 기준이다. 현장 위저드(`config/field/hub_c.yaml`)에서는 차량 번호를 입력한 뒤의 `INBOUND`에서만 허가한다([FSM_FLOW.md](../../docs/FSM_FLOW.md) 위저드 용어표).
 
 | 키 | 출력 상태 | 화면 · LED | 음성 |
 |---|---|---|---|
@@ -125,7 +126,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 
 ## 음성이 화면보다 늦게 나오는 경우
 
-판정 Pi(C)의 출력 FSM은 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생을 요청합니다. 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 재연결 뒤에는 현재 음성이 다시 나올 수 있습니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
+위저드(현장)에서는 단계가 바뀌는 즉시 음성을 요청하므로 화면과 같이 나옵니다(모의 시험에서 화면·음성 모두 C 전환 뒤 0.05초 안. 실기는 aplay 시작·ALSA 버퍼만큼 더). 음성이 늦거나 끊기면 `voice_check`의 2번 항목을 봅니다. 아래는 자동 모드 규칙입니다. 판정 Pi(C)의 출력 FSM은 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생을 요청합니다. 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 재연결 뒤에는 현재 음성이 다시 나올 수 있습니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
 
 ## 부팅 시 자동 실행
 
