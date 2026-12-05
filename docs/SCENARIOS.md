@@ -63,7 +63,7 @@ ANALYZING "잔류인원 감지 AI 분석중입니다." (노랑, 조명 켬) ─�
 | ALERT | "관리자 호출중입니다." + "차량 근처에 대기해주세요." + manager 음성 (음성이 끝난 뒤 MANAGER, 현장 5.4초. SOS로 왔으면 결과 창 "관리자 확인 상태로 바꿨습니다"가 이 동안만 떠 있다). **시연용: 실제 호출·기록 없음, C 로그에도 남기지 않음** (DEC-014) | 빨강 | 켬 | 없음 | 기동 |
 | MANAGER | "관리자 호출 완료" (5초 뒤 대기, 무음) | 빨강 | **끔** | 없음 | 기동 |
 
-**3초 분석 (`wizard.analysis_s`):** ANALYZING에 들어가 조명을 켠 뒤 `light_settle_s`(0.5초)를 기다렸다가 새 `confirm_id`를 보내고, A·B·RGB가 **그 뒤 찍은 프레임**으로 답한다(I3). 한 대라도 사람을 보면(노드의 답이 `empty`에서 `occupied`로 바뀌어도) 즉시 감지로 끝난다. 세 대 모두 `empty`여도 분석 시작(진입 0.5초 뒤)부터 3초가 지나야 SAFE다. 확인 불가 규칙(고장·무응답·`confirm_timeout_s` 초과)은 그대로다. `confirm_timeout_s`는 `analysis_s`보다 짧을 수 없다(설정 검증).
+**3초 분석 (`wizard.analysis_s`):** ANALYZING에 들어가 조명을 켠 뒤 `light_settle_s`(0.5초)를 기다렸다가 새 `confirm_id`를 보내고, A·B·RGB가 **그 뒤 찍은 프레임**으로 답한다(I3). 결과(감지·통과·확인 불가)는 분석 시작(진입 0.5초 뒤)부터 **3초를 다 채운 뒤에** 낸다(2026-12-05 팀 결정). 3초 안에 한 대라도 한 번 사람을 보면(노드의 답이 `empty`에서 `occupied`로 바뀌어도) 3초가 끝날 때 감지로 알린다. 그 사이 사람을 본 카메라는 모두 결과에 표시된다. 세 대 모두 `empty`면 SAFE다. 확인 불가 규칙(고장·무응답·`confirm_timeout_s` 초과)은 그대로다. `confirm_timeout_s`는 `analysis_s`보다 짧을 수 없다(설정 검증).
 
 **조명 (`hub/light.py`):** C가 단계에 맞춰 켬/끔을 정하고, 값이 바뀔 때만 장치에 보낸다. ESP32 HTTP 규격은 **구현 예정**이라 지금은 아무것도 보내지 않는다(`NoLight`). 켜는 단계: ANALYZING · WARNING · Q1 · WARN_UNKNOWN · ALERT. 그 밖(STANDBY 포함)은 끈다.
 
@@ -82,7 +82,7 @@ ANALYZING "잔류인원 감지 AI 분석중입니다." (노랑, 조명 켬) ─�
 | ID | 상황 | 기대 결과 | 테스트 | 현장 |
 |---|---|---|---|---|
 | M1 | 정상: 터치 → 터치 → 분석 → 입고 | WELCOME(노드 기동) → ANALYZING(조명 켬, 3초) → SAFE(초록, 허가 없음, 조명 끔) → INBOUND 번호 입력 → 입고 진행 안내(허가) → 대기 | `test_wizard.py::test_m1_happy_path_standby_welcome_analyze_safe_inbound` | □ |
-| M2 | 분석 중 언제든 사람 감지 | 3초 안 어느 시점이든 한 대라도 감지하면 즉시 WARNING (다 기다리지 않음) | `test_analysis_detects_person_anytime_within_three_seconds`, `test_analysis_ends_early_on_detection` | □ |
+| M2 | 분석 중 언제든 사람 감지 | 3초 안 어느 시점이든 한 대라도 감지하면, 3초를 다 채운 뒤 WARNING (2026-12-05: 바로 알리지 않음) | `test_analysis_detects_person_anytime_within_three_seconds`, `test_analysis_runs_full_three_seconds_even_after_early_detection`, `test_analysis_fault_also_waits_full_three_seconds` | □ |
 | M3 | 1차 감지 → 하차 확인 → 2차 통과 | WARNING(사진 배너) → 3초 → Q1 → [하차했습니다] → ANALYZING(새 번호) → SAFE | `test_m3_warning_then_q1_exited_then_pass` | □ |
 | M4 | 2차에서도 감지 | ALERT(시연용 호출) → 5초 → MANAGER(조명 끔) → 5초 → STANDBY. 감지 사진은 MANAGER까지 유지 | `test_m4_second_detection_calls_admin_demo_then_back_to_standby` | □ |
 | M5 | 확인 불가 | WARN_UNKNOWN [다시 확인 / 첫 화면으로]. 감지와 합쳐 2회째면 ALERT | `test_m5_unknown_then_recheck_and_second_unknown_calls_admin`, `test_unknown_then_recheck_pass` | □ |

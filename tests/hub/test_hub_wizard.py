@@ -79,6 +79,15 @@ class Bench:
         while self.hub.poll(0):
             pass
 
+    def until_result(self, answers: dict[str, str | None], **kw):
+        """분석 결과가 나올 때까지 (최대 4초) 매 틱 같은 답을 보고한다. 결과는 analysis_s(3초)를 채운 뒤에 나온다."""
+        for _ in range(20):
+            self.report(answers, **kw)
+            v = self.tick()
+            if v.wizard.step != S.ANALYZING:
+                return v
+        raise AssertionError("no result")
+
     def press(self, action, token="current", plate=None):
         tok = self.hub.wizard.token if token == "current" else token
         ticket = self.hub.queue_action(action, tok, plate)
@@ -134,7 +143,8 @@ def test_occupied_answer_goes_to_warn_and_stale_click_ignored():
     b.press("start")
     b.press("analyze")
     b.report({"A": "empty", "B": "occupied"}, count=1)
-    v = b.tick()
+    assert b.tick().wizard.step == S.ANALYZING                            # 사람을 봐도 3초를 채운 뒤에 알린다
+    v = b.until_result({"A": "empty", "B": "occupied"}, count=1)
     assert v.wizard.step == S.WARNING and v.kind == K.OCCUPIED and v.wizard.occupied_nodes == ("B",)
     accepted, _ = b.press("inbound", plate="12가3456")                    # 경고에서 입고로 건너뛸 수 없다 (I2)
     assert not accepted

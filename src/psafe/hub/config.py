@@ -47,7 +47,7 @@ class WizardConfig:
     enabled: bool = False
     # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
-    analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
+    analysis_s: float = 3.0            # 분석 시간: 이 시간을 다 채운 뒤 결과를 낸다. 한 번이라도 사람을 보면 감지, 한 번도 안 보면 SAFE
     # ANALYZING에 들어간 뒤 조명(ESP32)이 안정될 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다
     light_settle_s: float = 0.5
     # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 SAFE·WARNING·ALERT·MANAGER의 자동 전환을 그 단계 음성이

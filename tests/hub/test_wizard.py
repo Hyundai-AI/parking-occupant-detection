@@ -257,14 +257,47 @@ def test_analysis_detects_person_anytime_within_three_seconds():
     w.press("analyze")
     w.wait(2.0, **ALL_EMPTY)
     w.answer(A="empty", B="occupied", RGB="empty")                   # 2초째에 B가 사람을 봄 (node: empty -> occupied)
+    assert w.step == S.ANALYZING                                     # 3초를 다 채운 뒤에 알린다 (2026-12-05)
+    w.wait(1.0, A="empty", B="occupied", RGB="empty")
     assert (w.step, w.v.wizard.reason, w.v.wizard.occupied_nodes) == (S.WARNING, "person_B", ("B",))
 
 
-def test_analysis_ends_early_on_detection():
+def test_analysis_runs_full_three_seconds_even_after_early_detection():
+    # 2026-12-05 팀 결정: 사람을 처음 봐도 바로 결과를 내지 않고 analysis_s(3초)를 다 돌린 뒤 결과를 낸다.
+    # 판정은 그대로: 3초 안에 한 번이라도 사람을 봤으면 감지. 그 사이 사람을 본 카메라는 모두 결과에 들어간다
     w = W()
+    start = w.t                                                      # 분석 시작 시각 (조명 안정 대기 0)
     w.press("analyze")
-    w.answer(A="empty", B="empty", RGB="occupied")                   # 3초를 다 기다리지 않는다
-    assert w.step == S.WARNING and w.t < 1.0
+    w.answer(A="empty", B="empty", RGB="occupied")                   # 0.2초째 RGB가 사람을 봄
+    assert w.step == S.ANALYZING and w.v.kind == K.CHECKING          # 아직 결과 없음 (화면은 분석중)
+    w.wait(1.4, A="empty", B="empty", RGB="occupied")
+    w.answer(A="occupied", B="empty", RGB="occupied")                # 1.8초째 A도 봄
+    assert w.step == S.ANALYZING
+    while w.step == S.ANALYZING:
+        w.answer(A="occupied", B="empty", RGB="occupied")
+    assert w.t - start >= 3.0 - 1e-9
+    assert (w.step, w.v.wizard.reason, w.v.wizard.occupied_nodes) == (S.WARNING, "person_A", ("A", "RGB"))
+
+
+def test_inspection_keeps_occupied_until_window_ends():
+    # 결과를 3초 뒤에 내므로, 사람을 본 뒤 그 노드가 다른 답을 보내도 감지를 잃지 않는다
+    i = Inspection(NODES, CID, 0.0, TIMEOUT, window_s=3.0)
+    assert i.step(answers(0.6, A="empty", B="occupied", RGB="empty"), 0.6) is None
+    assert i.step(answers(1.2, A="empty", B="empty", RGB="empty"), 1.2) is None
+    assert i.step(answers(2.0, A="empty", B="fault", RGB="empty"), 2.0) is None
+    out = i.step(answers(3.0, A="empty", B="empty", RGB="empty"), 3.0)
+    assert (out.kind, out.reason, out.occupied_nodes) == (K.OCCUPIED, "person_B", ("B",))
+
+
+def test_analysis_fault_also_waits_full_three_seconds():
+    w = W()
+    start = w.t                                                      # 분석 시작 시각 (조명 안정 대기 0)
+    w.press("analyze")
+    w.answer(A="fault", B="empty", RGB="empty")
+    assert w.step == S.ANALYZING                                     # 확인 불가도 3초 뒤에
+    while w.step == S.ANALYZING:
+        w.answer(A="fault", B="empty", RGB="empty")
+    assert w.t - start >= 3.0 - 1e-9 and w.step == S.WARN_UNKNOWN
 
 
 def test_m3_warning_then_q1_exited_then_pass():
@@ -297,8 +330,7 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
 
 def test_m5_unknown_then_recheck_and_second_unknown_stays_unknown():
     w = W()
-    w.press("analyze")
-    w.answer(A="fault", B="empty", RGB="empty")
+    w.analyze(A="fault", B="empty", RGB="empty")
     assert (w.step, w.v.kind, w.v.wizard.unknown_nodes) == (S.WARN_UNKNOWN, K.UNKNOWN, ("A",))
     assert w.v.wizard.actions == ("recheck", "home") and w.fsm.evidence_id is None
     assert w.fsm.light_on                                             # 곧 다시 분석: 조명 유지
@@ -317,8 +349,7 @@ def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
     assert w.step == S.WARNING and w.v.wizard.failures == 1
     w.wait(3.2)
     assert w.step == S.Q1
-    w.press("exited")
-    w.answer(A="fault", B="empty", RGB="empty")
+    w.analyze("exited", A="fault", B="empty", RGB="empty")
     assert (w.step, w.v.wizard.failures) == (S.WARN_UNKNOWN, 1)     # 1차 감지 횟수는 유지
     w.analyze("recheck", **ALL_EMPTY)
     assert w.step == S.SAFE and w.v.wizard.failures == 0
@@ -326,17 +357,14 @@ def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
     w = W()
     w.analyze(A="empty", B="occupied", RGB="empty")
     w.wait(3.2)
-    w.press("exited")
-    w.answer(A="fault", B="empty", RGB="empty")
-    w.press("recheck")
-    w.answer(A="empty", B="occupied", RGB="empty")
+    w.analyze("exited", A="fault", B="empty", RGB="empty")
+    w.analyze("recheck", A="empty", B="occupied", RGB="empty")
     assert w.step == S.ALERT
 
 
 def test_unknown_then_recheck_pass():
     w = W()
-    w.press("analyze")
-    w.answer(A="fault", B="empty", RGB="empty")
+    w.analyze(A="fault", B="empty", RGB="empty")
     w.analyze("recheck", **ALL_EMPTY)
     assert w.step == S.SAFE
 
@@ -349,8 +377,7 @@ def test_first_screen_button_goes_to_standby(how):
         w.wait(3.0)
         assert w.step == S.Q1
     else:
-        w.press("analyze")
-        w.answer(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="empty", RGB="empty")
         assert w.step == S.WARN_UNKNOWN
     assert w.press("home")
     assert (w.step, w.v.wizard.failures, w.fsm.light_on, w.fsm.evidence_id) == (S.STANDBY, 0, False, None)
@@ -363,8 +390,7 @@ def test_m7_input_timeout_returns_to_standby(where):
         w.analyze(A="occupied", B="empty", RGB="empty")
         w.wait(3.0)
     elif where == "warn_unknown":
-        w.press("analyze")
-        w.answer(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="empty", RGB="empty")
     step = w.step
     w.wait(29.6)
     assert w.step == step
@@ -416,8 +442,7 @@ def _to(step):
             w.wait(3.0)
         return w
     if step == S.WARN_UNKNOWN:
-        w.press("analyze")
-        w.answer(A="fault", B="empty", RGB="empty")
+        w.analyze(A="fault", B="empty", RGB="empty")
         return w
     w.analyze(A="occupied", B="empty", RGB="empty")
     if step in (S.Q1, S.ALERT, S.MANAGER):

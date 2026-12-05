@@ -25,7 +25,8 @@ STANDBY에서는 끈다. C의 Hub가 값이 바뀔 때 조명 장치에 보낸�
                 노드의 평소 상태(Report.state, count)는 쓰지 않는다: 터치 직전 프레임의 잔상 방지.
                 받은 답은 노드별로 기억한다: 통신이 잠깐 끊겨도 이미 받은 답을 잃지 않는다.
                 단 'empty'는 그 노드가 계속 살아 있고(같은 boot) 지금도 'empty'라고 말할 때만 유효하다 (E2·E4).
-                통과(EMPTY)는 시작부터 window_s(3초)가 지난 뒤, 모든 노드의 지금 답이 'empty'일 때만.
+                결과(감지·통과·확인 불가)는 시작부터 window_s(3초)가 지난 뒤에만 낸다. 통과(EMPTY)는 그때
+                모든 노드의 지금 답이 'empty'일 때만.
     WizardFSM   화면 흐름. 분석 결과를 받으면 그 단계에 고정한다 (I6): 이후 통신이 흔들려도
                 화면은 이용자 입력이나 시간 제한으로만 바뀐다.
 """
@@ -56,10 +57,14 @@ class InspectionOutcome:
 class Inspection:
     """confirm_id 하나에 대한 검사 1회.
 
-    결과 (위가 먼저, I5):
-        OCCUPIED  한 노드라도 'occupied' -> 즉시 확정 (3초를 다 기다리지 않는다)
+    결과는 시작부터 window_s(3초)가 지난 뒤에만 낸다. 그 전에 'occupied'가 와도 답만 기억해 두고 3초 동안
+    탐지를 계속한 뒤 알린다 (2026-12-05 팀 결정: 3초 분석을 다 돌린 뒤 결과 출력). 판정 규칙은 그대로다:
+    3초 안에 한 장이라도 사람이 보였으면 OCCUPIED. 3초 동안 사람을 본 카메라는 모두 occupied_nodes에 들어간다.
+
+    결과 (window_s가 지난 뒤, 위가 먼저, I5):
+        OCCUPIED  한 노드라도 'occupied' (3초 안에 한 번이라도 사람을 봄)
         UNKNOWN   모든 노드가 답했는데 'fault'가 있음, 또는 timeout_s 안에 답하지 않은 노드가 있음
-        EMPTY     시작부터 window_s가 지났고, 모든 노드의 지금 답이 'empty' (I4)
+        EMPTY     모든 노드의 지금 답이 'empty' (I4)
                   -> "카메라 3대가 3초 동안 사람을 한 번도 보지 않음". 그 사이 한 대라도 사람을 보면
                      노드의 답이 'occupied'로 바뀌어 OCCUPIED가 된다 (node/confirm.py: empty -> occupied)
     'fault'만으로는 바로 확정하지 않는다: 다른 노드가 'occupied'라고 답할 수 있어서다.
@@ -74,6 +79,8 @@ class Inspection:
         * boot가 바뀜 (재부팅: 끊긴 동안 본 것을 알 수 없다)
         * 같은 confirm_id에 대한 지금 답이 'empty'가 아님 (재부팅·C 무응답 뒤 'pending'으로 되돌아감)
     끊긴 동안 사람이 보였어도 C는 알 수 없으므로, 예전 'empty'를 통과 근거로 쓰지 않는다.
+    저장한 'occupied'는 같은 검사 안에서 바뀌지 않는다 (노드도 그 confirm_id 동안 'occupied'를 유지한다: node/confirm.py).
+    결과를 3초 뒤에 내므로, 그 사이 다른 답이 와도 한 번 본 사람을 잃지 않기 위해서다.
     저장한 'fault'는 같은 검사 안에서 'empty'로 바뀌지 않는다 ('occupied'로만 바뀐다). 장애를 낸 노드가
     재부팅·복구 뒤 'empty'를 보내도 이 검사는 확인 불가로 끝난다 (다시 검사에서 새로 확인한다).
 
@@ -109,6 +116,8 @@ class Inspection:
                 del self.answers[n]                        # 끊김·재부팅·pending 복귀: 예전 empty를 쓰지 않는다
             if msg is None or msg.confirm not in _FINAL:
                 continue
+            if self.answers.get(n) == "occupied":
+                continue                                   # 한 번 본 사람은 3초가 끝날 때까지 유지 (empty·fault로 덮지 않는다)
             if msg.confirm == "empty":
                 if self.answers.get(n) == "empty":
                     continue                               # 이미 받은 empty: 나이로 다시 무효로 만들지 않는다
@@ -122,6 +131,8 @@ class Inspection:
                 self._empty_boot[n] = msg.boot
             self.answers[n] = msg.confirm
 
+        if now - self.started < self.window_s:
+            return None                                    # 분석 시간(3초)을 다 채운 뒤에 결과를 낸다 (2026-12-05)
         occupied = tuple(n for n in self.nodes if self.answers.get(n) == "occupied")
         faults = tuple(n for n in self.nodes if self.answers.get(n) == "fault")
         missing = tuple(n for n in self.nodes if n not in self.answers)

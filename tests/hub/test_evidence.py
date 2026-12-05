@@ -84,12 +84,14 @@ def test_evidence_id_follows_wizard_steps():
     w.handle("analyze", w.token, 1.0)
     assert w.evidence_id == CID                               # ANALYZING: 진행 중 분석
     _answer(w, "occupied", 1.2)
+    assert (w.current, w.evidence_id) == (S.ANALYZING, CID)   # 분석 시간(0.4초)을 채울 때까지 결과를 내지 않는다
+    _answer(w, "occupied", 1.5)
     assert (w.current, w.evidence_id) == (S.WARNING, CID)     # 결과를 낸 분석 유지
-    w.step(_live(), {}, 4.3)
+    w.step(_live(), {}, 4.6)
     assert (w.current, w.evidence_id) == (S.Q1, CID)          # 하차 확인에서도 같은 사진
-    w.handle("sos", None, 4.4)
+    w.handle("sos", None, 4.65)
     assert (w.current, w.evidence_id) == (S.ALERT, CID)       # 감지 뒤 SOS: 관리자 호출 화면에도 같은 사진
-    w.handle("admin_reset", None, 4.6)
+    w.handle("admin_reset", None, 4.75)
     assert (w.current, w.evidence_id) == (S.STANDBY, None)    # 대기 화면 복귀: 지운다
     w.handle("start", w.token, 4.8)
     w.handle("analyze", w.token, 5.0)
@@ -125,16 +127,16 @@ def test_photo_stays_through_alert_not_manager():
     # 1차 감지 -> 경고 -> 하차했습니다 -> 2차 감지 -> ALERT(사진 유지) -> (5초) MANAGER(사진 없음)
     w = _started()
     w.handle("analyze", w.token, 1.0)
-    _answer(w, "occupied", 1.2)
-    w.step(_live(), {}, 4.3)
+    _answer(w, "occupied", 1.5)                               # 분석 0.4초를 채운 뒤
+    w.step(_live(), {}, 4.6)
     assert w.current == S.Q1
-    w.handle("exited", w.token, 4.4)
+    w.handle("exited", w.token, 4.7)
     assert w.evidence_id == CID + 1
-    _answer(w, "occupied", 4.6)
+    _answer(w, "occupied", 5.2)
     assert (w.current, w.evidence_id) == (S.ALERT, CID + 1)
-    w.step(_live(), {}, 9.7)
+    w.step(_live(), {}, 10.3)
     assert (w.current, w.evidence_id) == (S.MANAGER, None)
-    w.step(_live(), {}, 14.8)
+    w.step(_live(), {}, 15.4)
     assert (w.current, w.evidence_id) == (S.STANDBY, None)
 
 
@@ -186,6 +188,15 @@ class Bench:
         while self.hub.poll(0):
             pass
 
+
+    def until_result(self, answers):
+        """분석 결과가 나올 때까지 (최대 4초) 매 틱 같은 답을 보고한다 (결과는 3초를 채운 뒤)."""
+        for _ in range(20):
+            self.report(answers)
+            v = self.tick()
+            if v.wizard.step != S.ANALYZING:
+                return v
+        raise AssertionError("no result")
     def detect_occupied(self):
         self.tick()
         self.hub.wizard.handle("start", None, self.clock.now())
@@ -198,8 +209,7 @@ def test_hub_attaches_photos_and_clears_on_first_screen():
     b = Bench()
     cid = b.detect_occupied()
     assert b.hub.evidence.put(cid, "B", 0, JPG) == "ok"       # 사진이 Report보다 먼저 와도 받는다 (ANALYZING)
-    b.report({"A": "empty", "B": "occupied"})
-    v = b.tick()
+    v = b.until_result({"A": "empty", "B": "occupied"})
     assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.WARNING, cid, ("B/0",))
     assert b.hub.evidence.put(cid, "B", 1, JPG) == "ok"       # 결과 뒤 늦게 온 사진도 같은 검사면 받는다 (E12)
     assert b.tick().wizard.evidence == ("B/0", "B/1")
@@ -330,8 +340,7 @@ def test_node_upload_reaches_screen_json(served):
     finally:
         rep.close()                                           # 남은 업로드를 끝낼 때까지 기다린다
     assert rep.counts["sent"] == 1
-    b.report({"A": "occupied", "B": "empty"})
-    b.tick()
+    b.until_result({"A": "occupied", "B": "empty"})
     m = from_json(server.latest())
     assert (m.wizard.step, m.wizard.evidence) == ("WARNING", (f"/api/evidence/{cid}/A/0",))
     status, body, _ = _http(server.port, m.wizard.evidence[0])
