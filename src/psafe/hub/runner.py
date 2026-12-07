@@ -279,7 +279,7 @@ class Hub:
         return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
 
     def exit_count_now(self, now: float) -> int | None:
-        """이번 하트비트에 받은 보고까지 반영한 RGB 하차 인원 (세션 밖·모르면 None). 확장(pass_gate)이 읽는다."""
+        """이번 하트비트에 받은 보고까지 반영한 RGB 하차 인원 (세션 밖·모르면 None). 확장이 읽는다."""
         if self.exit_counter is None:
             return None
         return self.exit_counter.current(self._tick_latest, now)

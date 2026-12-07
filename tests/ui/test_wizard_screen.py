@@ -93,7 +93,6 @@ EXPECTED = {   # 위저드 단계 -> (판정 종류, 화면 색, 운행 허가)
     WizardStep.INBOUND: (VerdictKind.EMPTY, "green", True),          # info(permit=True): 번호 입력 뒤
     WizardStep.WARNING: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.Q1: (VerdictKind.OCCUPIED, "red", False),
-    WizardStep.WARN_UNKNOWN: (VerdictKind.UNKNOWN, "red", False),
     WizardStep.ALERT: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.MANAGER: (VerdictKind.OCCUPIED, "red", False),
 }
@@ -158,7 +157,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 12                      # wizard_welcome_gap: 측면 > 하차 경고 예시
+    assert len(files) == 11                      # wizard_welcome_gap: 측면 > 하차 경고 예시
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -179,15 +178,12 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
 
 @needs_node
 def test_js_buttons_follow_actions_and_hide_on_fault():
-    warn_unknown = json.loads((SCREEN / "samples/wizard_warn_unknown.json").read_text(encoding="utf-8"))
     q1 = json.loads((SCREEN / "samples/wizard_q1.json").read_text(encoding="utf-8"))
     out = run_js(f"""
       out.q1 = S.wizardButtons({{ kind: "message", msg: {json.dumps(q1)} }}).map((b) => [b.action, b.text]);
-      out.unknown = S.wizardButtons({{ kind: "message", msg: {json.dumps(warn_unknown)} }}).map((b) => b.text);
       out.fault = S.wizardButtons({{ kind: "fault", reason: "link_lost" }});
     """)
     assert out["q1"] == [["exited", "하차했습니다"], ["home", "첫 화면으로"]]
-    assert out["unknown"] == ["예, 다시 확인합니다", "첫 화면으로"]
     assert out["fault"] == []                                                    # 연결이 끊기면 버튼 없음 (I7)
 
 
@@ -201,7 +197,7 @@ def test_js_evidence_only_from_c_and_only_on_detection_screens():
       out.warn = S.wizardEvidence(warn.wizard);
       const on = (step) => S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step }}));
       out.q1 = on("Q1"); out.alert = on("ALERT"); out.manager = on("MANAGER");
-      out.safe = on("SAFE"); out.unknown = on("WARN_UNKNOWN");
+      out.safe = on("SAFE");
       out.old = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ evidence: undefined }}));
       const evil = JSON.parse(JSON.stringify(warn)); evil.wizard.evidence = ["http://evil.example/x.jpg"];
       out.evil = S.validate(evil);
@@ -209,7 +205,7 @@ def test_js_evidence_only_from_c_and_only_on_detection_screens():
     two = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
     assert out["valid"] is None
     assert out["warn"] == out["q1"] == out["alert"] == two                       # 경고·하차 확인·호출중 화면
-    assert out["safe"] == out["unknown"] == out["old"] == out["manager"] == []   # 통과·확인 불가·예전 C·호출 완료                     # 통과·확인 불가·예전 C: 사진 없음
+    assert out["safe"] == out["old"] == out["manager"] == []                     # 통과·예전 C·호출 완료: 사진 없음
     assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
 
 
@@ -342,7 +338,6 @@ def test_voices_per_step():
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456") == "inbound"   # 입고 진행
     assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
     assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") == "q1"
-    assert v(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "fault_A") == "warn_unknown"   # 팀 녹음
     assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "manager"   # 관리자 음성은 호출중에서
     assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") is None
     assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None

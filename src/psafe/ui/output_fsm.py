@@ -20,7 +20,6 @@
     INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound_car_num -> inbound
     WARNING            하차를 확인해주십시오                BLOCKED   red     X          warning
     Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          q1
-    WARN_UNKNOWN       내부를 확인할 수 없습니다             BLOCKED   red     X          warn_unknown
     ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          manager
     MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
 
@@ -65,7 +64,6 @@ class OutState(str, Enum):
     INBOUND = "INBOUND"
     WARNING = "WARNING"
     Q1 = "Q1"
-    WARN_UNKNOWN = "WARN_UNKNOWN"
     ALERT = "ALERT"
     MANAGER = "MANAGER"
 
@@ -90,7 +88,6 @@ SEVERITY: dict[OutState, int] = {
     OutState.INBOUND: 0,
     OutState.WARNING: 3,
     OutState.Q1: 3,
-    OutState.WARN_UNKNOWN: 3,
     OutState.ALERT: 3,
     OutState.MANAGER: 3,
 }
@@ -134,8 +131,6 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
                            action="check_inside", voice="warning"),
     OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
                       action="check_inside", voice="q1"),
-    OutState.WARN_UNKNOWN: Look("BLOCKED", "내부를 확인할 수 없습니다", "승강기 이용을 중단합니다.",
-                                action="check_inside", voice="warn_unknown"),
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
     # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
     OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
@@ -147,15 +142,8 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다). 이름 -> make_voice 문구
 ANNOUNCE_VOICES = ("window_down", "window_up_exit")
 
-# 확인 불가(WARN_UNKNOWN)의 사유별 문구 (확장 훅 pass_gate의 사유). 단계·색·음성은 그대로
-ENTRY_WARN_TEXT = {
-    "occupants_unverified": ("탑승 인원을 확인하지 못했습니다", "진입 때 차 안 인원을 세지 못했습니다. 차 안을 확인해 주세요."),
-    "occupant_mismatch": ("탑승 인원과 하차 인원이 다릅니다", "차 안을 확인해 주세요."),
-    "exit_count_unknown": ("하차 인원을 확인하지 못했습니다", "출입문 카메라를 확인할 수 없습니다. 차 안을 확인해 주세요."),
-}
-
 WIZARD_OUT_STATES = frozenset({"STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
-                               "WARN_UNKNOWN", "ALERT", "MANAGER"})
+                               "ALERT", "MANAGER"})
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
 
 
@@ -301,11 +289,6 @@ class OutputFsm:
         if w is not None:
             if self.state == OutState.INBOUND and w.reason == "inbound_go":
                 return inbound_look(w.plate)
-            if self.state == OutState.WARN_UNKNOWN and w.reason in ENTRY_WARN_TEXT:
-                title, message = ENTRY_WARN_TEXT[w.reason]
-                if w.reason == "occupant_mismatch" and w.occupant_count is not None and w.exit_count is not None:
-                    message = f"탑승 {w.occupant_count}명 · 하차 {w.exit_count}명입니다. {message}"
-                return Look(base.level, title, message, base.action, base.voice)
             return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)

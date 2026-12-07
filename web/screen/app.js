@@ -25,9 +25,9 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
+  const WIZARD_STEPS = ["STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
                         "ALERT", "MANAGER"];
-  const WIZARD_ACTIONS = ["start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset"];
+  const WIZARD_ACTIONS = ["start", "analyze", "exited", "home", "proceed", "inbound", "sos", "admin_reset"];
   const WIZARD_GREEN = ["SAFE", "INBOUND"];
   const WIZARD_OFF = ["STANDBY", "WELCOME"];
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
@@ -40,7 +40,6 @@
     analyze: { text: "AI 분석 시작", cls: "btn-go" },
     proceed: { text: "차량 번호 입력", cls: "btn-go" },
     exited: { text: "하차했습니다", cls: "btn-go" },
-    recheck: { text: "예, 다시 확인합니다", cls: "btn-go" },
     home: { text: "첫 화면으로", cls: "btn-gray" },
   };
   const WIZARD_LABEL_BY_STEP = {};
@@ -250,7 +249,7 @@
 
 
   // RGB 하차 인원 (C의 hub/exit_count.py, 표시 전용). 모르면(null·없음) 아무것도 쓰지 않는다: "모름"은 0명이 아니다
-  const EXIT_COUNT_STEPS = ["WELCOME", "SAFE", "WARNING", "Q1", "WARN_UNKNOWN", "ALERT", "MANAGER"];
+  const EXIT_COUNT_STEPS = ["WELCOME", "SAFE", "WARNING", "Q1", "ALERT", "MANAGER"];
   function exitCountText(w) {
     if (!w || !EXIT_COUNT_STEPS.includes(w.step) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
     const text = `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
@@ -674,7 +673,7 @@
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_welcome", w: "wizard_analyzing", g: "wizard_welcome_gap",
                            e: "wizard_safe", r: "wizard_inbound", f: "wizard_inbound_go", t: "wizard_warning",
-                           s: "wizard_q1", y: "wizard_warn_unknown", u: "wizard_alert", o: "wizard_manager" };
+                           s: "wizard_q1", u: "wizard_alert", o: "wizard_manager" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;

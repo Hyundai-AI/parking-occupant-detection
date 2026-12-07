@@ -96,7 +96,7 @@ class ExitCounter:
 
     def current(self, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
         """세션 중 '지금' 값 (같은 하트비트에 막 바뀐 누적값까지). 세션 밖이면 None. step과 달리 세션 경계를 바꾸지 않는다.
-        확장(pass_gate)이 검사 결과를 낼 때 읽는다: step은 위저드 다음에 돌므로 한 하트비트 늦다."""
+        확장이 검사 결과를 낼 때 읽는다: step은 위저드 다음에 돌므로 한 하트비트 늦다."""
         self.observe(latest, now)
         if self._anchor is None:
             return None

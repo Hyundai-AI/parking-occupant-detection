@@ -30,7 +30,7 @@ VOICE_TEXTS: dict[str, str] = {
     "checking": "확인 중입니다. 잠시만 기다려 주세요.",
     "occupied": "차량 안에 사람이 있습니다. 차량 내부를 확인해 주세요.",
     "blocked": "운행할 수 없습니다. 차량 안에 사람이 있습니다. 관리자를 기다려 주세요.",
-    "unknown": "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",   # 자동 모드 UNKNOWN (위저드는 warn_unknown)
+    "unknown": "차량 내부를 확인할 수 없습니다. 잠시 기다려 주세요.",   # 자동 모드 UNKNOWN
     "link_lost": "시스템 연결이 끊겼습니다. 확인할 수 없습니다. 관리자에게 문의해 주세요.",
     # 진입 확인 안내 (output_fsm.ANNOUNCE_VOICES, 확장 전용)
     "window_down": "차 안을 확인합니다. 창문을 모두 내려 주세요.",
@@ -48,7 +48,6 @@ RECORDED_VOICES: dict[str, str] = {
     "inbound": "입고를 진행합니다.",
     "warning": "입고 전 모든 사람의 하차를 확인해주십시오. 확인 후 단말기에 버튼을 눌러주세요.",
     "q1": "사람이 전부 하차했나요? 모든 인원이 하차했을 시 버튼을 눌러주세요.",
-    "warn_unknown": "내부를 확인할 수 없습니다.",
     "manager": "관리자 호출 안내 (호출중 화면에서 재생)",
 }
 ALL_TEXTS: dict[str, str] = {**VOICE_TEXTS, **RECORDED_VOICES}

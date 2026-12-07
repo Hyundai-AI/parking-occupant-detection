@@ -46,7 +46,6 @@ class WizardStep(str, Enum):
     INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)
     WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> 하차 확인 경고 + 감지 사진 (빨강)
     Q1 = "Q1"                          # "사람이 전부 하차했나요?" [하차했습니다 / 첫 화면으로] (빨강)
-    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) [다시 확인 / 첫 화면으로] (빨강)
     ALERT = "ALERT"                    # 2차 분석에서도 감지(또는 SOS) -> "관리자 호출중입니다" (빨강, 시연용)
     MANAGER = "MANAGER"                # 관리자 호출 완료 화면 (빨강, 조명 끔) -> 잠시 뒤 대기
 
