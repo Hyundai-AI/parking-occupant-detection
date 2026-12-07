@@ -1,7 +1,8 @@
-# 실기: 판정 Pi C (A·B + RGB, 터치 위저드 docs/SCENARIOS.md). 자동 검사 사이클(DEC-012)은 config/hub_c_cycle.yaml.
+# 실기: 판정 Pi C (카메라 A·B, 터치 위저드 docs/SCENARIOS.md). Pi 4대 구성 (A·B·C·D).
+# RGB(외부·출입문) Pi는 12/05 현장 시험 뒤 팀 결정으로 뺐다: 하차 인원을 셀 필요가 없다 (2026-12-07).
 #   python -m psafe --config config/field/hub_c.yaml
 #
-# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §6.2): A_IP, B_IP, RGB_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
+# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §6.2): A_IP, B_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
 # 안 채우면 시작할 때 "must be an IP address"로 멈춘다.
 # 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다 (SCENARIOS §5).
 # 추후 실제 출처(실측·문헌)를 찾아 수치를 반드시 반영할 것. Wi-Fi 절전을 끈 뒤 재측정해 줄인다.
@@ -12,7 +13,6 @@ hub:
   nodes:
     - { name: A, address: A_IP:5006 }
     - { name: B, address: B_IP:5007 }
-    - { name: RGB, address: RGB_IP:5008 }
   heartbeat_ms: 200
   node_timeout_ms: 2500            # 잠정 (기존 500). RTT 약 800 ms + 지터
   max_evidence_age_ms: 3000        # 잠정 (기존 1000). 'empty' 답을 받을 때의 근거 나이 상한
@@ -31,10 +31,7 @@ hub:
     notice_s: 3.0                  # SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY 자동 전환 시간 (단계 음성이 더 길면 음성 길이)
     alert_s: 5.0                   # "관리자 호출중" -> "관리자 호출 완료" (시연용: 실제 호출·기록 없음)
     manager_s: 5.0                 # "관리자 호출 완료" -> STANDBY
-    # RGB 하차 인원 표시 (hub/exit_count.py, 표시 전용: 판정·허가에 쓰지 않음). 분석·경고 화면 등에 "출입문 하차 감지 N명".
-    # RGB 노드의 exit_tracker가 켜져 있어야 한다 (config/field/node_rgb.yaml). 빼면 표시하지 않는다
-    exit_nodes: [RGB]
-    exit_window_s: 120.0           # 잠정. 터치 전 이 시간 안에 내린 사람만 센다 (12/05 실측: 내린 뒤 터치까지 걸린 시간)
+    # 하차 인원 표시(exit_nodes, hub/exit_count.py)는 쓰지 않는다: RGB Pi를 뺐다 (2026-12-07). 화면에 "출입문 하차 감지 N명"이 나오지 않는다
   # 측면 하차 장면 요약 (hub/recap.py): 끔. 2026-12-07 팀 결정으로 노드의 녹화·사후 분석·업로드를 지웠다 (판정은 실시간 YOLO만).
   # C의 수신 코드와 화면 필드(wizard.recap·exit_gap)는 남아 있으나 보내는 노드가 없다
   recap:
@@ -47,7 +44,7 @@ outputs:
     options:
       bind: 0.0.0.0:8080           # D와 화면(Chromium)이 http://<C IP>:8080 으로 접속
       static_dir: web/screen
-      exterior: [RGB]
+      exterior: []                 # 외부 카메라 없음 (RGB 제외)
       occupied_block_s: null
       voice_repeat_s: {}
       voice_gap_s: 3.0

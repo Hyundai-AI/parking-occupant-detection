@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 보드 실행을 한 줄로.   사용: deploy/run.sh <a|b|rgb|c|d> [--no-pull] [--install]
+# 보드 실행을 한 줄로.   사용: deploy/run.sh <a|b|c|d> [--no-pull] [--install]   (Pi 4대. RGB는 2026-12-07 제외)
 #                        잠금 해제: deploy/run.sh reset   (어느 보드·노트북에서든. C에 관리자 초기화를 보낸다.
 #                                   옵션 없음. C 주소가 기본값과 다르면 PSAFE_C_IP=<C_IP> deploy/run.sh reset)
 #
 #   1) 최신 코드 받기 (git pull --ff-only. 설정 파일의 로컬 수정(IP·crop·roi)은 autostash로 지킨다)
-#   2) 카메라(a·b·rgb): 설정의 link.hub · evidence.url 두 곳을 C 주소로 채운다 (C_IP 자리표시자든 예전 IP든)
+#   2) 카메라(a·b): 설정의 link.hub · evidence.url 두 곳을 C 주소로 채운다 (C_IP 자리표시자든 예전 IP든)
 #   3) 이 보드에 있는 가상환경 중 필요한 패키지가 있는 것을 찾아 실행한다 (PYTHONPATH=src라 pip 설치가 없어도 됨)
 #
 #   --no-pull   코드를 받지 않고 바로 실행 (인터넷이 없을 때)
@@ -52,10 +52,10 @@ if [ "$ROLE" = reset ]; then
 fi
 
 case "$ROLE" in
-  a|b|rgb) CFG="config/field/node_${ROLE}.yaml"; NEED="import onnxruntime, cv2, numpy, yaml" ;;
+  a|b)     CFG="config/field/node_${ROLE}.yaml"; NEED="import onnxruntime, cv2, numpy, yaml" ;;
   c)       CFG="config/field/hub_c.yaml";        NEED="import numpy, yaml" ;;
   d)       CFG="";                               NEED="import yaml; from PyQt5.QtWebEngineWidgets import QWebEngineView" ;;
-  *) echo "사용: $0 <a|b|rgb|c|d> [--no-pull] [--install]"
+  *) echo "사용: $0 <a|b|c|d> [--no-pull] [--install]"
      echo "      $0 reset            (잠금 해제. C 주소: PSAFE_C_IP=<C_IP> $0 reset)"; exit 2 ;;
 esac
 
@@ -88,8 +88,8 @@ if [ "$ROLE" != c ] && [ -n "$CFG" ]; then
     exit 1
   fi
 fi
-if [ "$ROLE" = c ] && grep -qE "(^|[^A-Z])(A|B|RGB)_IP:" "$CFG"; then
-  echo "[run] 경고: $CFG 에 A_IP/B_IP/RGB_IP 자리표시자가 남아 있습니다 (카메라 IP를 넣어 주세요)"
+if [ "$ROLE" = c ] && grep -qE "(^|[^A-Z])(A|B)_IP:" "$CFG"; then
+  echo "[run] 경고: $CFG 에 A_IP/B_IP 자리표시자가 남아 있습니다 (카메라 IP를 넣어 주세요)"
 fi
 
 # ---- 3) 가상환경 찾기 ----

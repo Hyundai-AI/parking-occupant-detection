@@ -10,12 +10,12 @@ from psafe.common.config import ConfigError, read_yaml
 from psafe.node.app import build
 from psafe.node.config import parse_config
 
-NODES = ["config/field/node_a.yaml", "config/field/node_b.yaml", "config/field/node_rgb.yaml"]
+NODES = ["config/field/node_a.yaml", "config/field/node_b.yaml"]          # Pi 4대: RGB는 2026-12-07 제외
 
 
 def fill_ips(data: dict) -> dict:
     text = yaml.safe_dump(data)
-    for ph, ip in [("RGB_IP", "127.0.0.4"), ("C_IP", "127.0.0.1"), ("A_IP", "127.0.0.2"), ("B_IP", "127.0.0.3")]:   # RGB_IP 먼저 (B_IP를 포함)
+    for ph, ip in [("C_IP", "127.0.0.1"), ("A_IP", "127.0.0.2"), ("B_IP", "127.0.0.3")]:
         text = text.replace(ph, ip)
     return yaml.safe_load(text)
 
@@ -33,11 +33,9 @@ def test_field_node_config_needs_real_hub_ip(path):
 def test_field_node_config_builds_once_ips_are_filled(path):
     c = build(parse_config(fill_ips(read_yaml(path))))
     assert c.link is not None and c.link.hub == ("127.0.0.1", 5005)
-    is_rgb = path.endswith("node_rgb.yaml")
-    # RGB만 하차 계수: 계수기를 켜고, 하차는 터치 전이라 대기 중에도 추론한다.
-    # A·B는 계수 없이 대기 중 쉰다 (프로토콜 v4)
-    assert (c.exit_tracker is not None) == is_rgb
-    assert c.cfg.link.rest_on_standby is (not is_rgb)
+    # A·B는 하차 계수 없이 대기 중 쉰다 (프로토콜 v4)
+    assert c.exit_tracker is None
+    assert c.cfg.link.rest_on_standby is True
 
 
 @pytest.mark.parametrize("path", NODES)
@@ -75,7 +73,19 @@ def test_field_hub_config_needs_real_node_ips():
     with pytest.raises(ConfigError, match=r"hub.nodes\[A\].address: must be an IP"):
         build_hub(parse_hub_config(data))
     hub = build_hub(parse_hub_config(fill_ips(data)))
-    assert hub.peers == {"A": ("127.0.0.2", 5006), "B": ("127.0.0.3", 5007), "RGB": ("127.0.0.4", 5008)}
+    assert hub.peers == {"A": ("127.0.0.2", 5006), "B": ("127.0.0.3", 5007)}        # RGB 없음: 검사는 A·B만 기다린다
+
+
+def test_field_hub_has_no_rgb():
+    # RGB가 남아 있으면 RGB Pi가 없을 때 매 검사가 confirm_timeout_s(8초)까지 기다리고 "확인 불가: 외부 카메라"가 붙는다
+    from psafe.hub.config import parse_hub_config
+    data = read_yaml("config/field/hub_c.yaml")
+    h = parse_hub_config(fill_ips(data)).hub
+    assert [n.name for n in h.nodes] == ["A", "B"]
+    assert h.wizard.exit_nodes == []
+    assert not Path("config/field/node_rgb.yaml").exists()
+    server = next(o for o in data["outputs"] if o["name"] == "state_server")
+    assert server["options"]["exterior"] == []
 
 
 @pytest.mark.parametrize("path", NODES)

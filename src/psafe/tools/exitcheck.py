@@ -1,14 +1,14 @@
 """RGB 하차 계수 현장 맞추기 도구 (node/exit_tracker.py 설정용). 노드 설정 파일의 exit_tracker를 그대로 쓴다.
 
 1) 좌표 잡기 — 화면 1장에 0.1 격자·차 문 영역(exit_origin_roi)·출구선·흔들림 띠·하차 방향을 그린다:
-     python -m psafe.tools.exitcheck --config config/field/node_rgb.yaml --snapshot grid.jpg
+     python -m psafe.tools.exitcheck --config config/node_rgb.yaml --snapshot grid.jpg
          (Pi에서: 설정의 카메라로 1장 찍는다. 노드 서비스가 카메라를 쓰고 있으면 먼저 멈춘다)
-     python -m psafe.tools.exitcheck --config config/field/node_rgb.yaml --snapshot grid.jpg --image frame.jpg
+     python -m psafe.tools.exitcheck --config config/node_rgb.yaml --snapshot grid.jpg --image frame.jpg
          (PC에서: 이미 찍은 사진 위에 그린다)
    격자를 보고 node_rgb.yaml 의 exit_origin_roi·exit_line·exit_axis·exit_direction 을 고친 뒤 다시 그려 확인한다.
 
 2) 녹화로 확인 — 영상에 설정의 검출기 + 하차 계수를 노드와 같은 속도(--fps)로 돌린다:
-     python -m psafe.tools.exitcheck --config config/field/node_rgb.yaml --video clip.mp4 --out runs/exitcheck
+     python -m psafe.tools.exitcheck --config config/node_rgb.yaml --video clip.mp4 --out runs/exitcheck
    결과: annotated.mp4 (발 위치 궤적·선·누적값), events.csv (값이 바뀐 시각), summary.json
    실제로 내린 인원과 summary 의 exit_total - enter_total 을 비교한다.
 """
@@ -75,7 +75,7 @@ def draw_geometry(img: np.ndarray, et: ExitTrackerConfig, fsm_roi=None, grid: bo
 
 def _exit_cfg(cfg: AppConfig) -> ExitTrackerConfig:
     if cfg.exit_tracker is None:
-        raise SystemExit("config has no exit_tracker section (config/field/node_rgb.yaml 참고)")
+        raise SystemExit("config has no exit_tracker section (config/node_rgb.yaml 참고)")
     return cfg.exit_tracker
 
 
@@ -181,7 +181,7 @@ def replay(cfg: AppConfig, video: str, out: Path, fps: float, weights: str | Non
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", required=True, help="노드 설정 (exit_tracker 포함), 예: config/field/node_rgb.yaml")
+    ap.add_argument("--config", required=True, help="노드 설정 (exit_tracker 포함), 예: config/node_rgb.yaml")
     ap.add_argument("--snapshot", help="좌표 격자 그림 저장 경로 (.jpg)")
     ap.add_argument("--image", help="--snapshot 배경으로 쓸 사진 (없으면 설정의 카메라로 1장)")
     ap.add_argument("--video", help="녹화 영상으로 하차 계수 확인")
