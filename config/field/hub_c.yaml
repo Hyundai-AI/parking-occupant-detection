@@ -35,11 +35,10 @@ hub:
     # RGB 노드의 exit_tracker가 켜져 있어야 한다 (config/field/node_rgb.yaml). 빼면 표시하지 않는다
     exit_nodes: [RGB]
     exit_window_s: 120.0           # 잠정. 터치 전 이 시간 안에 내린 사람만 센다 (12/05 실측: 내린 뒤 터치까지 걸린 시간)
-  # 측면 하차 장면 요약 (hub/recap.py): 노드 psafe_v2 분석 인원·사진을 받는다 (메모리 전용).
-  # 측면이 본 인원 > RGB 하차 인원이면 화면에 "차 안을 다시 살펴 주세요" 참고 경고 (wizard.exit_gap). 판정에는 쓰지 않는다.
-  # 노드는 python -m psafe_v2 로 실행하고 config/v2/recording.yaml analysis.upload: true 여야 보낸다
+  # 측면 하차 장면 요약 (hub/recap.py): 끔. 2026-12-07 팀 결정으로 노드의 녹화·사후 분석·업로드를 지웠다 (판정은 실시간 YOLO만).
+  # C의 수신 코드와 화면 필드(wizard.recap·exit_gap)는 남아 있으나 보내는 노드가 없다
   recap:
-    enabled: true
+    enabled: false
 
 outputs:
   - name: console
