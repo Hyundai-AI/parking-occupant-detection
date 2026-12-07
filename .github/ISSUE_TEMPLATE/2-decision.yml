@@ -29,7 +29,7 @@ body:
     id: related
     attributes:
       label: 관련 결정 · 문서
-      placeholder: 예) DEC-005, ARCHITECTURE.md §9 #2
+      placeholder: 예) DEC-005, ARCHITECTURE.md §4
   - type: input
     id: deadline
     attributes:

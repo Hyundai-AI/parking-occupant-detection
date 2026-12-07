@@ -1,4 +1,4 @@
-"""실행 진입점. 설정 파일에 따라 이 Pi의 역할을 정한다 (docs/ARCHITECTURE.md §7.3).
+"""실행 진입점. 설정 파일에 따라 이 Pi의 역할을 정한다 (docs/ARCHITECTURE.md §6.3).
 
 카메라 Pi (A·B·RGB)
     python -m psafe --config config/node_a.yaml      (카메라 노드, C에 보고)

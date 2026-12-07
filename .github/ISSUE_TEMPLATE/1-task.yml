@@ -49,4 +49,4 @@ body:
     id: related
     attributes:
       label: 관련 결정 · 문서
-      placeholder: 예) DEC-004, ACT-005, ARCHITECTURE.md §3
+      placeholder: 예) DEC-004, ARCHITECTURE.md §3

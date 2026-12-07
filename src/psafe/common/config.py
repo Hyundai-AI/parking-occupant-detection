@@ -1,4 +1,4 @@
-"""공용 설정 엔진 (5대 Pi 공통, docs/ARCHITECTURE.md §7.2).
+"""공용 설정 엔진 (5대 Pi 공통, docs/ARCHITECTURE.md §6.2).
 
 역할별 설정 스키마는 각 계층에 둔다:
     * 카메라 Pi (A·B·RGB): psafe.node.config

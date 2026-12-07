@@ -21,7 +21,7 @@ class StateSink(ABC):
     def render(self, msg: StateMessage | None, reason: str) -> None: ...
 
     def on_reconnect(self) -> None:
-        """C와 SSE 연결이 새로 맺어졌을 때 호출된다 (C 재시작 대응, FSM_FLOW §5-6)."""
+        """C와 SSE 연결이 새로 맺어졌을 때 호출된다 (C 재시작 대응)."""
 
     def close(self) -> None: ...
 
