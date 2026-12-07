@@ -43,7 +43,9 @@ ANALYZING "잔류인원 감지 AI 분석중입니다." (노랑, 조명 켬) ─�
    │       └─ warning 음성 끝(5.6초) ──► Q1 "사람이 전부 하차했나요?" [하차했습니다 / 첫 화면으로] (빨강, 감지 사진 유지)
    │                   ├─ 하차했습니다 ──► ANALYZING (2차) ── 미검출 ──► SAFE → INBOUND
    │                   └─ 첫 화면으로 ──► STANDBY (세션 끝: 실패 횟수·사진·결과 지움, 조명 끔, 노드 휴면)
-   ├─ fault·무응답·시간 초과 ──► WARN_UNKNOWN "내부를 확인할 수 없습니다" [예, 다시 확인합니다 / 첫 화면으로] (빨강)
+   ├─ 한 대라도 미검출, 나머지는 fault·무응답 ──► SAFE (그 카메라를 빼고 통과, 사유 confirmed_without_<노드>, 2026-12-05)
+   ├─ 모든 카메라가 fault·무응답·시간 초과 ──► SAFE (`wizard.unknown_as_safe: true`, 현장 기본, 2026-12-05)
+   │     `unknown_as_safe: false`면 WARN_UNKNOWN "내부를 확인할 수 없습니다" [예, 다시 확인합니다 / 첫 화면으로] (빨강)
    └─ 사람 감지로 끝난 분석이 max_retries(2)회 (확인 불가는 세지 않음) ──► ALERT "관리자 호출중입니다. 차량 근처에 대기해주세요" (빨강, 시연용)
            └─ manager 음성 끝(5.4초, SOS 결과 창도 이때 닫힘) ──► MANAGER "관리자 호출 완료" (빨강, 조명 끔, 사진 없음) ──5초──► STANDBY
 화면 위 SOS 버튼: 대기 화면을 뺀 어느 단계에서든 ALERT (허가 없음). 도움말 버튼은 그대로.
@@ -63,7 +65,7 @@ ANALYZING "잔류인원 감지 AI 분석중입니다." (노랑, 조명 켬) ─�
 | ALERT | "관리자 호출중입니다." + "차량 근처에 대기해주세요." + manager 음성 (음성이 끝난 뒤 MANAGER, 현장 5.4초. SOS로 왔으면 결과 창 "관리자 확인 상태로 바꿨습니다"가 이 동안만 떠 있다). **시연용: 실제 호출·기록 없음, C 로그에도 남기지 않음** (DEC-014) | 빨강 | 켬 | 없음 | 기동 |
 | MANAGER | "관리자 호출 완료" (5초 뒤 대기, 무음) | 빨강 | **끔** | 없음 | 기동 |
 
-**3초 분석 (`wizard.analysis_s`):** ANALYZING에 들어가 조명을 켠 뒤 `light_settle_s`(0.5초)를 기다렸다가 새 `confirm_id`를 보내고, A·B·RGB가 **그 뒤 찍은 프레임**으로 답한다(I3). 한 대라도 사람을 보면(노드의 답이 `empty`에서 `occupied`로 바뀌어도) 즉시 감지로 끝난다. 세 대 모두 `empty`여도 분석 시작(진입 0.5초 뒤)부터 3초가 지나야 SAFE다. 확인 불가 규칙(고장·무응답·`confirm_timeout_s` 초과)은 그대로다. `confirm_timeout_s`는 `analysis_s`보다 짧을 수 없다(설정 검증).
+**3초 분석 (`wizard.analysis_s`):** ANALYZING에 들어가 조명을 켠 뒤 `light_settle_s`(0.5초)를 기다렸다가 새 `confirm_id`를 보내고, A·B·RGB가 **그 뒤 찍은 프레임**으로 답한다(I3). 결과(감지·통과·확인 불가)는 분석 시작(진입 0.5초 뒤)부터 **3초를 다 채운 뒤에** 낸다(2026-12-05 팀 결정). 3초 안에 한 대라도 한 번 사람을 보면(노드의 답이 `empty`에서 `occupied`로 바뀌어도) 3초가 끝날 때 감지로 알린다. 그 사이 사람을 본 카메라는 모두 결과에 표시된다. 세 대 모두 `empty`면 SAFE다. **한 대라도 `empty`이고 나머지가 고장(`fault`)이거나 `confirm_timeout_s`까지 답하지 않으면, 그 카메라를 빼고 SAFE다**(2026-12-05 팀 결정: 확인 불가가 너무 자주 나와서. C 로그에 `wizard=SAFE(confirmed_without_A)`처럼 빠진 카메라가 남는다). 답하지 않은 카메라는 늦게라도 사람을 볼 수 있으므로 제한 시간까지는 기다린다. 정상으로 답한 카메라가 하나도 없어도 **`wizard.unknown_as_safe`(기본 true)면 SAFE**다(2026-12-05 팀 결정: "확인 불가는 사실상 통과로 둔다"). 이때 현장 흐름에서 WARN_UNKNOWN 화면은 나오지 않는다. `false`로 두면 예전처럼 확인 불가(WARN_UNKNOWN)다. `confirm_timeout_s`는 `analysis_s`보다 짧을 수 없다(설정 검증).
 
 **조명 (`hub/light.py`):** C가 단계에 맞춰 켬/끔을 정하고, 값이 바뀔 때만 장치에 보낸다. ESP32 HTTP 규격은 **구현 예정**이라 지금은 아무것도 보내지 않는다(`NoLight`). 켜는 단계: ANALYZING · WARNING · Q1 · WARN_UNKNOWN · ALERT. 그 밖(STANDBY 포함)은 끈다.
 
@@ -82,10 +84,10 @@ ANALYZING "잔류인원 감지 AI 분석중입니다." (노랑, 조명 켬) ─�
 | ID | 상황 | 기대 결과 | 테스트 | 현장 |
 |---|---|---|---|---|
 | M1 | 정상: 터치 → 터치 → 분석 → 입고 | WELCOME(노드 기동) → ANALYZING(조명 켬, 3초) → SAFE(초록, 허가 없음, 조명 끔) → INBOUND 번호 입력 → 입고 진행 안내(허가) → 대기 | `test_wizard.py::test_m1_happy_path_standby_welcome_analyze_safe_inbound` | □ |
-| M2 | 분석 중 언제든 사람 감지 | 3초 안 어느 시점이든 한 대라도 감지하면 즉시 WARNING (다 기다리지 않음) | `test_analysis_detects_person_anytime_within_three_seconds`, `test_analysis_ends_early_on_detection` | □ |
+| M2 | 분석 중 언제든 사람 감지 | 3초 안 어느 시점이든 한 대라도 감지하면, 3초를 다 채운 뒤 WARNING (2026-12-05: 바로 알리지 않음) | `test_analysis_detects_person_anytime_within_three_seconds`, `test_analysis_runs_full_three_seconds_even_after_early_detection`, `test_analysis_fault_also_waits_full_three_seconds` | □ |
 | M3 | 1차 감지 → 하차 확인 → 2차 통과 | WARNING(사진 배너) → 3초 → Q1 → [하차했습니다] → ANALYZING(새 번호) → SAFE | `test_m3_warning_then_q1_exited_then_pass` | □ |
 | M4 | 2차에서도 감지 | ALERT(시연용 호출) → 5초 → MANAGER(조명 끔) → 5초 → STANDBY. 감지 사진은 MANAGER까지 유지 | `test_m4_second_detection_calls_admin_demo_then_back_to_standby` | □ |
-| M5 | 확인 불가 | WARN_UNKNOWN [다시 확인 / 첫 화면으로]. 감지와 합쳐 2회째면 ALERT | `test_m5_unknown_then_recheck_and_second_unknown_calls_admin`, `test_unknown_then_recheck_pass` | □ |
+| M5 | 확인 불가 | 모든 카메라가 고장·무응답일 때만 WARN_UNKNOWN [다시 확인 / 첫 화면으로] (실패로 세지 않음). 한 대라도 정상이면 그 카메라로 SAFE (2026-12-05) | `test_m5_unknown_then_recheck_and_second_unknown_stays_unknown`, `test_unknown_then_recheck_pass`, `test_one_camera_fault_others_empty_is_safe_not_unknown` | □ |
 | M6 | [첫 화면으로] | Q1·WARN_UNKNOWN에서 누르면 STANDBY (실패 횟수 0, 조명 끔, 사진 지움) | `test_first_screen_button_goes_to_standby` | □ |
 | M7 | 아무것도 누르지 않음 | WELCOME · Q1 · WARN_UNKNOWN 30초, INBOUND 60초 → STANDBY. 관리자 대기로 가지 않는다. 마감 시각에 도착한 입력은 받지 않는다 | `test_m7_input_timeout_returns_to_standby`, `test_inbound_timeout_returns_to_standby_without_permit`, `test_m7_input_at_deadline_is_ignored` | □ |
 | M8 | SOS 버튼 | 대기 화면을 뺀 어느 단계에서든 ALERT, 허가 없음. 감지 뒤라면 사진 유지. 입고 진행 중이면 허가가 사라진다 | `test_i8_sos_goes_to_alert_from_every_step_and_never_permits`, `test_sos_during_inbound_cancels_permit` | □ |

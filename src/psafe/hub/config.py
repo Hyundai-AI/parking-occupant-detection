@@ -47,9 +47,13 @@ class WizardConfig:
     enabled: bool = False
     # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
-    analysis_s: float = 3.0            # 분석 시간: 카메라 3대가 이 시간 동안 사람을 한 번도 보지 않아야 SAFE
+    analysis_s: float = 3.0            # 분석 시간: 이 시간을 다 채운 뒤 결과를 낸다. 한 번이라도 사람을 보면 감지, 한 번도 안 보면 SAFE
     # ANALYZING에 들어간 뒤 조명(ESP32)이 안정될 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다
     light_settle_s: float = 0.5
+    # 카메라 확인 불가(fault·무응답·시간 초과)를 SAFE로 처리한다 (2026-12-05 팀 결정: 현장에서
+    # 확인 불가가 너무 잦음). true면 현장(psafe)에서 WARN_UNKNOWN 화면이 나오지 않는다. 사람 감지는 그대로 우선한다. psafe_v3의 통과 관문 사유는 그대로.
+    # 대가: 카메라가 고장·무응답이어도 통과한다 (C 로그 사유 confirmed_without_<노드>로만 보인다). false = 예전 확인 불가
+    unknown_as_safe: bool = True
     # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 SAFE·WARNING·ALERT·MANAGER의 자동 전환을 그 단계 음성이
     # 끝날 때까지 미룬다 (화면과 음성을 맞춘다). 없음(null)이면 시간 설정만 쓴다
     voice_dir: str | None = None
@@ -148,6 +152,8 @@ def _check_wizard(w: WizardConfig) -> None:
             raise ConfigError(f"config.hub.wizard.{k}: must be > 0")
     if w.voice_dir is not None and (not isinstance(w.voice_dir, str) or not w.voice_dir.strip()):
         raise ConfigError("config.hub.wizard.voice_dir: must be a non-empty string or null")
+    if type(w.unknown_as_safe) is not bool:
+        raise ConfigError("config.hub.wizard.unknown_as_safe: must be true or false")
     s = w.light_settle_s
     if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 10:
         raise ConfigError("config.hub.wizard.light_settle_s: must be a number in [0, 10]")

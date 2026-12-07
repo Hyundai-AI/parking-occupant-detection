@@ -51,10 +51,8 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
 
 
 @pytest.mark.parametrize("key, step, occupied, unknown, seconds", [
-    ("2", S.WARNING, ("B",), (), 1.0),
-    ("3", S.WARNING, ("RGB",), (), 1.0),
-    ("4", S.WARN_UNKNOWN, (), ("A",), 3.1),                             # 고장만으로는 확정하지 않고 B·RGB 답을 기다린다 (I5)
-    ("5", S.WARN_UNKNOWN, (), ("RGB",), 9.0),                           # 확인 대기 8초 뒤
+    ("2", S.WARNING, ("B",), (), 3.8),                                  # 조명 안정 0.5초 + 3초 분석을 다 채운 뒤 (2026-12-05)
+    ("3", S.WARNING, ("RGB",), (), 3.8),
 ])
 def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seconds):
     fw.on_key(key)
@@ -66,17 +64,34 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
     assert not v.safe
 
 
+@pytest.mark.parametrize("key, reason, early, seconds", [
+    ("4", "confirmed_without_A", 2.9, 3.8),                             # A 고장: 3초 뒤 B·RGB로 통과 (2026-12-05)
+    ("5", "confirmed_without_RGB", 8.0, 9.0),                           # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 통과
+    ("7", "confirmed_without_A_B_RGB", 2.9, 3.8),                       # 모두 고장도 SAFE (wizard.unknown_as_safe, 현장 기본)
+])
+def test_one_bad_camera_still_reaches_safe(fw, key, reason, early, seconds):
+    fw.on_key(key)
+    run(fw, 1.0)
+    press(fw, "start")
+    press(fw, "analyze")
+    assert run(fw, early).wizard.step == S.ANALYZING
+    v = run(fw, seconds - early)
+    assert (v.wizard.step, v.wizard.reason) == (S.SAFE, reason)
+
+
 def test_second_detection_calls_admin_demo(fw):
     fw.on_key("2")
     run(fw, 1.0)
     press(fw, "start")
     press(fw, "analyze")
-    run(fw, 1.0)
-    assert run(fw, 3.0).wizard.step == S.WARNING                         # warning.wav(6.9초)가 끝날 때까지
-    assert run(fw, 4.5).wizard.step == S.Q1
+    assert run(fw, 3.0).wizard.step == S.ANALYZING                       # 사람을 봐도 3초 분석을 다 채운다
+    assert run(fw, 1.0).wizard.step == S.WARNING
+    assert run(fw, 4.6).wizard.step == S.WARNING                         # warning.wav(5.6초)가 끝날 때까지
+    assert run(fw, 1.0).wizard.step == S.Q1
     press(fw, "exited")
+    assert run(fw, 3.0).wizard.step == S.ANALYZING                       # 2차 분석도 3초를 채운 뒤
     assert run(fw, 1.0).wizard.step == S.ALERT
-    assert run(fw, 4.6).wizard.step == S.ALERT                           # 관리자 음성 manager.wav(5.9초)
+    assert run(fw, 4.4).wizard.step == S.ALERT                           # 관리자 음성 manager.wav(5.4초)
     assert run(fw, 1.4).wizard.step == S.MANAGER
     assert run(fw, 5.2).wizard.step == S.STANDBY                         # 완료 화면은 무음, manager_s 5초
 

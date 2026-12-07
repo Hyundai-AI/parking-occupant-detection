@@ -28,8 +28,7 @@ def test_pass_gate_veto_turns_empty_into_unknown_without_counting_failure():
 def test_pass_gate_is_not_asked_when_someone_is_seen():
     w = W()
     w.fsm.pass_gate = lambda now: (_ for _ in ()).throw(AssertionError("asked"))
-    w.press("analyze")
-    w.answer(A="empty", B="occupied", RGB="empty")
+    w.analyze(A="empty", B="occupied", RGB="empty")
     assert w.step == S.WARNING
 
 
