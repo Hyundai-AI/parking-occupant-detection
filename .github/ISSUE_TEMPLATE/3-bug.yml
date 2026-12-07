@@ -21,7 +21,7 @@ body:
         - Pi B
         - Pi RGB
         - Pi C
-        - ESP32 · 신호등
+        - 신호등 (Pi D GPIO LED)
         - PC (시뮬레이션 · CI)
         - 모름
     validations:
