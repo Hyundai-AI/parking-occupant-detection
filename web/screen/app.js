@@ -242,7 +242,7 @@
       : { ok: true, pill: "TOWER SYSTEM READY", text: "정상 가동 중" };
   }
 
-  // 적외선 조명(ESP32)이 켜지지 않아 분석하지 못하고 대기로 돌아왔을 때 (C의 wizard.reason = "light_failed", 2026-12-07).
+  // 적외선 조명(조명 Pi)이 켜지지 않아 분석하지 못하고 대기로 돌아왔을 때 (C의 wizard.reason = "light_failed", 2026-12-07).
   // 대기 화면에 점검 배너를 띄운다. 다음 터치(start)나 관리자 초기화로 reason이 바뀌면 사라진다
   const LIGHT_FAILED_TEXT = "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!";
   function lightFailed(w) { return !!w && w.step === "STANDBY" && w.reason === "light_failed"; }

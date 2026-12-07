@@ -111,7 +111,7 @@ class Hub:
         self.tracker: PeerTracker[Report] = PeerTracker(h.node_timeout_ms / 1000.0, expected=set(self.peers))
         self.wizard = None
         wizard_on = h.wizard is not None and h.wizard.enabled
-        # 적외선 조명 (hub/light.py). hub.light.url이 있으면 ESP32에 HTTP로 켬/끔을 보내고, 위저드는 켜짐 답을 기다린다
+        # 적외선 조명 (hub/light.py). hub.light.url이 있으면 조명 Pi에 HTTP로 켬/끔을 보내고, 위저드는 켜짐 답을 기다린다
         use_light = wizard_on and h.light.url is not None
         if wizard_on:
             self.wizard = WizardFSM(list(self.peers), h.wizard, h.confirm_timeout_s,
@@ -142,7 +142,7 @@ class Hub:
                                               clock=self.clock.now)
                                     if use_light else NoLight())
         if use_light:
-            log.info("IR light: ESP32 %s (confirm timeout %.1fs)", h.light.url, h.light.confirm_timeout_s)
+            log.info("IR light: device %s (confirm timeout %.1fs)", h.light.url, h.light.confirm_timeout_s)
         self._light_on: bool | None = None
         self._light_failures = 0
         self._session: int | None = None
@@ -248,10 +248,10 @@ class Hub:
             self._sync_light(self.wizard.light_on)
             if self.wizard.light_waiting and self.light.confirmed_on():
                 at = getattr(self.light, "confirmed_at", None)
-                self.wizard.light_confirmed(now if at is None else min(at, now))     # ESP32가 켰다고 답함: 조명 안정 대기 뒤 분석 (안정 대기 0이면 바로)
+                self.wizard.light_confirmed(now if at is None else min(at, now))     # 조명 Pi가 켰다고 답함: 조명 안정 대기 뒤 분석 (안정 대기 0이면 바로)
             if self.wizard.light_failures != self._light_failures:
                 self._light_failures = self.wizard.light_failures
-                log.warning("IR light: ESP32 did not confirm 'on' in time -> STANDBY (light_failed banner, %d so far)",
+                log.warning("IR light: light device did not confirm 'on' in time -> STANDBY (light_failed banner, %d so far)",
                             self._light_failures)
             confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
             verdict = self._attach_evidence(verdict)
@@ -438,7 +438,7 @@ class HubRunner:
                     hub._sync_recap_session(False)
                 hub.show_all(hub.shutdown_verdict())
                 try:
-                    hub.light.close()                # 끝낼 때 조명 끔 (ESP32)
+                    hub.light.close()                # 끝낼 때 조명 끔 (조명 Pi)
                 except Exception:
                     log.exception("light close failed")
                 try:

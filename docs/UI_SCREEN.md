@@ -212,7 +212,7 @@ data: {"v":1,"seq":1234,...}
 |---|---|---|---|---|---|
 | `STANDBY` | **`OFF` / `off`** (신호등 끔) | 멈춰 시스템 (로고 대기 화면, 화면 어디든 누르면 `start`) | `null` | — | `false` |
 | `WELCOME` | **`OFF` / `off`** | 안녕하세요. / 기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다. (화면에는 그리지 않고 안내 문구와 [AI 분석 시작]만 가운데에. 화면을 누르면 `analyze`, 30초 무조작이면 STANDBY) | `null` | `welcome` | `false` |
-| `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, ESP32 조명 켬 → 0.5초 뒤 3초 분석) | `null` | `analysis` | `false` |
+| `ANALYZING` | `WARNING` / `yellow` | 잔류인원 감지 AI 분석중입니다. (로고 + 로딩, 조명 Pi 조명 켬 → 0.5초 뒤 3초 분석) | `null` | `analysis` | `false` |
 | `SAFE` | `IDLE` / `green` | 사람이 감지되지 않았습니다! / 승강기 이용이 가능합니다! (조명 끔, [차량 번호 입력] 버튼 → 바로 INBOUND, 누르지 않으면 음성이 끝난 뒤(3.6초) INBOUND) | `null` | `safe` | `false` |
 | `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | `inbound_car_num` → 번호 입력 뒤 `inbound` | 번호 입력 뒤 **`true`** |
 | `WARNING` | `BLOCKED` / `red` | 하차를 확인해주십시오. / 입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요. (+ 근거 사진 배너, 음성이 끝난 뒤(5.6초) Q1) | `check_inside` | `warning` | `false` |
@@ -295,7 +295,7 @@ data: {"v":1,"seq":1234,...}
 | 구현됨 | 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `ALERT`(관리자 호출중, 시연용)로 전환하고 결과 창 "관리자 확인 상태로 바꿨습니다"를 띄웁니다. 이전 단계 음성은 멈추고 `manager` 음성만 나옵니다. 음성이 끝나면(C가 `ALERT`를 넘기면) 결과 창이 닫히고 `MANAGER` 5초 뒤 대기 화면입니다. 이미 `ALERT`·`MANAGER`이면 그대로입니다. | `hub/wizard.py`의 `WizardFSM.handle()`, `app.js`의 `requestSos()`·`sosResultTrack()` |
 | 구현됨 | 감지 경고·Q1·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 노란 화면(AI 분석) · 초록 화면(사람 없음·입고) · 빨간 화면(관리자 호출, 두 칸 너비) 세 항목입니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 시연용 | 관리자 호출은 화면 전환만 하고 알림·기록을 남기지 않습니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) |
-| 구현 (2026-12-07) | ESP32 적외선 조명 HTTP (`hub/light.py` `HttpLight`, `hub.light.url`). 켬 확인 뒤 분석, 결과 시 끔, 10초 무응답이면 대기 화면 점검 배너(`idle-alert`, `wizard.reason = light_failed`). | `hub/runner.py` `_sync_light()`, `web/screen/app.js` `lightFailed()` |
+| 구현 (2026-12-07) | 조명 Pi 적외선 조명 HTTP (`hub/light.py` `HttpLight`, `hub.light.url`). 켬 확인 뒤 분석, 결과 시 끔, 10초 무응답이면 대기 화면 점검 배너(`idle-alert`, `wizard.reason = light_failed`). | `hub/runner.py` `_sync_light()`, `web/screen/app.js` `lightFailed()` |
 
 현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다. 상태 카드는 위저드 기준입니다. 도움말(`#modal-help`)도 위저드 기준입니다.
 

@@ -1,5 +1,7 @@
 # ESP32 적외선 조명 컨트롤러
 
+> 현장에서는 설치 위치의 2.4 GHz 신호가 약해 접속이 유지되지 않아, 같은 규격의 **조명 Pi(E, rpi-lhs5979)**로 바꿨다(2026-12-07). 조명 Pi 안내는 [deploy/pi_light](../pi_light/README.md). 이 펌웨어는 참고용으로 둔다.
+
 Pi C가 검사(ANALYZING) 직전에 적외선 조명을 켜고, 결과가 나오면 끈다. ESP32는 C의 HTTP 요청을 받아 GPIO를 바꾸고, 바뀐 상태를 응답으로 돌려준다. 규격은 `docs/COMM_PROTOCOL.md` §9.6, C 쪽 코드는 `src/psafe/hub/light.py`.
 
 ## 흐름

@@ -1,11 +1,11 @@
 """터치 위저드 (docs/SCENARIOS.md). 순수 로직: 입출력 없음, 시각은 인자로 받는다.
 
-시작은 이용자가 D 화면을 두 번 눌러 선언하고, C는 그때마다 적외선 조명을 켜고(ESP32가 켜졌다고 답할 때까지),
+시작은 이용자가 D 화면을 두 번 눌러 선언하고, C는 그때마다 적외선 조명을 켜고(조명 Pi가 켜졌다고 답할 때까지),
 조명 안정 대기(light_settle_s, 0.5초) 뒤 analysis_s(3초) 동안 한 번 분석한다.
 
     STANDBY(대기, LED·조명 끔, 노드 휴면) ──start(터치 1)──► STANDBY 그대로, 인사 화면 (reason welcome, 노드 기동)
       STANDBY(인사) ──analyze(터치 2)──► ANALYZING "잔류인원 감지 AI 분석중입니다" (노랑, 적외선 조명 켬 요청)
-            ├─ ESP32가 light_timeout_s(10초) 안에 켜졌다고 답하지 않음 ──► STANDBY (reason light_failed:
+            ├─ 조명 Pi가 light_timeout_s(10초) 안에 켜졌다고 답하지 않음 ──► STANDBY (reason light_failed:
             │     D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너, 분석하지 않음)
             ├─ 카메라 3대 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
@@ -22,7 +22,7 @@
 노드 기동 (nodes_active): STANDBY 로고 화면(reason standby)에서만 False. 터치 1(인사 화면)로 깨어나 인사 화면을 읽는 동안 준비된다.
 적외선 조명 (light_on, 2026-12-07): ANALYZING에서만 켠다. 분석 결과(SAFE · WARNING · ALERT)가 나오거나 SOS·초기화로
 ANALYZING을 떠나는 순간 끈다 (2차 분석은 Q1 '하차했습니다'로 ANALYZING에 다시 들어갈 때 다시 켠다).
-C의 Hub가 값이 바뀔 때 ESP32에 HTTP로 보내고 (hub/light.py), ESP32가 켜졌다고 답하면 light_confirmed()를 부른다.
+C의 Hub가 값이 바뀔 때 조명 Pi에 HTTP로 보내고 (hub/light.py), 조명 Pi가 켜졌다고 답하면 light_confirmed()를 부른다.
 그때부터 light_settle_s를 센 뒤 노드에 분석(confirm_id)을 보낸다. 조명 장치가 없으면(light_timeout_s=None)
 기다리지 않고 ANALYZING에 들어간 때부터 light_settle_s를 센다 (예전 동작).
 
@@ -210,9 +210,9 @@ assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 _INPUT_TIMEOUT = frozenset({_S.Q1})          # STANDBY 인사 화면도 (_expire)
 # STANDBY 안의 인사 화면 (터치 1 뒤, 노드 기동). 단계는 STANDBY 그대로이고 reason으로 나눈다
 GREETING = "welcome"
-# 적외선 조명(ESP32)을 켜 두는 단계: 분석 중에만. 결과가 나오면 끈다 (2026-12-07 팀 결정)
+# 적외선 조명(조명 Pi)을 켜 두는 단계: 분석 중에만. 결과가 나오면 끈다 (2026-12-07 팀 결정)
 LIGHT_ON = frozenset({_S.ANALYZING})
-# ESP32가 켜졌다고 답하지 않아 분석하지 못하고 대기로 돌아왔을 때의 STANDBY reason (D가 점검 배너를 띄운다)
+# 조명 Pi가 켜졌다고 답하지 않아 분석하지 못하고 대기로 돌아왔을 때의 STANDBY reason (D가 점검 배너를 띄운다)
 LIGHT_FAILED = "light_failed"
 # voice_hold_s에서 입고 진행(INBOUND inbound_go) 음성 길이의 키 (단계 안의 전환이라 단계 대신 이 이름)
 INBOUND_GO_HOLD = "inbound_go"
@@ -248,7 +248,7 @@ class WizardFSM:
         self.max_evidence_age_ms = max_evidence_age_ms
         # 단계 음성의 길이 (D가 재생하는 assets/voice/*.wav). 자동으로 넘어가는 단계는 음성이 끝날 때까지 기다린다
         self.voice_hold_s: dict[WizardStep | str, float] = dict(voice_hold_s or {})
-        # ESP32가 조명을 켰다고 답하기를 기다리는 최대 시간 (hub.light.confirm_timeout_s). None = 조명 장치 없음, 기다리지 않음
+        # 조명 Pi가 조명을 켰다고 답하기를 기다리는 최대 시간 (hub.light.confirm_timeout_s). None = 조명 장치 없음, 기다리지 않음
         self.light_timeout_s = light_timeout_s
         self.light_failures = 0                                   # 조명 확인 실패로 대기로 돌아간 횟수 (로그용)
         self._next_id = secrets.randbelow(2**31) if first_confirm_id is None else first_confirm_id
@@ -261,7 +261,7 @@ class WizardFSM:
         self._plate: str | None = None                            # 입력한 차량 번호 (안내 문구용, 대기로 가면 지운다)
         self._inspection: Inspection | None = None
         self._settle_until: float | None = None                   # ANALYZING: 조명 안정 대기가 끝나는 시각 (그 뒤 분석 시작)
-        self._light_wait_since: float | None = None               # ANALYZING: ESP32 켜짐 답을 기다리기 시작한 시각
+        self._light_wait_since: float | None = None               # ANALYZING: 조명 Pi 켜짐 답을 기다리기 시작한 시각
         self._outcome: InspectionOutcome | None = None
         self._outcome_id: int | None = None                       # _outcome을 낸 분석의 confirm_id
 
@@ -282,16 +282,16 @@ class WizardFSM:
 
     @property
     def light_on(self) -> bool:
-        """적외선 조명(ESP32)을 켜야 하는가 (hub/light.py). ANALYZING에서만 켠다 (결과가 나오면 끔)."""
+        """적외선 조명(조명 Pi)을 켜야 하는가 (hub/light.py). ANALYZING에서만 켠다 (결과가 나오면 끔)."""
         return self.current in LIGHT_ON
 
     @property
     def light_waiting(self) -> bool:
-        """ANALYZING에서 ESP32가 조명을 켰다고 답하기를 기다리는 중인가."""
+        """ANALYZING에서 조명 Pi가 조명을 켰다고 답하기를 기다리는 중인가."""
         return self._light_wait_since is not None
 
     def light_confirmed(self, now: float) -> None:
-        """ESP32가 조명을 켰다고 답했다 (Hub가 부른다, now = 답을 받은 시각). 기다리던 중이면 이때부터 light_settle_s를 센다."""
+        """조명 Pi가 조명을 켰다고 답했다 (Hub가 부른다, now = 답을 받은 시각). 기다리던 중이면 이때부터 light_settle_s를 센다."""
         if self.current != _S.ANALYZING or self._light_wait_since is None:
             return
         self._light_wait_since = None
@@ -403,7 +403,7 @@ class WizardFSM:
 
     def _start_inspection(self, now: float) -> None:
         """ANALYZING으로 간다. 조명이 켜진 뒤 light_settle_s를 기다렸다가 분석(confirm_id)을 시작한다.
-        조명 장치가 있으면(light_timeout_s) ESP32의 켜짐 답(light_confirmed)을 먼저 기다린다."""
+        조명 장치가 있으면(light_timeout_s) 조명 Pi의 켜짐 답(light_confirmed)을 먼저 기다린다."""
         self._outcome = None
         self._outcome_id = None
         self._go(_S.ANALYZING, now, "analyzing")
