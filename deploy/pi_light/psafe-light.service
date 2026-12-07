@@ -1,0 +1,19 @@
+# 조명 Pi(E)에서 조명 서버를 부팅 때 자동 실행하고, 죽으면 2초 뒤 다시 띄운다.
+# 설치:  sudo cp deploy/pi_light/psafe-light.service /etc/systemd/system/
+#        sudo systemctl daemon-reload && sudo systemctl enable --now psafe-light
+# 로그:  journalctl -u psafe-light -f        다시 시작: sudo systemctl restart psafe-light
+# 사용자·경로가 다르면 User·WorkingDirectory·ExecStart를 고친다.
+[Unit]
+Description=ExitGuard IR light (Pi E)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=linux
+WorkingDirectory=/home/linux/parking-occupant-detection
+ExecStart=/home/linux/parking-occupant-detection/deploy/run.sh e --no-pull
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

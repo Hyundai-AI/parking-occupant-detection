@@ -30,7 +30,7 @@ cd ~ && ls -d */ | grep -i parking                     # 저장소 위치 확인
 git clone https://github.com/Hyundai-AI/parking-occupant-detection.git
 cd ~/parking-occupant-detection && git pull
 deploy/run.sh e --install && source ~/.bashrc           # 별칭 psafe 등록
-hostname -I                                            # 이 Pi의 IP (C 설정에 넣음)
+hostname -I                                            # 이 Pi의 IP (C 설정에 넣음. 현장 rpi-lhs5979 = 192.168.20.30)
 ```
 
 ## 실행
@@ -43,6 +43,22 @@ PSAFE_LIGHT_ARGS="--pin 17" psafe       # 다른 핀을 쓸 때 (BCM 번호)
 
 시작 로그: `IR light server on http://0.0.0.0:8090 (GPIO26 active-high, gpiozero, auto-off 30s)`.
 C가 켬·끔을 보낼 때마다 `[light] ON (from 192.168.20.42)` / `[light] OFF (...)`가 찍힌다.
+
+## 자동 실행 (시연·현장)
+
+`psafe`를 터미널에서 직접 돌리면 SSH 창을 닫거나 Ctrl+C(선택 없이 누른 복사 단축키 포함)에 꺼진다. 꺼져 있으면 C는 10초 뒤 점검 배너를 띄운다. 현장에서는 서비스로 돌린다:
+
+```
+pkill -f "python.* -m psafe\.light"
+sudo cp deploy/pi_light/psafe-light.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now psafe-light
+systemctl status psafe-light --no-pager      # active (running)
+journalctl -u psafe-light -f                 # [light] ON / OFF (여기서 Ctrl+C는 로그 보기만 멈춤)
+```
+
+- 재부팅해도 자동으로 켜지고, 죽으면 2초 뒤 다시 뜬다. 서비스로 돌리는 동안에는 `psafe`를 직접 실행하지 않는다.
+- 코드를 새로 받으면: `git pull && sudo systemctl restart psafe-light`
+- 끄기: `sudo systemctl stop psafe-light` (자동 실행까지 없애기: `sudo systemctl disable --now psafe-light`)
 
 ## 시험 (C에서)
 
