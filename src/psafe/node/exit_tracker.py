@@ -1,4 +1,5 @@
 """RGB 노드용 차량 존재(car_present) + 출구 양방향(exit_total/enter_total) 추적기 (DEC-012). 순수 로직.
+현장 미사용 (2026-12-07 RGB Pi 제외 이후): 보드 간 보고 형식과 묶여 있어 12/10 뒤에 정리한다 (docs/ARCHITECTURE.md §6.1).
 
 카메라 프레임의 검출 결과(FrameDetections)를 받아 세 가지 신호를 만든다:
     * car_present  car_roi 안에 차량(car/truck/bus)이 보이는가 (검사 전/후의 선)

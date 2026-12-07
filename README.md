@@ -104,6 +104,8 @@ Raspberry Pi 4 4대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 └── 📜 DECISIONS.md             # 기술·설계 의사결정 기록
 ```
 
+> `hub/cycle.py`·`recap.py`·`exit_count.py`, `node/exit_tracker.py`는 RGB Pi를 쓰던 시절의 코드로, 현재 현장 구성에서는 쓰지 않습니다([ARCHITECTURE.md §6.1](./docs/ARCHITECTURE.md)).
+
 | 보드 | 실행하는 코드 |
 | --- | --- |
 | Pi A · Pi B | `psafe/common` + `psafe/node` (`deploy/run.sh a`, `b`) |

@@ -1,4 +1,5 @@
 """상위 차량 검사 사이클 FSM (Pi C, DEC-012). 순수 로직: 입출력 없음, 시각은 인자로 받는다.
+현장 미사용 (2026-12-07 RGB Pi 제외 이후): 보드 간 보고 형식과 묶여 있어 12/10 뒤에 정리한다 (docs/ARCHITECTURE.md §6.1).
 
 기존 Aggregator(안전 코어)는 "지금 이 순간 구역에 사람이 없는가?"만 판정한다.
 CycleFSM은 그 바깥에서 **검사 전(STANDBY) / 검사 중(INSPECTING) / 검사 후(CONFIRMED)**의
