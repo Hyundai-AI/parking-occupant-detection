@@ -391,6 +391,8 @@ class WizardFSM:
         self._inspection = None
         if outcome.kind == VerdictKind.UNKNOWN:
             # 카메라 확인 불가(fault·무응답·시간 초과)는 통과로 처리한다 (2026-12-05 팀 결정, 시연용 임의 수정).
+            # 원칙은 '확인 불가 = 차단'이다. 현장 실측 테스트에서 확인 불가가 잦아 시연 흐름을 보려고 둔 임시 처리이며,
+            # 실제 운영 전에는 반드시 이 변환을 지워 차단(UNKNOWN)으로 되돌린다 (docs/FSM_FLOW.md 시연용 임의 수정).
             # 대가: 카메라가 전부 고장·끊김이어도 검사 없이 통과한다. 빠진 카메라는 사유로 C 로그에만 남는다
             outcome = InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(outcome.unknown_nodes),
                                         (), outcome.unknown_nodes)

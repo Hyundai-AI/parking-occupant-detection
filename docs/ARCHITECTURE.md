@@ -1,6 +1,6 @@
 # ExitGuard 시스템 구조 (ARCHITECTURE)
 
-- 작성: 2026-11-26 · 갱신: 2026-12-01
+- 작성: 2026-11-26 · 갱신: 2026-12-07
 - 대상: 팀원 전체. 코드를 몰라도 읽을 수 있게 썼습니다.
 - 관련: [`DECISIONS.md`](../DECISIONS.md) DEC-005(보드 구성), DEC-007(상태 표시·운행 제어), DEC-013(검사 회차)
 
@@ -45,6 +45,9 @@
    검사 중 한 카메라라도 사람을 확인하면 차단합니다. 통과에는 모든 카메라의 유효한 빈 차량 응답이 필요합니다.
 2. **모르면 막는다.**
    이 검사에서 유효한 빈 차량 응답을 아직 받은 적 없는 노드는 통과를 막습니다. C가 저장한 `empty`는 그 노드가 계속 살아 있고(같은 `boot`) 지금도 `empty`라고 보고할 때만 통과 근거가 됩니다. 무응답·재부팅·`pending` 복귀가 보이면 버리고 새 답을 기다립니다. 창문 국소 선팅·가림의 가시성 판별은 구현 전입니다(SCENARIOS E2·E4·E10).
+
+   > ⚠️ **안전 원칙은 "확인 불가 = 차단"입니다.** 지금 코드가 확인 불가(카메라 고장·무응답·시간 초과)를 SAFE로 처리하는 것은 **현장 실측 테스트(2026-12-05)에서 현장 Wi-Fi 환경 때문에 확인 불가가 잦아, 시연 흐름을 끝까지 확인하기 위한 임시 처리**입니다. 설정으로 켜고 끄는 기능이 아니라 `hub/wizard.py` `_finish_inspection()` 한 곳의 처리이며, **실제 운영 전에는 반드시 차단으로 되돌립니다.** ([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정))
+
 3. **각자 자기 일만 한다.**
    카메라 Pi는 결과를 보고하고 C가 판정합니다. D는 C의 상태를 출력하고 이용자 입력을 전달합니다.
 
@@ -159,7 +162,7 @@
 src/psafe/
 ├─ common/    모든 Pi 공통: 메시지 형식, 보드 간 통신(UDP), 시계, 설정, 판정 종류
 ├─ node/      Pi A·B: 영상 입력 → 카메라 상태 검사 → YOLO → 내 판단(FSM) → C로 보고
-├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차 · cycle 자동 사이클
+├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 └─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report
 config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·C 설정
@@ -174,8 +177,19 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 |---|---|---|
 | `common/` | 메시지 형식(Report·Control), UDP 전송, 시계, 설정 읽기, 판정 종류(EMPTY/OCCUPIED/CHECKING/UNKNOWN), 출력 틀(Output·VerdictOutput) | 4대 모두 |
 | `node/` | Source, Detector(ONNX), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B |
-| `hub/` | 노드 수신 관리, 신선도 검사, 종합(`aggregator.py`), 위저드(`wizard.py`), 자동 사이클(`cycle.py`), 판정 주기 실행 | Pi C |
+| `hub/` | 노드 수신 관리, 신선도 검사, 종합(`aggregator.py`), 위저드(`wizard.py`), 판정 주기 실행 | Pi C |
 | `ui/` | 판정 콘솔, 출력 상태 서버 (Pi C) / 신호등(GPIO LED), 음성 (Pi D) | Pi C · D |
+
+**현장에서 쓰지 않는 코드 (보관).** 아래 모듈은 RGB Pi와 녹화 분석을 쓰던 시절의 코드입니다. 2026-12-07 현장 구성(Pi 4대, 실시간 YOLO 판정)에서는 켜지지 않습니다. 보드 간 보고 형식(`car_present`·`exit_total`·`enter_total`)이 이 코드와 묶여 있어 4대를 동시에 바꿔야 하므로, 발표(12/10) 뒤에 정리합니다.
+
+| 모듈 | 원래 역할 |
+|---|---|
+| `node/exit_tracker.py` | RGB 노드의 차량 존재·출입문 퇴장/재진입 추적 |
+| `hub/exit_count.py` | RGB 하차 인원 표시 (판정·허가에는 쓰지 않음) |
+| `hub/cycle.py` | DEC-012 자동 검사 사이클 (`config/hub_c_cycle.yaml`) |
+| `hub/recap.py` | 하차 장면 요약 수신 (현장 설정 `recap: enabled: false`) |
+
+`src/psafe_v2/`는 카메라 Pi A·B 실행 진입점입니다. 녹화를 지운 뒤로는 psafe 노드와 같은 동작이며, 팀 요청으로 진입점 이름은 그대로 둡니다(`deploy/run.sh a|b`).
 
 ### 6.2 지켜야 할 규칙
 
