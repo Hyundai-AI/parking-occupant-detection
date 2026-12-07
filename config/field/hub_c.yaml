@@ -41,7 +41,7 @@ hub:
   # 적외선 조명 (조명 Pi E = rpi-lhs5979, HTTP. hub/light.py, 서버 src/psafe/light/ = deploy/run.sh e). ANALYZING에 들어가면 켜고, 결과(SAFE·경고·호출)가
   # 나오면 끈다. 조명 Pi가 confirm_timeout_s 안에 켜졌다고 답하지 않으면 분석하지 않고 STANDBY로 돌아가
   # D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄운다.
-  # url: null = 조명 장치 없음 (예전처럼 바로 분석). 조명 Pi를 켜면 http://<조명 Pi IP>:8090 (조명 Pi면 http://<IP>)
+  # url: null = 조명 장치 없음 (예전처럼 바로 분석). 조명 Pi를 켜면 http://<조명 Pi IP>:8090 (현장 E: http://192.168.20.30:8090. ESP32면 http://<IP>)
   light:
     url: null
     confirm_timeout_s: 10.0        # 켜짐 답을 기다리는 최대 시간
