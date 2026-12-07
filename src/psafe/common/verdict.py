@@ -39,14 +39,13 @@ class CycleInfo:
 class WizardStep(str, Enum):
     """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
     # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
-    STANDBY = "STANDBY"                # 로고 + "멈춰 시스템" (LED 끔, 조명 끔, 노드 휴면). 터치 1 -> WELCOME
-    WELCOME = "WELCOME"                # 인사 화면 (LED 끔, 노드 기동). 터치 2 -> ANALYZING
+    STANDBY = "STANDBY"                # 대기 (LED 끔, 조명 끔). reason standby = 로고 화면·노드 휴면,
+                                       # 터치 1 -> 같은 단계 reason welcome = 인사 화면·노드 기동. 터치 2 -> ANALYZING
     ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 3대가 analysis_s(3초) 동안 판정
     SAFE = "SAFE"                      # 모든 카메라 미검출 -> "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!" (초록, 조명 끔)
     INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)
     WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> 하차 확인 경고 + 감지 사진 (빨강)
     Q1 = "Q1"                          # "사람이 전부 하차했나요?" [하차했습니다 / 첫 화면으로] (빨강)
-    WARN_UNKNOWN = "WARN_UNKNOWN"      # 확인 불가 (고장·무응답·시간 초과) [다시 확인 / 첫 화면으로] (빨강)
     ALERT = "ALERT"                    # 2차 분석에서도 감지(또는 SOS) -> "관리자 호출중입니다" (빨강, 시연용)
     MANAGER = "MANAGER"                # 관리자 호출 완료 화면 (빨강, 조명 끔) -> 잠시 뒤 대기
 
@@ -74,7 +73,7 @@ class WizardInfo:
     recap: tuple[int | None, tuple[str, ...]] | None = None
     # 측면이 본 인원 - RGB 하차 인원 (1 이상일 때만, hub/runner.py _attach_exit_gap). "남았을 수 있음" 참고 경고
     exit_gap: int | None = None
-    # ---- 진입 확인 (psafe_v3, 기본 없음: 확장이 없으면 늘 None) ----
+    # ---- 진입 확인 (확장 전용, 기본 없음: 확장이 없으면 늘 None) ----
     occupant_count: int | None = None      # 진입 때 창문을 내리고 센 탑승 인원 N. 모르면 None
     entry: str | None = None               # 진입 확인 단계 이름 (예: prompt, counting, counted, unverified). 없으면 None
     announce: tuple[str, int] | None = None    # 단계와 무관한 안내 음성 (음성 이름, 회차). 회차가 바뀔 때만 말한다

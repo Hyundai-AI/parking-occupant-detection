@@ -105,7 +105,7 @@ def test_wizard_disables_auto_confirm_and_sends_its_own_confirm_id():
     assert v.wizard.step == S.STANDBY and v.kind == K.CHECKING and b.ctl["A"].confirm_id is None
     assert not b.ctl["A"].active and not b.ctl["B"].active                  # 대기 화면: 노드 휴면 지시
     accepted, v = b.press("start")
-    assert accepted and v.wizard.step == S.WELCOME and b.ctl["A"].confirm_id is None
+    assert accepted and (v.wizard.step, v.wizard.reason) == (S.STANDBY, "welcome") and b.ctl["A"].confirm_id is None
     assert b.ctl["A"].active and b.ctl["B"].active                          # 터치 1을 받은 tick에 노드 기동
     accepted, v = b.press("analyze")
     assert accepted and v.wizard.step == S.ANALYZING
@@ -211,7 +211,7 @@ def test_http_wizard_action_accepted_then_duplicate_ignored(served):
     hub, server = served
     token = hub.wizard.token
     assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
-    assert hub.wizard.current == S.WELCOME
+    assert hub.wizard.greeting
     assert _post(server.port, "/api/wizard/start", json.dumps({"token": token}).encode()) == (200, {"accepted": False})
     token = hub.wizard.token
     assert _post(server.port, "/api/wizard/analyze", json.dumps({"token": token}).encode()) == (200, {"accepted": True})
@@ -345,7 +345,7 @@ def test_admin_call_is_not_logged(caplog):
     b.report({"A": None, "B": None})
     with caplog.at_level(logging.INFO):
         b.press("start")
-        assert "wizard=WELCOME" in caplog.text and "wizard action start" in caplog.text
+        assert "wizard=STANDBY(welcome)" in caplog.text and "wizard action start" in caplog.text
         caplog.clear()
         accepted, v = b.press("sos")
         assert accepted and v.wizard.step == S.ALERT

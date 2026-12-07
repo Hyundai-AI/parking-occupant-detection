@@ -11,7 +11,7 @@
 // 그때 화면에 있던 wizard.token과 함께 POST /api/wizard/<action>로 보낸다. 단계를 바꾸는 것은 C뿐이다:
 // 화면은 응답을 보고 스스로 단계를 바꾸지 않고, 바뀐 상태가 /api/events로 돌아와야 다시 그린다.
 // 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면(아무 곳이나 눌러 시작), ANALYZING = 로고 + 로딩,
-// INBOUND(번호 입력) = 차량 번호 키패드, 그 밖 = 상태 카드 + 버튼. WELCOME도 아무 곳이나 누르면 분석을 시작한다.
+// INBOUND(번호 입력) = 차량 번호 키패드, 그 밖 = 상태 카드 + 버튼. STANDBY 인사 화면(reason welcome)도 아무 곳이나 누르면 분석을 시작한다.
 // 문구는 모두 C의 display 블록 그대로다 (버튼 위 안내 문구와 키패드만 화면에 둔다).
 
 (function () {
@@ -25,11 +25,13 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "WARN_UNKNOWN",
+  const WIZARD_STEPS = ["STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
                         "ALERT", "MANAGER"];
-  const WIZARD_ACTIONS = ["start", "analyze", "exited", "recheck", "home", "proceed", "inbound", "sos", "admin_reset"];
+  const WIZARD_ACTIONS = ["start", "analyze", "exited", "home", "proceed", "inbound", "sos", "admin_reset"];
   const WIZARD_GREEN = ["SAFE", "INBOUND"];
-  const WIZARD_OFF = ["STANDBY", "WELCOME"];
+  const WIZARD_OFF = ["STANDBY"];
+  // STANDBY 안의 인사 화면 (터치 1 뒤, C의 wizard.reason = "welcome"). 단계는 STANDBY 그대로다
+  function isGreeting(w) { return !!w && w.step === "STANDBY" && w.reason === "welcome"; }
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
   const RECAP_PREFIX = "/api/recap/";                // contract.py RECAP_PREFIX와 같다
 
@@ -40,14 +42,11 @@
     analyze: { text: "AI 분석 시작", cls: "btn-go" },
     proceed: { text: "차량 번호 입력", cls: "btn-go" },
     exited: { text: "하차했습니다", cls: "btn-go" },
-    recheck: { text: "예, 다시 확인합니다", cls: "btn-go" },
     home: { text: "첫 화면으로", cls: "btn-gray" },
   };
   const WIZARD_LABEL_BY_STEP = {};
   // 버튼 위 안내 (제목이 이미 질문인 단계는 비운다)
-  const WIZARD_PROMPTS = {
-    WELCOME: "화면을 터치하면 잔류인원 감지 AI 분석을 시작합니다",
-  };
+  const GREETING_PROMPT = "화면을 터치하면 잔류인원 감지 AI 분석을 시작합니다";
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
   const ACTION_LOOKS = {
@@ -108,7 +107,7 @@
             !r.photos.every((u) => typeof u === "string" && u.startsWith(RECAP_PREFIX))) return "wizard.recap.photos";
       }
     }
-    if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY/WELCOME";
+    if (s.light === "off" && !(w && WIZARD_OFF.includes(w.step))) return "light off only in wizard STANDBY";
     return null;
   }
 
@@ -196,12 +195,12 @@
     return Promise.race([attempt, timeout]).then((r) => { clearTimeout(timer); return r; });
   }
 
-  // 화면 아무 곳이나 눌렀을 때 보낼 동작: 대기 화면(STANDBY) = start(터치 1), 인사 화면(WELCOME) = analyze(터치 2).
+  // 화면 아무 곳이나 눌렀을 때 보낼 동작: 대기 로고 화면(STANDBY) = start(터치 1), 인사 화면(STANDBY, reason welcome) = analyze(터치 2).
   // { action, token } 또는 null (그 밖의 단계 · 연결 끊김). 단계를 바꾸는 것은 여전히 C다 (동작을 보낼 뿐)
-  const TAP_ACTIONS = { STANDBY: "start", WELCOME: "analyze" };
   function tapAction(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return null;
-    const w = cur.msg.wizard, action = TAP_ACTIONS[w.step];
+    const w = cur.msg.wizard;
+    const action = w.step !== "STANDBY" ? null : (isGreeting(w) ? "analyze" : "start");
     return action && w.actions.includes(action) ? { action: action, token: w.token } : null;
   }
 
@@ -210,8 +209,8 @@
   function layoutOf(cur) {
     const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
     if (!w) return "card";
+    if (isGreeting(w)) return "welcome";
     if (w.step === "STANDBY") return "idle";
-    if (w.step === "WELCOME") return "welcome";
     if (w.step === "ANALYZING") return "loading";
     if (w.step === "INBOUND" && w.actions.includes("inbound")) return "inbound";
     return "card";
@@ -245,14 +244,14 @@
 
   function wizardPrompt(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return "";
-    return WIZARD_PROMPTS[cur.msg.wizard.step] || "";
+    return isGreeting(cur.msg.wizard) ? GREETING_PROMPT : "";
   }
 
 
   // RGB 하차 인원 (C의 hub/exit_count.py, 표시 전용). 모르면(null·없음) 아무것도 쓰지 않는다: "모름"은 0명이 아니다
-  const EXIT_COUNT_STEPS = ["WELCOME", "SAFE", "WARNING", "Q1", "WARN_UNKNOWN", "ALERT", "MANAGER"];
+  const EXIT_COUNT_STEPS = ["SAFE", "WARNING", "Q1", "ALERT", "MANAGER"];   // + STANDBY 인사 화면
   function exitCountText(w) {
-    if (!w || !EXIT_COUNT_STEPS.includes(w.step) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
+    if (!w || !(EXIT_COUNT_STEPS.includes(w.step) || isGreeting(w)) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
     const text = `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
     // 측면이 본 인원 > 하차 인원 (C의 runner._attach_exit_gap): 남은 사람이 있을 수 있음. 같거나 적어도 "모두 내림"은 아니다
     if (Number.isInteger(w.exit_gap) && w.exit_gap >= 1 && w.recap && Number.isInteger(w.recap.count)) {
@@ -524,7 +523,7 @@
     if (key === wizKey) return;
     wizKey = key;
     hideWizardNotice();                              // 화면이 바뀌면 이전 단계의 "전송하지 못했습니다"는 지운다
-    $("wizard").hidden = !w || w.step === "STANDBY" || layoutOf(cur) === "inbound";   // 대기 화면은 화면 전체가 시작 버튼
+    $("wizard").hidden = !w || layoutOf(cur) === "idle" || layoutOf(cur) === "inbound";   // 대기 로고 화면은 화면 전체가 시작 버튼
     if (!w) return;
     $("wizard-prompt").textContent = prompt;
     $("wizard-info").textContent = wizardInfoText(w);
@@ -674,7 +673,7 @@
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_welcome", w: "wizard_analyzing", g: "wizard_welcome_gap",
                            e: "wizard_safe", r: "wizard_inbound", f: "wizard_inbound_go", t: "wizard_warning",
-                           s: "wizard_q1", y: "wizard_warn_unknown", u: "wizard_alert", o: "wizard_manager" };
+                           s: "wizard_q1", u: "wizard_alert", o: "wizard_manager" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;

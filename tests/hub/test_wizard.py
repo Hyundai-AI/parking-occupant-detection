@@ -30,12 +30,10 @@ LIVE = Verdict(K.CHECKING, "no_request", tuple(NodeView(n, True, State.CLEAR, 0,
 
 
 class W:
-    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 WELCOME에서 시작한다."""
+    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 인사 화면(STANDBY, reason welcome)에서 시작한다."""
 
     def __init__(self, standby=False, **cfg):
-        # 확인 불가(WARN_UNKNOWN) 흐름을 시험하려고 기본은 unknown_as_safe=False. 현장 기본(True)은
-        # test_unknown_as_safe_* 에서 따로 시험한다
-        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, "unknown_as_safe": False, **cfg}),
+        self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, **cfg}),
                              TIMEOUT, first_confirm_id=CID)   # 조명 안정 대기는 따로 시험한다 (test_light_settle_*)
         self.t = 0.0
         self.v = self.tick()
@@ -261,7 +259,8 @@ def test_m1_happy_path_standby_welcome_analyze_safe_inbound():
     assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.STANDBY, False, False)
     assert w.v.wizard.actions == ("start",)
     assert w.press("start")
-    assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.WELCOME, True, False)   # 노드는 터치 1에 깨어난다
+    assert (w.step, w.v.wizard.reason, w.fsm.nodes_active, w.fsm.light_on) == (S.STANDBY, "welcome", True, False)   # 노드는 터치 1에 깨어난다
+    assert not w.press("start")                                     # 인사 화면에서 다시 start는 받지 않는다
     assert w.v.wizard.actions == ("analyze",) and w.fsm.confirm_id is None             # 아직 분석 요청 없음
     assert w.press("analyze")
     assert (w.step, w.fsm.light_on, w.fsm.confirm_id) == (S.ANALYZING, True, CID)
@@ -328,7 +327,7 @@ def test_analysis_fault_also_waits_full_three_seconds():
     assert w.step == S.ANALYZING                                     # 확인 불가도 3초 뒤에
     while w.step == S.ANALYZING:
         w.answer(A="fault", B="fault", RGB="fault")
-    assert w.t - start >= 3.0 - 1e-9 and w.step == S.WARN_UNKNOWN
+    assert w.t - start >= 3.0 - 1e-9 and w.step == S.SAFE                # 확인 불가는 통과 (2026-12-05)
 
 
 def test_m3_warning_then_q1_exited_then_pass():
@@ -359,20 +358,6 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
     assert (w.step, w.fsm.evidence_id, w.fsm.nodes_active) == (S.STANDBY, None, False)
 
 
-def test_m5_unknown_then_recheck_and_second_unknown_stays_unknown():
-    w = W()
-    w.analyze(A="fault", B="fault", RGB="fault")
-    assert (w.step, w.v.kind, w.v.wizard.unknown_nodes) == (S.WARN_UNKNOWN, K.UNKNOWN, ("A", "B", "RGB"))
-    assert w.v.wizard.actions == ("recheck", "home") and w.fsm.evidence_id is None
-    assert w.fsm.light_on                                             # 곧 다시 분석: 조명 유지
-    w.press("recheck")
-    assert w.step == S.ANALYZING
-    w.wait(TIMEOUT + 0.4)                                             # 아무도 답하지 않음 -> 확인 불가 2회째
-    assert (w.step, w.v.kind, w.v.wizard.failures) == (S.WARN_UNKNOWN, K.UNKNOWN, 0)   # 관리자 호출 아님 (2026-12-05)
-    w.analyze("recheck", **ALL_EMPTY)                                 # 다시 확인해서 비어 있으면 통과
-    assert w.step == S.SAFE
-
-
 def test_one_camera_fault_others_empty_is_safe_not_unknown():
     # 2026-12-05 팀 결정: 확인 불가가 잦아, 한 대라도 3초 동안 사람을 보지 않았으면 오류 카메라를 빼고 SAFE
     w = W()
@@ -386,55 +371,21 @@ def test_one_camera_fault_others_empty_is_safe_not_unknown():
     assert w.step == S.WARNING
 
 
-def test_detection_then_second_analysis_empty_is_safe_unknown_is_not_alert():
-    # 1차 사람 감지 -> Q1 -> 하차했습니다 -> 2차: 사람 없음이면 SAFE, 확인 불가면 WARN_UNKNOWN (ALERT 아님)
+def test_first_screen_button_goes_to_standby():
     w = W()
-    w.analyze(A="empty", B="occupied", RGB="empty")
-    assert w.step == S.WARNING and w.v.wizard.failures == 1
-    w.wait(3.2)
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    w.wait(3.0)
     assert w.step == S.Q1
-    w.analyze("exited", A="fault", B="fault", RGB="fault")
-    assert (w.step, w.v.wizard.failures) == (S.WARN_UNKNOWN, 1)     # 1차 감지 횟수는 유지
-    w.analyze("recheck", **ALL_EMPTY)
-    assert w.step == S.SAFE and w.v.wizard.failures == 0
-    # 감지 -> 하차했습니다 -> 확인 불가 -> 다시 확인 -> 사람 감지 = 2번째 감지 -> ALERT
-    w = W()
-    w.analyze(A="empty", B="occupied", RGB="empty")
-    w.wait(3.2)
-    w.analyze("exited", A="fault", B="fault", RGB="fault")
-    w.analyze("recheck", A="empty", B="occupied", RGB="empty")
-    assert w.step == S.ALERT
-
-
-def test_unknown_then_recheck_pass():
-    w = W()
-    w.analyze(A="fault", B="fault", RGB="fault")
-    w.analyze("recheck", **ALL_EMPTY)
-    assert w.step == S.SAFE
-
-
-@pytest.mark.parametrize("how", ["q1", "warn_unknown"])
-def test_first_screen_button_goes_to_standby(how):
-    w = W()
-    if how == "q1":
-        w.analyze(A="occupied", B="empty", RGB="empty")
-        w.wait(3.0)
-        assert w.step == S.Q1
-    else:
-        w.analyze(A="fault", B="fault", RGB="fault")
-        assert w.step == S.WARN_UNKNOWN
     assert w.press("home")
     assert (w.step, w.v.wizard.failures, w.fsm.light_on, w.fsm.evidence_id) == (S.STANDBY, 0, False, None)
 
 
-@pytest.mark.parametrize("where", ["welcome", "q1", "warn_unknown"])
+@pytest.mark.parametrize("where", ["welcome", "q1"])
 def test_m7_input_timeout_returns_to_standby(where):
     w = W()
     if where == "q1":
         w.analyze(A="occupied", B="empty", RGB="empty")
         w.wait(3.0)
-    elif where == "warn_unknown":
-        w.analyze(A="fault", B="fault", RGB="fault")
     step = w.step
     w.wait(29.6)
     assert w.step == step
@@ -470,12 +421,15 @@ def test_standby_waits_forever_without_input():
 
 # ---- SOS · 관리자 초기화 ---------------------------------------------------------
 
+GREETING = "greeting"                                               # STANDBY 안의 인사 화면 (터치 1 뒤)
+
+
 def _to(step):
     w = W(standby=True)
     if step == S.STANDBY:
         return w
     w.press("start")
-    if step == S.WELCOME:
+    if step == GREETING:
         return w
     if step == S.ANALYZING:
         w.press("analyze")
@@ -484,9 +438,6 @@ def _to(step):
         w.analyze(**ALL_EMPTY)
         if step == S.INBOUND:
             w.wait(3.0)
-        return w
-    if step == S.WARN_UNKNOWN:
-        w.analyze(A="fault", B="fault", RGB="fault")
         return w
     w.analyze(A="occupied", B="empty", RGB="empty")
     if step in (S.Q1, S.ALERT, S.MANAGER):
@@ -499,7 +450,7 @@ def _to(step):
     return w
 
 
-@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+@pytest.mark.parametrize("step", [GREETING, *[s for s in S if s != S.STANDBY]])
 def test_i8_sos_goes_to_alert_from_every_step_and_never_permits(step):
     w = _to(step)
     assert w.fsm.handle("sos", None, w.t)
@@ -528,7 +479,7 @@ def test_sos_during_inbound_cancels_permit():
     assert w.step == S.ALERT and not w.v.safe
 
 
-@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+@pytest.mark.parametrize("step", [GREETING, *[s for s in S if s != S.STANDBY]])
 def test_admin_reset_from_anywhere(step):
     w = _to(step)
     assert w.fsm.handle("admin_reset", None, w.t)
@@ -539,7 +490,7 @@ def test_admin_reset_from_anywhere(step):
 
 # ---- 안전 불변식 -----------------------------------------------------------------
 
-@pytest.mark.parametrize("step", list(S))
+@pytest.mark.parametrize("step", [GREETING, *S])
 def test_i1_permit_only_after_plate(step):
     w = _to(step)
     assert not w.v.wizard.permit and not w.v.safe
@@ -547,7 +498,7 @@ def test_i1_permit_only_after_plate(step):
     assert (w.v.kind == K.EMPTY) == green
 
 
-@pytest.mark.parametrize("step", [S.WARNING, S.Q1, S.WARN_UNKNOWN, S.ALERT, S.MANAGER])
+@pytest.mark.parametrize("step", [S.WARNING, S.Q1, S.ALERT, S.MANAGER])
 @pytest.mark.parametrize("action", ["start", "analyze", "inbound"])
 def test_i2_no_bypass_from_warning_steps(step, action):
     w = _to(step)
@@ -619,15 +570,6 @@ def test_every_drawn_button_is_accepted_in_its_step(step):
 ])
 def test_plate_format(plate, ok):
     assert valid_plate(plate) is ok
-
-
-def test_pass_gate_veto_counts_as_unknown():
-    w = W()
-    w.fsm.pass_gate = lambda now: "occupant_mismatch"
-    w.analyze(**ALL_EMPTY)
-    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.WARN_UNKNOWN, "occupant_mismatch", 0)
-    w.analyze("recheck", **ALL_EMPTY)
-    assert w.step == S.WARN_UNKNOWN                                   # 통과하지 않고 관리자도 부르지 않음
 
 
 # ---- Aggregator 요청 모드 --------------------------------------------------------
@@ -824,19 +766,16 @@ def test_manager_has_no_evidence():
     assert w.step == S.MANAGER and w.fsm.evidence_id is None                         # 호출 완료: 사진 없음
 
 
-def test_unknown_as_safe_is_the_default():
-    assert WizardConfig().unknown_as_safe is True                   # 현장 기본 (2026-12-05 팀 결정)
-
-
-def test_unknown_as_safe_all_cameras_fault_goes_safe():
-    w = W(unknown_as_safe=True)
+# 확인 불가(fault·무응답·시간 초과)는 통과로 처리한다 (2026-12-05 팀 결정, 시연용 임의 수정)
+def test_unknown_all_cameras_fault_goes_safe():
+    w = W()
     w.analyze(A="fault", B="fault", RGB="fault")
     assert (w.step, w.v.kind, w.v.wizard.reason) == (S.SAFE, K.EMPTY, "confirmed_without_A_B_RGB")
     assert w.v.wizard.failures == 0
 
 
-def test_unknown_as_safe_silent_cameras_go_safe_after_timeout():
-    w = W(unknown_as_safe=True)
+def test_unknown_silent_cameras_go_safe_after_timeout():
+    w = W()
     start = w.t
     w.press("analyze")
     w.wait(TIMEOUT - 0.4)
@@ -846,13 +785,13 @@ def test_unknown_as_safe_silent_cameras_go_safe_after_timeout():
     assert w.t - start > TIMEOUT
 
 
-def test_unknown_as_safe_never_shows_warn_unknown_but_person_still_wins():
-    w = W(unknown_as_safe=True)
+def test_unknown_goes_safe_but_person_still_wins():
+    w = W()
     w.analyze(A="empty", B="occupied", RGB="empty")                  # 1차 감지
     assert w.step == S.WARNING
     w.wait(3.2)
-    w.analyze("exited", A="fault", B="fault", RGB="fault")           # 2차 확인 불가 -> SAFE (WARN_UNKNOWN 아님)
+    w.analyze("exited", A="fault", B="fault", RGB="fault")           # 2차 확인 불가 -> SAFE
     assert (w.step, w.v.wizard.failures) == (S.SAFE, 0)
-    w = W(unknown_as_safe=True)
+    w = W()
     w.analyze(A="fault", B="occupied", RGB="fault")                  # 사람이 보이면 그대로 감지
     assert w.step == S.WARNING

@@ -14,7 +14,7 @@ from psafe.common.config import ConfigError, build_dataclass, read_yaml
 
 @dataclass
 class RecordingConfig:
-    """녹화 초기값 = V2_FINAL_DESIGN.md §5.2 (현장 실측으로 조정)."""
+    """녹화 초기값 (현장 실측으로 조정)."""
     small_side: int = 160            # 움직임 계산용 흑백 축소의 긴 변 (px). 원본 해상도와 무관하게 이 크기 근처로 줄인다
     motion_threshold: float = 2.0    # 연속 두 프레임의 평균 절대 차분(0~255)이 이 값 이상이면 움직임
     tail_s: float = 2.5              # 마지막 움직임 뒤 이 시간 동안은 계속 저장 (멈춘 사람도 추적이 끊기지 않게)
@@ -25,12 +25,12 @@ class RecordingConfig:
     jpeg_quality: int = 80
     max_side: int = 640              # 저장 해상도의 긴 변 (px). 원본이 더 작으면 그대로
     flush_timeout_s: float = 0.5     # 동결 때 인코딩 큐가 빌 때까지 기다리는 최대 시간 (v2-freeze 스레드)
-    freeze_needs_session: bool = False  # True: C가 세션 번호 없이 깨우면 터치로 보지 않는다 (psafe_v3 진입 확인)
+    freeze_needs_session: bool = False  # True: C가 세션 번호 없이 깨우면 터치로 보지 않는다
 
 
 @dataclass
 class AnalysisConfig:
-    """동결 구간 분석. 선별 초기값 = V2_FINAL_DESIGN.md §5.2 (8장 = 시간 4칸 × 칸당 2장)."""
+    """동결 구간 분석. 선별 초기값 (8장 = 시간 4칸 × 칸당 2장)."""
     select_k: int = 8                # 분석할 프레임 수
     select_buckets: int = 4          # 구간을 시간으로 몇 칸으로 나눌지 (한 순간에 몰리지 않게)
     sharpness_weight: float = 0.7    # 점수 = 선명도 순위 × 이 값 + 움직임 순위 × (1 - 이 값)

@@ -1,4 +1,4 @@
-"""의존 방향 고정: psafe_v2 -> psafe 만 허용 (docs/V2_FINAL_DESIGN.md §3 원칙 3)."""
+"""의존 방향 고정: psafe_v2 -> psafe 만 허용."""
 
 import ast
 from pathlib import Path

@@ -1,7 +1,6 @@
-"""C 확장 지점 (기본 없음). 핵심 판정 흐름을 바꾸지 않고 기능 모듈(예: psafe_v3 진입 확인)을 꽂는다.
+"""C 확장 지점 (기본 없음). 핵심 판정 흐름을 바꾸지 않고 기능 모듈을 꽂는다.
 
 Hub.extension이 None이면(기본) Hub.tick은 예전과 같다. 확장은 attach()에서 필요한 훅을 직접 건다:
-    hub.wizard.pass_gate             통과 전 확인 (hub/wizard.py)
     hub.exit_counter.since_override  하차 센 구간 시작 시각 (hub/exit_count.py)
 
 Hub.tick 안에서의 호출 순서 (매 하트비트):

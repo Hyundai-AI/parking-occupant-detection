@@ -1,4 +1,4 @@
-"""확장 훅 (기본 없음): wizard.pass_gate, exit_counter.since_override, Hub.extension, WizardInfo.announce.
+"""확장 훅 (기본 없음): exit_counter.since_override, Hub.extension, WizardInfo.announce.
 기본값에서 예전과 같은지는 기존 테스트 전체가 지킨다. 여기서는 훅을 걸었을 때의 동작만 본다."""
 
 from dataclasses import replace
@@ -11,35 +11,14 @@ from tests.hub.test_exit_count import run
 from tests.hub.test_wizard import ALL_EMPTY, CID, W
 
 
-def test_pass_gate_veto_turns_empty_into_unknown_without_counting_failure():
-    w = W()
-    asked = []
-    w.fsm.pass_gate = lambda now: asked.append(now) or "occupant_mismatch"
-    w.analyze(**ALL_EMPTY)
-    assert asked and w.step == S.WARN_UNKNOWN and w.v.kind == K.UNKNOWN
-    assert w.v.wizard.reason == "occupant_mismatch" and w.v.wizard.failures == 0      # 확인 불가는 실패로 세지 않음
-    w.fsm.pass_gate = lambda now: None                                 # 조건이 풀리면 재분석으로 통과
-    w.press("recheck")
-    assert w.fsm.confirm_id == CID + 1
-    w.wait(3.2, **ALL_EMPTY)
-    assert w.step == S.SAFE and w.v.wizard.failures == 0
-
-
-def test_pass_gate_is_not_asked_when_someone_is_seen():
-    w = W()
-    w.fsm.pass_gate = lambda now: (_ for _ in ()).throw(AssertionError("asked"))
-    w.analyze(A="empty", B="occupied", RGB="empty")
-    assert w.step == S.WARNING
-
-
 def test_since_override_counts_from_given_time():
     c = ExitCounter(["RGB"], window_s=60)
     c.since_override = lambda: 50.0
     got = run(c, [
-        (0, S.STANDBY, 5, 0),
-        (40, S.STANDBY, 6, 0),         # 문 열림(50) 전: 앞 차
-        (55, S.STANDBY, 8, 0),         # 문 열림 뒤 2명
-        (200, S.WELCOME, 8, 0),        # window_s(60)보다 오래 지났지만 그 시각부터 센다
+        (0, False, 5, 0),
+        (40, False, 6, 0),         # 문 열림(50) 전: 앞 차
+        (55, False, 8, 0),         # 문 열림 뒤 2명
+        (200, True, 8, 0),        # window_s(60)보다 오래 지났지만 그 시각부터 센다
     ])
     assert got[-1] == 2
 

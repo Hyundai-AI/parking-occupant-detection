@@ -279,7 +279,7 @@ class Hub:
         return replace(verdict, wizard=replace(verdict.wizard, evidence_id=active, evidence=photos))
 
     def exit_count_now(self, now: float) -> int | None:
-        """이번 하트비트에 받은 보고까지 반영한 RGB 하차 인원 (세션 밖·모르면 None). 확장(pass_gate)이 읽는다."""
+        """이번 하트비트에 받은 보고까지 반영한 RGB 하차 인원 (세션 밖·모르면 None). 확장이 읽는다."""
         if self.exit_counter is None:
             return None
         return self.exit_counter.current(self._tick_latest, now)
@@ -288,7 +288,7 @@ class Hub:
         """RGB 하차 인원을 위저드 정보에 붙인다 (표시 전용). 값이 바뀔 때 로그 한 줄 (현장 기록용)."""
         if self.exit_counter is None or verdict.wizard is None:
             return verdict
-        n = self.exit_counter.step(verdict.wizard.step, latest, now)
+        n = self.exit_counter.step(self.wizard.nodes_active, latest, now)
         if n != self._last_exit_count:
             if verdict.wizard.step not in ADMIN_CALL_STEPS:
                 log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)

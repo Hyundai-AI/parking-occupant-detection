@@ -3,7 +3,7 @@
 RGB 노드의 exit_tracker는 부팅 이후 누적값(exit_total·enter_total)을 Report에 실어 보낸다. C는 그 값이
 바뀔 때마다 (시각, 노드, +퇴장, +재진입) 사건으로 기록하고, 세션마다 이렇게 센다.
 
-    세션     = 위저드가 STANDBY(대기 화면)가 아닌 동안. 대기 화면이면 None (화면에 안 보임)
+    세션     = 노드가 깨어 있는 동안 (위저드 터치 1 뒤 ~ 대기 로고 화면 복귀). 대기 로고 화면이면 None (화면에 안 보임)
     센 구간  = [max(세션 시작(화면 터치) - window_s, 앞 세션이 끝난 시각), 지금]
                사람이 내리는 장면은 터치 전이다. window_s(잠정 120초)는 "내린 뒤 화면을 누르기까지"의 상한.
                대기 화면이 오래 켜져 있던 동안 지나간 사람(오래전 사건)은 빠진다.
@@ -26,7 +26,6 @@ from dataclasses import dataclass
 
 from psafe.common.messages import Report
 from psafe.common.peer import Received
-from psafe.common.verdict import WizardStep
 
 
 @dataclass
@@ -55,7 +54,7 @@ class ExitCounter:
         self.events: list[ExitEvent] = []
         self._anchor: float | None = None      # 세션 시작 시각 (STANDBY를 벗어난 순간)
         self._session_end: float | None = None  # 앞 세션이 끝난 시각 (STANDBY로 돌아온 순간). 그 전은 앞 차량
-        # 센 구간 시작 시각 (확장 훅, 기본 None = 터치 - window_s). 예: psafe_v3는 입구 문이 열린 시각.
+        # 센 구간 시작 시각 (확장 훅, 기본 None = 터치 - window_s). 예: 입구 문이 열린 시각.
         # 값을 주면 window_s 대신 그 시각부터 센다 (앞 세션 끝 이전은 여전히 빼고, 대기 중에도 그 시각 뒤 사건은 남긴다)
         self.since_override: Callable[[], float | None] | None = None
 
@@ -78,11 +77,12 @@ class ExitCounter:
                 self.events.append(ExitEvent(now, n, d_ex, d_en))
             st.boot, st.exit_total, st.enter_total = m.boot, ex, en
 
-    def step(self, step: WizardStep, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
-        """하트비트마다: 기록을 갱신하고 지금 보여 줄 하차 인원(모르면 None)을 돌려준다."""
+    def step(self, active: bool, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
+        """하트비트마다: 기록을 갱신하고 지금 보여 줄 하차 인원(모르면 None)을 돌려준다.
+        active = 세션 중인가 (위저드 nodes_active: 터치 1 뒤부터 대기 로고 화면으로 돌아갈 때까지)."""
         self.observe(latest, now)
         override = self.since_override() if self.since_override is not None else None
-        if step == WizardStep.STANDBY:
+        if not active:
             if self._anchor is not None:
                 self._session_end = now                               # 세션 끝: 여기까지는 이 차량
             self._anchor = None
@@ -96,7 +96,7 @@ class ExitCounter:
 
     def current(self, latest: Mapping[str, Received[Report] | None], now: float) -> int | None:
         """세션 중 '지금' 값 (같은 하트비트에 막 바뀐 누적값까지). 세션 밖이면 None. step과 달리 세션 경계를 바꾸지 않는다.
-        확장(pass_gate)이 검사 결과를 낼 때 읽는다: step은 위저드 다음에 돌므로 한 하트비트 늦다."""
+        확장이 검사 결과를 낼 때 읽는다: step은 위저드 다음에 돌므로 한 하트비트 늦다."""
         self.observe(latest, now)
         if self._anchor is None:
             return None

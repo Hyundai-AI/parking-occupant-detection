@@ -15,7 +15,7 @@ import pytest
 
 from psafe.tools import make_voice
 from psafe.ui.contract import FAILSAFE_VOICE
-from psafe.ui.output_fsm import ANNOUNCE_VOICES, DEFAULT_LOOKS, INBOUND_GO_VOICE
+from psafe.ui.output_fsm import ANNOUNCE_VOICES, DEFAULT_LOOKS, GREETING_LOOK, INBOUND_GO_VOICE
 from psafe.ui.voice import PLAYERS
 
 
@@ -29,16 +29,16 @@ def _sine(path: Path, secs=1.0, rate=22050, channels=1):
 
 
 def test_voice_texts_cover_every_name_the_system_plays():
-    fsm_names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {INBOUND_GO_VOICE}
+    fsm_names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {INBOUND_GO_VOICE, GREETING_LOOK.voice}
     assert set(make_voice.ALL_TEXTS) == fsm_names | {FAILSAFE_VOICE} | set(ANNOUNCE_VOICES)
     assert not set(make_voice.VOICE_TEXTS) & set(make_voice.RECORDED_VOICES)
 
 
 def test_every_voice_file_the_system_plays_is_in_the_repo():
     # D의 aplay가 재생할 단계 음성 파일이 저장소에 있고 재생 가능한 형식인지 (위저드 녹음 파일 포함).
-    # 안내 음성(window_*)은 psafe_v3를 쓸 때 make_voice로 만든다
+    # 안내 음성(window_*)은 필요할 때 make_voice로 만든다
     root = Path(__file__).resolve().parents[2] / "assets" / "voice"
-    names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {FAILSAFE_VOICE, INBOUND_GO_VOICE}
+    names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {FAILSAFE_VOICE, INBOUND_GO_VOICE, GREETING_LOOK.voice}
     for name in names:
         ok, info = make_voice.check_wav(root / f"{name}.wav")
         assert ok, (name, info)

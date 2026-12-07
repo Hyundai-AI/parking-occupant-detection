@@ -34,7 +34,7 @@ def press(fw, action):
 
 def test_empty_car_reaches_safe_then_inbound_permit(fw):
     run(fw, 1.0)
-    assert press(fw, "start").wizard.step == S.WELCOME                   # 대기 화면을 눌러 인사 화면
+    assert press(fw, "start").wizard.reason == "welcome"                 # 대기 화면을 눌러 인사 화면 (단계는 STANDBY)
     v = press(fw, "analyze")
     assert v.wizard.step == S.ANALYZING
     v = run(fw, 2.9)
@@ -67,7 +67,7 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
 @pytest.mark.parametrize("key, reason, early, seconds", [
     ("4", "confirmed_without_A", 2.9, 3.8),                             # A 고장: 3초 뒤 B·RGB로 통과 (2026-12-05)
     ("5", "confirmed_without_RGB", 8.0, 9.0),                           # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 통과
-    ("7", "confirmed_without_A_B_RGB", 2.9, 3.8),                       # 모두 고장도 SAFE (wizard.unknown_as_safe, 현장 기본)
+    ("7", "confirmed_without_A_B_RGB", 2.9, 3.8),                       # 모두 고장도 SAFE (2026-12-05 팀 결정, 시연용)
 ])
 def test_one_bad_camera_still_reaches_safe(fw, key, reason, early, seconds):
     fw.on_key(key)

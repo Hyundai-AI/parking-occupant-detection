@@ -358,7 +358,7 @@ def test_recorder_threaded_freeze_includes_frames_still_encoding():
 
 def test_repo_recording_config_loads_with_design_defaults():
     cfg = load_v2_config(ROOT / "config" / "v2" / "recording.yaml")
-    # 현장 설정은 freeze_needs_session만 기본값과 다르다 (C의 recap 세션 번호 전제, psafe_v3 진입 확인 대비)
+    # 현장 설정은 freeze_needs_session만 기본값과 다르다 (C의 recap 세션 번호 전제)
     assert cfg.recording == RecordingConfig(freeze_needs_session=True)
 
 

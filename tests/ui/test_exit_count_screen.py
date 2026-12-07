@@ -37,7 +37,7 @@ def test_js_shows_exit_count_only_when_known_and_on_session_screens():
       const q1 = {json.dumps(q1)};
       out.valid = S.validate(q1);
       out.q1 = S.exitCountText(q1.wizard);
-      out.standby = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "STANDBY" }}));
+      out.standby = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "STANDBY", reason: "standby" }}));
       out.detecting = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "ANALYZING" }}));
       out.admin_wait = S.exitCountText(Object.assign({{}}, q1.wizard, {{ step: "MANAGER" }}));
       out.unknown = S.exitCountText(Object.assign({{}}, q1.wizard, {{ exit_count: null }}));
@@ -100,7 +100,7 @@ def test_hub_puts_rgb_exit_count_on_the_wizard_after_touch():
     beat(6)                                                           # 차에서 2명 내림 (터치 전)
     assert hub.queue_action("start", hub.wizard.token) is not None   # 화면 터치 (다음 tick에 처리)
     v = beat(6)
-    assert v.wizard.step.value == "WELCOME" and v.wizard.exit_count == 2
+    assert (v.wizard.step.value, v.wizard.reason) == ("STANDBY", "welcome") and v.wizard.exit_count == 2
 
 
 def test_hub_without_exit_nodes_never_sets_exit_count():

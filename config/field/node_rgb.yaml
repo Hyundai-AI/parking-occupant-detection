@@ -11,7 +11,7 @@
 # 하차 계수(exit_tracker): 출입문 쪽에서 사람이 차 문 영역을 떠나 출구선을 넘으면 +1 (C가 "출입문 하차 감지 N명" 표시).
 #    사람이 내리는 순간은 터치 전(대기 화면)이라 link.rest_on_standby: false 로 대기 중에도 추론한다.
 #    ⚠️ exit_origin_roi·exit_line·exit_axis·exit_direction 은 임시값: 설치 후 RGB 화면을 보고 반드시 채운다
-#       (python -m psafe.tools.exitcheck, docs/RGB_EXIT_COUNT.md)
+#       (python -m psafe.tools.exitcheck)
 
 source:
   name: picamera2

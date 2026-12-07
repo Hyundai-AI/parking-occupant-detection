@@ -64,10 +64,10 @@ def sample_messages() -> dict[str, StateMessage]:
         "rgb_lost": _msg(VerdictKind.UNKNOWN, "RGB_timeout", (*clear[:2], _node("RGB", None)), 105),
         # ---- 터치 위저드 (docs/SCENARIOS.md) ----
         "wizard_standby": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "standby", standby, 200, ("start",)),
-        "wizard_welcome": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 201, ("analyze",),
+        "wizard_welcome": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "welcome", clear, 201, ("analyze",),
                                   exit_count=2),                     # RGB 하차 인원 표시 예시 ("출입문 하차 감지 2명")
-        # 측면이 본 인원(3) > RGB 하차 인원(2): 남은 사람이 있을 수 있음 (참고 경고, docs/SIDE_EXIT_COMPARE.md)
-        "wizard_welcome_gap": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 202, ("analyze",),
+        # 측면이 본 인원(3) > RGB 하차 인원(2): 남은 사람이 있을 수 있음 (참고 경고)
+        "wizard_welcome_gap": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "welcome", clear, 202, ("analyze",),
                                       exit_count=2, recap=(3, ("b0/0/A/0",)), exit_gap=1),
         "wizard_analyzing": _wizard(WizardStep.ANALYZING, VerdictKind.CHECKING, "analyzing", clear, 203),
         "wizard_safe": _wizard(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed", clear, 204, ("proceed",)),
@@ -78,9 +78,6 @@ def sample_messages() -> dict[str, StateMessage]:
                                   failures=1, occupied=("B",)),
         "wizard_q1": _wizard(WizardStep.Q1, VerdictKind.OCCUPIED, "person_B", person_b, 208, ("exited", "home"),
                              failures=1, occupied=("B",)),
-        "wizard_warn_unknown": _wizard(WizardStep.WARN_UNKNOWN, VerdictKind.UNKNOWN, "confirm_timeout",
-                                       (_node("A", None), *clear[1:]), 209, ("recheck", "home"),
-                                       failures=1, unknown=("A",)),
         "wizard_alert": _wizard(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", person_b, 210,
                                 failures=2, occupied=("B",)),
         "wizard_manager": _wizard(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager", person_b, 211,

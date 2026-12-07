@@ -1,4 +1,4 @@
-"""하차 장면 녹화 (docs/V2_FINAL_DESIGN.md §5).
+"""하차 장면 녹화.
 
     motion.py   축소 흑백 프레임 차분으로 "저장할 프레임"을 고른다 (순수 로직)
     buffer.py   JPEG 프레임을 시간 창 안에서만 보관하는 RAM 버퍼

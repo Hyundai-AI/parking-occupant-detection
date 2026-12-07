@@ -39,7 +39,7 @@
 | 차량 내부 인원 감지 | 구현 | NoIR A·B의 사람 검출 결과를 C에서 종합합니다. 좌석별 가시성과 감지 성능은 검증 항목입니다. |
 | 상태 표시 및 경보 | 구현 | D가 C의 SSE 상태를 받아 화면·음성·신호등으로 출력합니다. |
 | 위저드 버튼·상태 표시 | 구현됨(PR #33) | `web/screen/app.js`의 `renderWizard()`·`requestWizard()`가 C의 버튼 목록을 그리고 입력을 전달합니다. |
-| 확인 불가 안내·관리자 호출 상태 | 구현됨(PR #33) | `ui/output_fsm.py`의 `DEFAULT_LOOKS`가 확인 불가 시 다시 확인할지 묻습니다. `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도에서 `ALERT`(관리자 호출중, 시연용) → `MANAGER` → `STANDBY`로 전환합니다. 알림·기록은 남기지 않습니다. |
+| 관리자 호출 상태 | 구현됨(PR #33) | `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼 또는 2차 검사에서도 사람이 검출되면 `ALERT`(관리자 호출중, 시연용) → `MANAGER` → `STANDBY`로 전환합니다. 알림·기록은 남기지 않습니다. 확인 불가(카메라 고장·무응답)는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](./docs/FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). |
 | 감지 근거 사진 | 구현 | 사람을 감지한 카메라가 감지 박스만 잘라 C로 보내고, 화면이 카메라 이름과 함께 표시합니다. 사진은 C 메모리에만 두고 다음 검사·처음 화면에서 지웁니다([COMM_PROTOCOL.md §9.3](docs/COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http)). |
 | 외부 관리자 알림 | 구현 전 | 실제 관리실 알림은 후속 항목입니다. |
 
@@ -139,7 +139,7 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 
 차량 내부에 남은 인원의 대응에 의존하지 않도록 이용자용 디스플레이는 차량 외부에 설치합니다. 큰 글씨와 높은 명암 대비를 적용합니다. 상태 카드는 위저드 단계에 맞춰 표시합니다. 현재 도움말에는 자동 모드의 색·상태 설명과 선팅 안내가 남아 있습니다.
 
-위저드는 대기 화면(`STANDBY`)에서 시작합니다. 한 번 누르면 인사(`WELCOME`), 한 번 더 누르면 조명을 켜고 0.5초 뒤 카메라 3대가 3초 동안 분석합니다(`ANALYZING`). 사람이 없으면 초록 `SAFE` 뒤 차량 번호를 입력하고(`INBOUND`), 이때만 모의 운행 허가를 냅니다. 사람이 감지되면 빨강 `WARNING`(근거 사진) → `Q1` ‘사람이 전부 하차했나요?’로 묻고, 다시 감지되면 `ALERT`(관리자 호출, 시연용)로 갑니다. [화면과 버튼](./docs/UI_SCREEN.md#5-검사-회차-화면과-버튼)
+위저드는 대기 화면(`STANDBY`)에서 시작합니다. 한 번 누르면 같은 화면에서 인사 안내, 한 번 더 누르면 조명을 켜고 0.5초 뒤 카메라 3대가 3초 동안 분석합니다(`ANALYZING`). 사람이 없으면 초록 `SAFE` 뒤 차량 번호를 입력하고(`INBOUND`), 이때만 모의 운행 허가를 냅니다. 사람이 감지되면 빨강 `WARNING`(근거 사진) → `Q1` ‘사람이 전부 하차했나요?’로 묻고, 다시 감지되면 `ALERT`(관리자 호출, 시연용)로 갑니다. [화면과 버튼](./docs/UI_SCREEN.md#5-검사-회차-화면과-버튼)
 
 > 운행 제한은 모의 인터록을 기준으로 개발합니다. 실제 설비 연동에는 제조사 협의 및 별도 안전성 검증이 필요합니다.
 
@@ -169,15 +169,14 @@ Raspberry Pi 4와 고사양 PC에서 동일한 모델과 입력 데이터를 사
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력·관리자 알림, **코드 폴더 구조와 Pi별 설치·배포 규칙**, 아직 정하지 않은 항목, 알려진 약점과 위험 |
-| [docs/CODE_STATUS.md](./docs/CODE_STATUS.md) | 코드 상태: psafe(핵심) · psafe_v2(하차 장면 녹화·분석) · psafe_v3(진입 확인)의 역할, 실행, 설정, 한계 |
-| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 터치 위저드(2026-12-04 흐름), v2 동결 트리거, v3 진입 확인, 기존 DEC-012 사이클 |
+| [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 1204 최종 state 8단계 흐름, 시연용 임의 수정, v2 동결 트리거, 위저드 아래의 상태 기계 사슬 |
 | [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 위저드 흐름, 안전 불변식, 엣지 케이스 및 현장 시험 기준 |
 | [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | SSE 상태 JSON v1, 위저드 화면과 버튼 규격 |
 | [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 프로토콜 v3 기준 r7, Wi-Fi 실측, 위저드 POST API 및 후속 통신 제안 |
 | [docs/EXPERIMENTS.md](./docs/EXPERIMENTS.md) | 엣지 케이스와 실험 기록: Pi 4 추론 성능, ESP32 워치독, 보드 간 통신(UDP 채택, Wi-Fi 지연) |
+| [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | 트러블슈팅 기록: v1 → v2 흐름, 문제별 접근·결과·대안 |
 | [deploy/pi_d/README.md](./deploy/pi_d/README.md) | 출력 Pi(D) 실행: 화면 · 음성 · 신호등 LED 동시 출력, 배선, 실기 시험 방법 |
 | [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
-| [docs/dataset_v2_2026-11-30/README.md](./docs/dataset_v2_2026-11-30/README.md) | 합성 데이터셋 v2: 승하차장·카메라·선팅 설정, 클래스, 학습용/확인불가 분리, 파일 구조 |
 | [comm_data/README.md](./comm_data/README.md) | 보드 연결, 통신 비교 및 진단용 카메라 전송 자료 |
 
 ---

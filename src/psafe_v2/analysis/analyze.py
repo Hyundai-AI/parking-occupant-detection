@@ -1,4 +1,4 @@
-"""동결 구간 분석: 선별 -> JPEG 디코딩 -> YOLO -> ROI 안 사람 수 · 최소 인원 · 사진 (V2_FINAL_DESIGN §5 · §5.3).
+"""동결 구간 분석: 선별 -> JPEG 디코딩 -> YOLO -> ROI 안 사람 수 · 최소 인원 · 사진.
 
 판정 규칙은 psafe와 같다: 사람 = cls "person"이고 신뢰도 >= person_conf_low이고 ROI에 닿는 박스
 (psafe.node.evidence.pick_persons, FSM과 같은 기준). 그래서 "녹화 분석이 본 사람"과 "실시간 검사가 본 사람"이
