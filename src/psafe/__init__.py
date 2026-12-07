@@ -5,7 +5,7 @@
     hub/     Pi C 판정
     ui/      Pi C 출력
 
-구조와 규칙: docs/ARCHITECTURE.md §7
+구조와 규칙: docs/ARCHITECTURE.md §6
 """
 
 __version__ = "0.1.0"

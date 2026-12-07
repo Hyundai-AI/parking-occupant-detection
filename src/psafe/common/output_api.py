@@ -40,7 +40,7 @@ class VerdictOutput(ABC):
     show()   하트비트마다(200 ms) 호출된다. 바뀔 때만이 아니다. 가볍고 막히면 안 된다.
     poll()   선택. 메인 스레드에서 호출된다 (GUI용). False = 종료 요청.
 
-    hub는 이 틀과 등록부(VERDICT_OUTPUTS)만 알고, 구현체는 ui에 있다 (docs/ARCHITECTURE.md §7.2).
+    hub는 이 틀과 등록부(VERDICT_OUTPUTS)만 알고, 구현체는 ui에 있다 (docs/ARCHITECTURE.md §6.2).
     """
 
     def open(self) -> None: ...

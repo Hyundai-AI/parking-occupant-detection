@@ -236,7 +236,7 @@ def test_voice_sink_plays_on_seq_change_and_once_on_loss():
 
 
 def test_voice_sink_replays_first_voice_after_reconnect():
-    """C 재시작 후 voice.seq가 1부터 다시 시작해도 on_reconnect() 뒤 첫 음성을 놓치지 않는다 (FSM_FLOW §5-6)."""
+    """C 재시작 후 voice.seq가 1부터 다시 시작해도 on_reconnect() 뒤 첫 음성을 놓치지 않는다."""
     sink = VoiceSink(player="log")
     sink.render(msg(voice=Voice("occupied", 1)), "ok")
     sink.on_reconnect()

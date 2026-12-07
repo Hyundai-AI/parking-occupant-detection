@@ -7,7 +7,7 @@ name = "psafe"
 version = "0.1.0"
 description = "기계식 주차장 차량 내 잔류 인원 감지 시스템 (Pi 5대: 카메라 노드 3 + 판정 허브 1 + 출력 1)"
 requires-python = ">=3.11"
-# 기본 의존성 = common이 쓰는 것만. 역할별 라이브러리는 아래 그룹으로 나눈다 (docs/ARCHITECTURE.md §7.3)
+# 기본 의존성 = common이 쓰는 것만. 역할별 라이브러리는 아래 그룹으로 나눈다 (docs/ARCHITECTURE.md §6.3)
 dependencies = [
     "numpy",
     "pyyaml",

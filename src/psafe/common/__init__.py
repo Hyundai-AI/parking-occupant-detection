@@ -1,4 +1,4 @@
-"""모든 Pi가 함께 쓰는 코드 (docs/ARCHITECTURE.md §7).
+"""모든 Pi가 함께 쓰는 코드 (docs/ARCHITECTURE.md §6).
 
     packets.py    프레임·검출·판단 자료형, 카메라 Pi 상태(State)
     clock.py      시계 (실제 시계, 시험용 가짜 시계)

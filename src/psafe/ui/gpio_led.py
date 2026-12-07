@@ -19,7 +19,7 @@ D는 판정하지 않는다. C가 보낸 signal.light(green/yellow/red/off)를 �
 알려진 약점: 프로세스가 강제로 죽으면(kill -9, 전원) 마지막 핀 상태가 남을 수 있다.
 같은 Pi의 GPIO에는 별도 칩의 워치독 같은 보호가 없다. 실행기
 (deploy/pi_d/output_runner.py)가 출력 프로그램이 죽으면 다시 띄울 때까지 빨강을 켜 두어 줄이지만,
-Pi 자체가 멈추면 막을 수 없다 (모의 인터록 프로토타입의 한계. ARCHITECTURE §10에 기록).
+Pi 자체가 멈추면 막을 수 없다 (모의 인터록 프로토타입의 한계).
 """
 
 import logging
