@@ -9,32 +9,32 @@
 
 ---
 
-## 1. 전체 구성: Pi 5대
+## 1. 전체 구성: Pi 4대
 
 ```
  [Pi A·B] NoIR 차량 내부 ◀── UDP ──▶ [Pi C] 판정 ── HTTP SSE ──▶ [Pi D] 화면·음성·신호등
                                      [Pi C]      ◀─ HTTP POST ── [Pi D] 위저드 버튼
- [Pi RGB] 외부 사람 감지      ◀── UDP ──▶ [Pi C]
 ```
 
 | 보드 | 카메라 | 하는 일 | 연결 | 설정 파일 |
 |---|---|---|---|---|
 | Pi A | NoIR | 차량 내부 인원 감지 → C에 보고 | Wi-Fi | `config/field/node_a.yaml` |
 | Pi B | NoIR | 차량 내부 인원 감지 → C에 보고 | Wi-Fi | `config/field/node_b.yaml` |
-| Pi RGB | RGB | 외부·출입문 쪽 사람 감지 → C에 보고. 현장 위저드에서 필수 검사 노드로 참여. 역할 최종 확정은 팀 결정 | Wi-Fi | `config/field/node_rgb.yaml` |
 | Pi C | 없음 | 위저드 단계 관리, 검사 결과 종합, SSE 상태 제공 | Wi-Fi | `config/field/hub_c.yaml` |
 | Pi D | 없음 | C 상태를 화면·음성·신호등으로 출력하고 이용자 입력 전달 | 미정 | `deploy/pi_d/app_kiosk.py` |
 
-- **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7). 현장 실행 전에 `config/field/`의 IP 자리표시자를 채웁니다. 루트 `config/`의 A·B·C 설정은 로컬 시험용입니다.
+- **RGB Pi는 쓰지 않습니다.** 12/05 현장 시험 뒤 팀 결정으로 뺐습니다(2026-12-07). 판정은 A·B의 실시간 YOLO만으로 하고, 하차 인원을 셀 필요가 없어졌기 때문입니다. RGB용 코드(`node/exit_tracker.py`, `hub/exit_count.py`, DEC-012 `hub/cycle.py`)는 남아 있지만 현장 설정에서 쓰지 않습니다.
+
+- **4대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7). 현장 실행 전에 `config/field/`의 IP 자리표시자를 채웁니다. 루트 `config/`의 A·B·C 설정은 로컬 시험용입니다.
   ```
-  python -m psafe --config config/field/node_a.yaml    # Pi A (Pi B·RGB는 위 표의 설정 사용)
+  python -m psafe --config config/field/node_a.yaml    # Pi A (Pi B는 node_b.yaml)
   python -m psafe --config config/field/hub_c.yaml     # Pi C
   python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080  # Pi D
   ```
-  현장에서는 위를 한 번에 하는 `deploy/run.sh <a|b|rgb|c|d>`를 쓴다(코드 받기 → 카메라 설정의 C 주소 채우기 → 가상환경 찾기 → 실행). 보드마다 한 번 `deploy/run.sh <역할> --install`로 별칭을 등록하면 이후에는 `psafe`만 친다. C 주소는 `PSAFE_C_IP`(기본 192.168.20.42), 가상환경은 `PSAFE_VENV`로 바꾼다.
-- 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v4, 최대 640 B**)를 주고받습니다. 이전 버전 메시지는 `bad_version`으로 거부되므로 5대를 같은 커밋으로 업데이트합니다(§7.2).
+  현장에서는 위를 한 번에 하는 `deploy/run.sh <a|b|c|d>`를 쓴다(코드 받기 → 카메라 설정의 C 주소 채우기 → 가상환경 찾기 → 실행). 보드마다 한 번 `deploy/run.sh <역할> --install`로 별칭을 등록하면 이후에는 `psafe`만 친다. C 주소는 `PSAFE_C_IP`(기본 192.168.20.42), 가상환경은 `PSAFE_VENV`로 바꾼다.
+- 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v4, 최대 640 B**)를 주고받습니다. 이전 버전 메시지는 `bad_version`으로 거부되므로 4대를 같은 커밋으로 업데이트합니다(§7.2).
 - C → D는 HTTP(SSE)로 "보여 줄 상태"를 보냅니다(§5, [UI_SCREEN.md](UI_SCREEN.md)).
-- A·B·RGB·C는 같은 Wi-Fi에 연결합니다. D의 고정 설치 연결 방식은 미정입니다. D → C의 위저드 요청은 HTTP POST를 씁니다(§5).
+- A·B·C는 같은 Wi-Fi에 연결합니다. D의 고정 설치 연결 방식은 미정입니다. D → C의 위저드 요청은 HTTP POST를 씁니다(§5).
 - 카메라 Pi와 C가 모두 무선이므로 **모든 보고가 Wi-Fi 구간을 지나고, 차 안 카메라(A·B) 보고도 예외가 아닙니다.** 보고 하나가 공유기를 거쳐 무선 구간을 두 번 지나므로 지연과 끊김이 더 커질 수 있습니다. [실험(EXP-012)](EXPERIMENTS.md)에서 Wi-Fi는 지연 기준을 통과하지 못했습니다(수신 공백 최대 약 400 ms, 무응답 기준 500 ms). 보고가 늦으면 안전한 쪽(확인 불가)으로 가지만, 너무 자주 그러면 빈 차도 막힙니다. 대응은 §9에서 정합니다.
 
 ---
@@ -153,7 +153,7 @@
 
 | 상태 | 기능 | 코드·동작 |
 |---|---|---|
-| 구현됨(PR #33) | 검사 시작·재검사 | `hub/runner.py`의 `Hub.__init__()`은 위저드 사용 시 자동 재확인을 끕니다. `WizardFSM._start_inspection()`은 버튼 입력(`analyze`·`exited`)에 따라 새 `confirm_id`를 만들고 `Inspection.step()`은 A·B·RGB의 동일 번호 응답을 검사합니다. |
+| 구현됨(PR #33) | 검사 시작·재검사 | `hub/runner.py`의 `Hub.__init__()`은 위저드 사용 시 자동 재확인을 끕니다. `WizardFSM._start_inspection()`은 버튼 입력(`analyze`·`exited`)에 따라 새 `confirm_id`를 만들고 `Inspection.step()`은 A·B의 동일 번호 응답을 검사합니다. |
 | 구현됨(PR #33) | 검사 결과·출력 | `WizardFSM.step()`·`handle()`이 분석 결과를 유지하고 차량 번호 입력, 입력 제한 시간(무조작 시 `STANDBY`), 안내 유지 시간을 처리합니다. `Inspection`은 `analysis_s`(3초)가 지나야 통과(EMPTY)를 냅니다. `ui/output_fsm.py`의 `OutputFsm.step()`과 `common/verdict.py`의 `Verdict.safe`는 위저드에서 번호 입력 뒤 `INBOUND`일 때만 모의 허가를 냅니다. |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증·재진입 감지 | 번호 입력 시 근거를 다시 확인하지 않습니다. `SAFE`·`INBOUND` 중 재진입은 판정에 반영하지 않습니다(DEC-013). |
 
@@ -170,11 +170,11 @@
 ```
 src/psafe/
 ├─ common/    모든 Pi 공통: 메시지 형식, 보드 간 통신(UDP), 시계, 설정, 판정 종류
-├─ node/      Pi A·B·RGB: 영상 입력 → 카메라 상태 검사 → YOLO → 내 판단(FSM) → C로 보고
+├─ node/      Pi A·B: 영상 입력 → 카메라 상태 검사 → YOLO → 내 판단(FSM) → C로 보고
 ├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차 · cycle 자동 사이클
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 └─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report
-config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·RGB·C 설정
+config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
 deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
@@ -184,8 +184,8 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 
 | 폴더 | 들어가는 것 | 도는 곳 |
 |---|---|---|
-| `common/` | 메시지 형식(Report·Control), UDP 전송, 시계, 설정 읽기, 판정 종류(EMPTY/OCCUPIED/CHECKING/UNKNOWN), 출력 틀(Output·VerdictOutput) | 5대 모두 |
-| `node/` | Source, Detector(ONNX), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B·RGB |
+| `common/` | 메시지 형식(Report·Control), UDP 전송, 시계, 설정 읽기, 판정 종류(EMPTY/OCCUPIED/CHECKING/UNKNOWN), 출력 틀(Output·VerdictOutput) | 4대 모두 |
+| `node/` | Source, Detector(ONNX), Health, FSM, 검사·자동 재확인 응답, 보고 송신 | Pi A·B |
 | `hub/` | 노드 수신 관리, 신선도 검사, 종합(`aggregator.py`), 위저드(`wizard.py`), 자동 사이클(`cycle.py`), 판정 주기 실행 | Pi C |
 | `ui/` | 판정 콘솔, 출력 상태 서버 (Pi C) / 신호등(GPIO LED), 음성 (Pi D) | Pi C · D |
 
@@ -200,15 +200,15 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 1. **`node`와 `hub`·`ui`는 서로 import하지 않습니다.** 양쪽에 필요한 것은 `common`으로 옮깁니다.
 2. **메시지 형식은 `common`에만 둡니다.** 보내는 쪽(node)과 받는 쪽(hub)이 반드시 같은 코드를 써야 하기 때문입니다. 복사본을 만들지 않습니다.
 3. **`hub`는 `ui`를 import하지 않습니다.** hub는 `common`의 출력 틀(`VerdictOutput`)과 등록부만 알고, 설정 파일에 적힌 이름으로 출력을 만듭니다. 구현체는 `ui`가 등록합니다. 그래서 화면·음성 같은 출력을 추가하거나 바꿔도 판정 코드는 그대로입니다.
-4. **`common`을 바꾸면 5대 모두 영향을 받습니다.** 테스트를 통과한 뒤 5대를 같은 커밋으로 한꺼번에 업데이트합니다.
+4. **`common`을 바꾸면 4대 모두 영향을 받습니다.** 테스트를 통과한 뒤 4대를 같은 커밋으로 한꺼번에 업데이트합니다.
 
 ### 7.3 각 Pi가 받는 것: 코드는 통째로, 설치는 역할별로
 
-5대 모두 **같은 레포를 통째로 받고(`git clone`), 설치할 때 자기 역할에 필요한 것만** 설치합니다. 어떤 역할로 돌지는 실행할 때 주는 설정 파일이 정합니다.
+4대 모두 **같은 레포를 통째로 받고(`git clone`), 설치할 때 자기 역할에 필요한 것만** 설치합니다. 어떤 역할로 돌지는 실행할 때 주는 설정 파일이 정합니다.
 
 | 보드 | 실제로 쓰는 코드 | 설치 | 실행 |
 |---|---|---|---|
-| Pi A · B · RGB | `common` + `node` | `pip install -e ".[node]"` | `python -m psafe --config config/field/node_a.yaml` (A 예시. B·RGB는 §1의 해당 설정 사용) |
+| Pi A · B | `common` + `node` | `pip install -e ".[node]"` | `python -m psafe --config config/field/node_a.yaml` (A 예시. B는 `node_b.yaml`) |
 | Pi C | `common` + `hub` + `ui` | `pip install -e ".[hub]"` | `python -m psafe --config config/field/hub_c.yaml` |
 | Pi D | `common` + `ui` | `pip install -e ".[ui]"` | `python3 deploy/pi_d/app_kiosk.py --server http://<C>:8080` (화면 + 음성·신호등 출력 프로그램을 함께 띄움) |
 | 개발 PC · CI | 전부 | `pip install -e ".[dev,node,hub,ui]"` | 테스트 · 시뮬레이션 |
@@ -226,13 +226,13 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 
 **폴더 일부만 받지(sparse checkout) 않는 이유**
 - `common`은 어차피 모든 Pi에 필요합니다.
-- 5대가 **같은 커밋**인지 `git rev-parse --short HEAD` 한 줄로 확인할 수 있어야 합니다. 일부만 받으면 이 확인이 어려워집니다.
+- 4대가 **같은 커밋**인지 `git rev-parse --short HEAD` 한 줄로 확인할 수 있어야 합니다. 일부만 받으면 이 확인이 어려워집니다.
 - 받지 않은 폴더의 코드는 import되지 않으므로 실행에 영향이 없습니다. 차이는 설치되는 라이브러리뿐이고, 그건 설치 그룹으로 나눕니다.
 
 ### 7.4 배포 순서
 
 1. 개발 PC에서 테스트 통과(CI 초록불) 후 main에 머지
-2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 5대가 같은 커밋인지 확인
+2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 4대가 같은 커밋인지 확인
 3. 설치 그룹이 바뀌었으면 위 표의 설치 명령을 다시 실행
 4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md)를 봅니다.
 
@@ -265,8 +265,8 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | # | 항목 | 현재 의견 |
 |---|---|---|
 | 0 | Wi-Fi 구간 대응 | 절전 끔 장시간 재측정. 현장 무응답 기준 2500 ms와 대기용 별도 기준 검토 |
-| 1 | RGB 역할과 판정 참여 | 현재 설정은 외부 사람 감지와 필수 검사 참여입니다. 외부 ROI·검출 성능을 확인한 뒤 팀에서 최종 역할을 결정합니다(SCENARIOS E15). |
-| 2 | RGB 보고 지연·단절 처리 | 위저드 검사 중 RGB의 응답이 제한 내 없으면 다른 노드의 감지가 없는 한 확인 불가입니다. MCU 감시 대상 확대는 검토 중입니다(DEC-011). |
+| 1 | ~~RGB 역할과 판정 참여~~ | **종료(2026-12-07):** 12/05 현장 시험 뒤 RGB Pi를 뺐습니다(§1). |
+| 2 | ~~RGB 보고 지연·단절 처리~~ | **종료(2026-12-07):** RGB Pi를 빼서 해당 없음. |
 | 3 | 차량 내부 가시성 | 선팅·가림을 확인 불가로 보내는 `visibility_ok` 기준 미확정 (유리창 개방 절차는 2026-12-02 삭제) |
 | 4 | 탐지와 재검사 시간 | 현장 설정의 검사 제한과 연속 실패 한도는 잠정값입니다. 실기 소요 시간과 오탐률을 측정합니다. [SCENARIOS.md §5~6](SCENARIOS.md#5-수치) |
 | 5 | Q2와 회차 종료 | 이용자 이탈 감지와 실제 설비 인계 시점은 팀 검토 항목입니다. |
@@ -298,5 +298,5 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 | E-30 | 카메라 첫 시작 실패 | `fps capture 0`, `FAULT(no_frame)`. A에서는 종료 뒤 UDP 포트 점유도 관찰 | C가 확인 불가로 차단. 수동 노드 재시작으로 복구 | 커널 로그·포트 확인 후 재시작. 자동 복구 정책 검토 | 미조치 |
 | E-31 | C 시험 서비스 포트 충돌 | `exitguard-c.service`와 실기 허브가 UDP 5005·TCP 8080 사용 | 실기 전에 시험 서비스 중지 | 재부팅 후 비활성 상태 확인 | 재부팅 후 상태 (미확인) |
 | E-32 | Wi-Fi 지연이 여러 노드에 동시에 발생 | DEC-012 실기에서 유실 0에도 수신 간격 최대 887 ms, 세 노드에 `stale`·`timeout` | 위저드 검사 중 유효 응답이 부족하면 확인 불가 | 절전 끔 장시간 재측정 | 혼잡·절전의 개별 영향 (미확인) |
-| E-33 | DEC-012 RGB 퇴장 집계 누락 | 문 영역과 검출 박스 하단 중앙점이 어긋날 가능성. 오전 6회 중 순퇴장 집계 1회 | 교차검증 미충족 시 사이클 완료 차단 | 현장 위저드는 RGB를 사람 감지에 사용(§1) | 각 요인의 기여도 (미확인) |
+| E-33 | DEC-012 RGB 퇴장 집계 누락 | 문 영역과 검출 박스 하단 중앙점이 어긋날 가능성. 오전 6회 중 순퇴장 집계 1회 | 교차검증 미충족 시 사이클 완료 차단 | RGB Pi 제외로 종료(2026-12-07, §1) | 각 요인의 기여도 (미확인) |
 | E-34 | 모델 입력 여백 | 4:3 영상의 256×640 letterbox 입력 중 약 47%가 여백 | EXP-014에서 입력 조건 기록 | 입력 비율 변경 시 속도·검출률 비교 | 팀 결정 필요 |
