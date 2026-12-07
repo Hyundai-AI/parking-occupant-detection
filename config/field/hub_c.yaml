@@ -27,7 +27,7 @@ hub:
     max_retries: 2                 # 사람 감지로 끝난 분석 2회째에 ALERT (1차 경고 뒤 재분석 1회)
     analysis_s: 3.0                # 3초를 다 채운 뒤 결과를 낸다. 한 번이라도 사람을 보면 감지 (confirm_timeout_s보다 짧아야 함)
     voice_dir: assets/voice        # 단계 음성(D와 같은 파일). 자동 전환은 그 단계 음성이 끝난 뒤에
-    light_settle_s: 0.5            # 잠정. ANALYZING 진입(조명 켬) 0.5초 뒤부터 3초 분석을 센다
+    light_settle_s: 0.5            # 잠정. 적외선 조명이 켜진 뒤(ESP32 답) 0.5초 뒤부터 3초 분석을 센다
     input_timeout_s: 30.0          # 잠정. STANDBY 인사 화면·Q1 무조작 30초 -> STANDBY
     inbound_timeout_s: 60.0        # 잠정. 차량 번호 입력 무조작 60초 -> STANDBY (허가 없음)
     notice_s: 3.0                  # SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY 자동 전환 시간 (단계 음성이 더 길면 음성 길이)
@@ -38,6 +38,15 @@ hub:
   # C의 수신 코드와 화면 필드(wizard.recap·exit_gap)는 남아 있으나 보내는 노드가 없다
   recap:
     enabled: false
+  # 적외선 조명 (ESP32, HTTP. hub/light.py, 펌웨어 deploy/esp32_ir_light/). ANALYZING에 들어가면 켜고, 결과(SAFE·경고·호출)가
+  # 나오면 끈다. ESP32가 confirm_timeout_s 안에 켜졌다고 답하지 않으면 분석하지 않고 STANDBY로 돌아가
+  # D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄운다.
+  # url: null = 조명 장치 없음 (예전처럼 바로 분석). ESP32를 붙이면 그 IP를 넣는다 (예: http://192.168.20.50)
+  light:
+    url: null
+    confirm_timeout_s: 10.0        # 켜짐 답을 기다리는 최대 시간
+    request_timeout_s: 2.0         # HTTP 요청 1회의 응답 대기 (넘으면 끊고 0.5초 뒤 다시 보냄)
+    retry_s: 0.5                   # 실패하면 이 간격으로 다시 보냄
 
 outputs:
   - name: console

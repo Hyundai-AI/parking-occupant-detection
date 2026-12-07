@@ -242,6 +242,11 @@
       : { ok: true, pill: "TOWER SYSTEM READY", text: "정상 가동 중" };
   }
 
+  // 적외선 조명(ESP32)이 켜지지 않아 분석하지 못하고 대기로 돌아왔을 때 (C의 wizard.reason = "light_failed", 2026-12-07).
+  // 대기 화면에 점검 배너를 띄운다. 다음 터치(start)나 관리자 초기화로 reason이 바뀌면 사라진다
+  const LIGHT_FAILED_TEXT = "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!";
+  function lightFailed(w) { return !!w && w.step === "STANDBY" && w.reason === "light_failed"; }
+
   function wizardPrompt(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return "";
     return isGreeting(cur.msg.wizard) ? GREETING_PROMPT : "";
@@ -289,7 +294,7 @@
 
   const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, tapAction,
                 validPlate, plateKeyAllowed, PLATE_LETTERS, sosResultTrack,
-                layoutOf, idleHealth, wizardPrompt, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+                layoutOf, idleHealth, wizardPrompt, lightFailed, LIGHT_FAILED_TEXT, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -423,10 +428,13 @@
     renderInbound();
     if (layout === "idle") {
       const h = idleHealth(cur.msg);
+      const lf = lightFailed(cur.msg.wizard);
       $("idle-title").textContent = title;           // C의 display.title ("멈춰 시스템")
       $("idle-hint-text").textContent = message.replace(/[.。]$/, "");
-      $("idle-pill").classList.toggle("warn", !h.ok);
-      $("idle-pill-text").textContent = h.pill;
+      $("idle-alert").hidden = !lf;
+      $("idle-alert-text").textContent = LIGHT_FAILED_TEXT;
+      $("idle-pill").classList.toggle("warn", !h.ok || lf);
+      $("idle-pill-text").textContent = lf ? "IR LIGHT CHECK NEEDED" : h.pill;
       $("idle-health").classList.toggle("warn", !h.ok);
       $("idle-health-text").textContent = h.text;
     }

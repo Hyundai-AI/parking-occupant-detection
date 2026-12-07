@@ -214,6 +214,13 @@ svg.ic-red { color: #ef4444; }
 .idle-hint { background: #3f4a5c; border-radius: 10px; padding: 12px 34px; text-align: center; margin-bottom: 30px; }
 .idle-hint-ko { font-size: 22px; font-weight: 900; color: #f8fafc; }
 .idle-hint-en { font-size: 13px; font-weight: 800; letter-spacing: 1.2px; color: #fcd34d; margin-top: 4px; }
+.idle-alert {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px 26px;
+  background: #b91c1c; color: #fff; border: 2px solid #fecaca; border-radius: 10px;
+  font-size: 22px; font-weight: 900; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.35);
+}
+.idle-alert[hidden] { display: none; }
+.idle-alert .ic { width: 28px; height: 28px; flex: none; }
 .idle-site { position: absolute; left: 34px; bottom: 30px; font-size: 13px; font-weight: 700; color: #94a3b8; }
 
 /* ---- 차량 번호 입력 (INBOUND): 상태 카드 자리에 키패드. 기준 1024x600 안에 들어가게 ---- */

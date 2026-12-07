@@ -371,3 +371,61 @@ def test_auto_advance_waits_for_step_voice(tmp_path):
     assert wizard_voice_hold(None) == {}
     b = Bench(voice_dir=str(tmp_path))
     assert b.hub.wizard.voice_hold_s == hold
+
+
+# ---- 적외선 조명 (ESP32) 연동 (2026-12-07) ----
+
+class FakeLight:
+    """hub/light.py LightControl 대역. set() 기록, ok가 True일 때만 켬이 확인된다."""
+
+    def __init__(self):
+        self.calls: list[bool] = []
+        self.ok = False
+        self._want = False
+
+    def set(self, on):
+        self.calls.append(on)
+        self._want = on
+
+    def confirmed_on(self):
+        return self._want and self.ok
+
+    def close(self):
+        pass
+
+
+def light_bench(timeout_s=10.0):
+    b = Bench()
+    b.hub.light = FakeLight()
+    b.hub.wizard.light_timeout_s = timeout_s
+    b.tick()
+    b.report({"A": None, "B": None})
+    b.press("start")
+    return b
+
+
+def test_hub_turns_light_on_waits_for_esp32_then_sends_confirm_and_turns_off_at_result():
+    b = light_bench()
+    assert b.hub.light.calls == [False]                                    # C 시작 때 한 번 끔
+    accepted, v = b.press("analyze")
+    assert accepted and v.wizard.step == S.ANALYZING and b.hub.light.calls == [False, True]
+    for _ in range(5):
+        b.report({"A": None, "B": None})
+        b.tick()
+    assert b.ctl["A"].confirm_id is None                                   # ESP32 답 전에는 분석을 보내지 않는다
+    b.hub.light.ok = True                                                  # ESP32: 켜짐
+    b.tick()
+    assert b.ctl["A"].confirm_id == CID and b.ctl["B"].confirm_id == CID   # (안정 대기 0) 바로 분석 시작
+    v = b.until_result({"A": "empty", "B": "empty"})
+    assert v.wizard.step == S.SAFE and b.hub.light.calls[-1] is False      # 결과 = 조명 끔
+
+
+def test_hub_light_not_confirmed_in_time_goes_standby_with_banner_reason():
+    b = light_bench(timeout_s=2.0)
+    b.press("analyze")
+    for _ in range(12):
+        b.report({"A": None, "B": None})
+        v = b.tick()
+    assert (v.wizard.step, v.wizard.reason) == (S.STANDBY, "light_failed")
+    assert b.hub.light.calls[-1] is False and b.ctl["A"].confirm_id is None and not b.ctl["A"].active
+    assert b.hub._light_failures == 1

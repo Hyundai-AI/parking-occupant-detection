@@ -358,9 +358,31 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 `boot`는 노드 자신의 부팅 ID가 아닌 C의 `Control.boot`를 쓴다. 인원과 사진 경로 둘 다 boot 또는 세션이 현재 키와 다르면 `stale`로 처리한다.
 
+### 9.6 C → ESP32 적외선 조명 (HTTP, 2026-12-07)
+
+검사 직전에 C가 ESP32에 적외선 조명 켬을 보내고, ESP32가 켰다고 답해야 노드에 분석(`confirm_id`)을 보낸다. 분석 결과가 나오면 끈다. D 화면 흐름은 그대로이고, 조명이 안 켜졌을 때만 대기 화면에 점검 배너가 뜬다. 코드: C `hub/light.py`·`hub/wizard.py`, ESP32 `deploy/esp32_ir_light/esp32_ir_light.ino`.
+
+| 순서 | 동작 |
+|---|---|
+| 1 | D 터치 2(인사 화면) 또는 Q1 '하차했습니다' → C가 ANALYZING에 들어가며 `POST /light {"on":true}`를 보낸다. 요청 1번은 `hub.light.request_timeout_s`(2초)까지 답을 기다리고, 실패·시간 초과면 `hub.light.retry_s`(0.5초) 뒤 다시 보낸다 |
+| 2 | ESP32가 GPIO를 켜고 200 `{"on":true}`로 답한다. 답의 `on`이 요청과 같아야 확인으로 친다 |
+| 3 | C는 확인을 받은 때부터 `wizard.light_settle_s`(0.5초)를 기다린 뒤 A·B에 `confirm_id`를 보낸다 (분석 3초) |
+| 4 | 결과(SAFE·WARNING·ALERT)가 나오거나 SOS·초기화로 ANALYZING을 떠나는 순간 `POST /light {"on":false}`. 꺼졌다는 답이 올 때까지 최대 5번 보낸다 |
+| 실패 | `hub.light.confirm_timeout_s`(10초) 안에 켜짐 확인이 없으면 분석하지 않고 STANDBY로 돌아간다 (`wizard.reason = "light_failed"`). D는 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄우고, 다음 터치나 관리자 초기화까지 유지한다 |
+| 안전 | ESP32는 켬 뒤 새 명령 없이 30초가 지나면 스스로 끈다 (C가 죽거나 끔이 유실돼도 계속 켜져 있지 않게) |
+
+| 경로 | 요청 | 응답 |
+|---|---|---|
+| `POST /light` | JSON `{"on": true}` 또는 `{"on": false}` | 200 `{"on": bool, "pin": n, "uptime_ms": n, "rssi": n}` · 400 `{"error": "bad_body"}` |
+| `GET /light` | 없음 | 200 위와 같은 상태 (점검용) |
+
+설정은 C의 `hub.light` (`url: null`이면 조명 장치 없음: 예전처럼 진입 0.5초 뒤 바로 분석). C는 요청을 하트비트와 별도 스레드에서 보내므로 ESP32가 느려도 판정·화면이 멈추지 않는다.
+
 ## 부록. 변경 내역
 
 ### r9 이후 (2026-12-07)
+
+- §9.6: C → ESP32 적외선 조명 HTTP 규격 추가 (켬 확인 뒤 분석, 결과 시 끔, 10초 무응답이면 대기 + 점검 배너).
 
 - RGB Pi 제외(12/05 현장 시험 뒤 팀 결정)를 반영했다. 현장 구성은 A·B·C·D 4대. §2와 RGB 관련 시험 항목은 기록으로 둔다. §6.2 실측(5대)은 측정 당시 구성 그대로 둔다.
 - §9.5: 측면 노드의 녹화·사후 분석·업로드 코드 제거를 반영했다. C 쪽 수신 경로는 꺼진 채 남아 있다.

@@ -34,7 +34,7 @@ from psafe.hub.cycle import CycleFSM
 from psafe.hub.evidence import EvidenceStore
 from psafe.hub.exit_count import ExitCounter
 from psafe.hub.extension import HubExtension
-from psafe.hub.light import LightControl, NoLight
+from psafe.hub.light import HttpLight, LightControl, NoLight
 from psafe.hub.recap import RecapStore
 from psafe.hub.wizard import ADMIN_CALL_STEPS, INBOUND_GO_HOLD, WizardFSM
 
@@ -110,10 +110,14 @@ class Hub:
         self.transport = transport or UdpTransport(require_ip(parse_address(h.bind), "hub.bind"))
         self.tracker: PeerTracker[Report] = PeerTracker(h.node_timeout_ms / 1000.0, expected=set(self.peers))
         self.wizard = None
-        if h.wizard is not None and h.wizard.enabled:
+        wizard_on = h.wizard is not None and h.wizard.enabled
+        # 적외선 조명 (hub/light.py). hub.light.url이 있으면 ESP32에 HTTP로 켬/끔을 보내고, 위저드는 켜짐 답을 기다린다
+        use_light = wizard_on and h.light.url is not None
+        if wizard_on:
             self.wizard = WizardFSM(list(self.peers), h.wizard, h.confirm_timeout_s,
                                     h.max_evidence_age_ms, first_confirm_id=first_confirm_id,
-                                    voice_hold_s=wizard_voice_hold(h.wizard.voice_dir))
+                                    voice_hold_s=wizard_voice_hold(h.wizard.voice_dir),
+                                    light_timeout_s=h.light.confirm_timeout_s if use_light else None)
         # 위저드가 켜져 있으면 확인 요청은 위저드만 보낸다. Aggregator는 노드별 실시간 상태만 만든다
         self.aggregator = Aggregator(
             list(self.peers), max_evidence_age_ms=h.max_evidence_age_ms,
@@ -133,9 +137,14 @@ class Hub:
         self.recap = RecapStore(side, h.recap) if h.recap.enabled else None
         self._tick_latest: dict = {}                 # 이번 하트비트의 노드 최신 보고 (exit_count_now용)
         self.extension: HubExtension | None = None   # 확장 지점 (hub/extension.py). 기본 None = 예전과 같다
-        # 조명 (hub/light.py). 기본은 장치 없음: ESP32 HTTP는 구현 예정. 위저드 단계가 바뀌어 켬/끔이 달라질 때만 보낸다
-        self.light: LightControl = NoLight()
+        # 위저드 단계가 바뀌어 켬/끔이 달라질 때만 보낸다 (_sync_light). 장치가 없으면 NoLight (켬 = 곧바로 확인)
+        self.light: LightControl = (HttpLight(h.light.url, h.light.request_timeout_s, h.light.retry_s,
+                                              clock=self.clock.now)
+                                    if use_light else NoLight())
+        if use_light:
+            log.info("IR light: ESP32 %s (confirm timeout %.1fs)", h.light.url, h.light.confirm_timeout_s)
         self._light_on: bool | None = None
+        self._light_failures = 0
         self._session: int | None = None
         self._next_session = 0
         # submit_action·put_evidence·get_evidence: 버튼 입력과 사진을 받는 출력(state_server)에 주입한다.
@@ -236,8 +245,15 @@ class Hub:
         if self.wizard is not None:
             self._apply_actions(now)                 # 분석을 시작한 tick에 바로 confirm_id가 나간다
             verdict = self.wizard.step(verdict, latest, now)
-            confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
             self._sync_light(self.wizard.light_on)
+            if self.wizard.light_waiting and self.light.confirmed_on():
+                at = getattr(self.light, "confirmed_at", None)
+                self.wizard.light_confirmed(now if at is None else min(at, now))     # ESP32가 켰다고 답함: 조명 안정 대기 뒤 분석 (안정 대기 0이면 바로)
+            if self.wizard.light_failures != self._light_failures:
+                self._light_failures = self.wizard.light_failures
+                log.warning("IR light: ESP32 did not confirm 'on' in time -> STANDBY (light_failed banner, %d so far)",
+                            self._light_failures)
+            confirm_id, active = self.wizard.confirm_id, self.wizard.nodes_active
             verdict = self._attach_evidence(verdict)
             verdict = self._attach_exit_count(verdict, latest, now)
         else:
@@ -421,6 +437,10 @@ class HubRunner:
                 if hub.recap is not None:
                     hub._sync_recap_session(False)
                 hub.show_all(hub.shutdown_verdict())
+                try:
+                    hub.light.close()                # 끝낼 때 조명 끔 (ESP32)
+                except Exception:
+                    log.exception("light close failed")
                 try:
                     hub.send_control(None)
                 except Exception:
