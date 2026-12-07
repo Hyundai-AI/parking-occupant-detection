@@ -1,4 +1,4 @@
-"""카메라 노드(A·B·RGB)에 녹화를 끼운다. psafe 노드 코드는 그대로다 (V2_FINAL_DESIGN §3 원칙 1).
+"""카메라 노드(A·B·RGB)에 녹화를 끼운다. psafe 노드 코드는 그대로다.
 
     c = psafe.node.app.build(node_cfg)
     attach_recording(c, v2_cfg)       # c.source만 RecordingSource로 바뀐다

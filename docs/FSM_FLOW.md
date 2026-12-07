@@ -1,7 +1,7 @@
 # 검사 회차와 상태 기계(FSM)
 
 - 갱신: 2026-12-04 (현재 위저드 흐름, v2 동결 트리거, v3 진입 확인 추가)
-- 관련: [CODE_STATUS.md](CODE_STATUS.md)(모듈별 상태), [DECISIONS.md](../DECISIONS.md) DEC-007·008·012·013, [UI_SCREEN.md](UI_SCREEN.md), [COMM_PROTOCOL.md](COMM_PROTOCOL.md)
+- 관련: [DECISIONS.md](../DECISIONS.md) DEC-007·008·012·013, [UI_SCREEN.md](UI_SCREEN.md), [COMM_PROTOCOL.md](COMM_PROTOCOL.md)
 
 ## 사용자 확인 기반 검사 회차 (DEC-013)
 

@@ -18,7 +18,7 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
 wizard.evidence(선택, 기본 [])는 탐지 근거 사진 주소 목록이다 (C의 /api/evidence/...). 판정과 관계없는 표시용이다.
-wizard.exit_count(선택, 기본 null)는 RGB 하차 인원이다 (hub/exit_count.py, docs/RGB_EXIT_COUNT.md). 표시용이며 null = 모름.
+wizard.exit_count(선택, 기본 null)는 RGB 하차 인원이다 (hub/exit_count.py). 표시용이며 null = 모름.
 wizard.recap(선택)은 측면 하차 장면의 인원(문 열릴 때 보인 최소 인원)과 사진 주소 목록이다 (C의 /api/recap/...). 화면 참고용이다.
 wizard.occupant_count(선택, 기본 null)는 진입 때 창문을 내리고 센 탑승 인원, wizard.entry(선택, 기본 null)는
 진입 확인 단계 이름이다 (psafe_v3, 확장이 없으면 늘 null). 표시용이다.

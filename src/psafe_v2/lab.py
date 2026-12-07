@@ -1,4 +1,4 @@
-"""관문 1 오프라인 검증 (V2_FINAL_DESIGN §5.4): 녹화 영상 1개로 "선별 8장" vs "실시간 추론"을 비교한다.
+"""관문 1 오프라인 검증: 녹화 영상 1개로 "선별 8장" vs "실시간 추론"을 비교한다.
 
     python -m psafe_v2.lab --video clip.mp4 --model models/yolo11n_320.onnx [--model640 models/yolo11n_640.onnx]
                            [--start 0 --end 60] [--out runs/v2_lab] [--save-frames]

@@ -1,6 +1,6 @@
 """RecordingSource: 기존 카메라 소스를 감싸 프레임마다 녹화기에 넘기고, C의 신호로 동결한다.
 
-psafe를 고치지 않고 끼운다 (V2_FINAL_DESIGN §5.1 #1):
+psafe를 고치지 않고 끼운다:
 
     c = psafe.node.app.build(cfg)
     c.source = RecordingSource(c.source, recorder, link=c.link, clock=c.clock, on_freeze=handler)

@@ -1,4 +1,4 @@
-# psafe_v2 하차 장면 녹화 설정 (docs/V2_FINAL_DESIGN.md §5.2). 카메라 노드 A·B·RGB 공통.
+# psafe_v2 하차 장면 녹화 설정. 카메라 노드 A·B·RGB 공통.
 # 기존 노드 설정(config/field/node_*.yaml)과 함께 쓴다. 값은 잠정치이며 psafe_lab 검증·현장 실측으로 조정한다.
 
 recording:

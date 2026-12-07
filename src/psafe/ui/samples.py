@@ -66,7 +66,7 @@ def sample_messages() -> dict[str, StateMessage]:
         "wizard_standby": _wizard(WizardStep.STANDBY, VerdictKind.CHECKING, "standby", standby, 200, ("start",)),
         "wizard_welcome": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 201, ("analyze",),
                                   exit_count=2),                     # RGB 하차 인원 표시 예시 ("출입문 하차 감지 2명")
-        # 측면이 본 인원(3) > RGB 하차 인원(2): 남은 사람이 있을 수 있음 (참고 경고, docs/SIDE_EXIT_COMPARE.md)
+        # 측면이 본 인원(3) > RGB 하차 인원(2): 남은 사람이 있을 수 있음 (참고 경고)
         "wizard_welcome_gap": _wizard(WizardStep.WELCOME, VerdictKind.CHECKING, "welcome", clear, 202, ("analyze",),
                                       exit_count=2, recap=(3, ("b0/0/A/0",)), exit_gap=1),
         "wizard_analyzing": _wizard(WizardStep.ANALYZING, VerdictKind.CHECKING, "analyzing", clear, 203),

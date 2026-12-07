@@ -1,4 +1,4 @@
-# psafe_v3 진입 확인 (docs/ENTRY_WINDOW_CHECK.md). C에서: python -m psafe_v3 --config config/field/hub_c.yaml
+# psafe_v3 진입 확인. C에서: python -m psafe_v3 --config config/field/hub_c.yaml
 # 값은 잠정치: 12/05 실측(문 열림 -> 차 정지, 창문 내리는 시간, 세는 시간)으로 조정한다.
 
 entry:
