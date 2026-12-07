@@ -144,7 +144,7 @@
 
 | 상태 | 처리 |
 |---|---|
-| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 SOS 또는 연속 실패 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 감지와 확인 불가를 함께 셉니다. 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. | 관리자 호출은 시연용입니다.
+| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼(내부 이름 `sos`) 또는 사람 검출 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 사람 검출만 셉니다. 확인 불가는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. | 관리자 호출은 시연용입니다.
 | 구현 전 | 실제 관리자 알림, 수신 확인·이력 관리, 인증된 복구 절차는 후속 항목입니다. |
 
 ---
@@ -153,7 +153,7 @@
 
 | 상태 | 기능 | 코드·동작 |
 |---|---|---|
-| 구현됨(PR #33) | 검사 시작·재검사 | `hub/runner.py`의 `Hub.__init__()`은 위저드 사용 시 자동 재확인을 끕니다. `WizardFSM._start_inspection()`은 버튼 입력(`analyze`·`exited`·`recheck`)에 따라 새 `confirm_id`를 만들고 `Inspection.step()`은 A·B·RGB의 동일 번호 응답을 검사합니다. |
+| 구현됨(PR #33) | 검사 시작·재검사 | `hub/runner.py`의 `Hub.__init__()`은 위저드 사용 시 자동 재확인을 끕니다. `WizardFSM._start_inspection()`은 버튼 입력(`analyze`·`exited`)에 따라 새 `confirm_id`를 만들고 `Inspection.step()`은 A·B·RGB의 동일 번호 응답을 검사합니다. |
 | 구현됨(PR #33) | 검사 결과·출력 | `WizardFSM.step()`·`handle()`이 분석 결과를 유지하고 차량 번호 입력, 입력 제한 시간(무조작 시 `STANDBY`), 안내 유지 시간을 처리합니다. `Inspection`은 `analysis_s`(3초)가 지나야 통과(EMPTY)를 냅니다. `ui/output_fsm.py`의 `OutputFsm.step()`과 `common/verdict.py`의 `Verdict.safe`는 위저드에서 번호 입력 뒤 `INBOUND`일 때만 모의 허가를 냅니다. |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증·재진입 감지 | 번호 입력 시 근거를 다시 확인하지 않습니다. `SAFE`·`INBOUND` 중 재진입은 판정에 반영하지 않습니다(DEC-013). |
 
