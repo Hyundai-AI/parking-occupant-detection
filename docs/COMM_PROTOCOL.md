@@ -358,13 +358,13 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 ### 9.5 v2 하차 장면 요약 (recap)
 
-**제안 (핵심 코드 미반영).** 노드 쪽 클라이언트(`src/psafe_v2/recap_client.py`)만 구현했다. C·공통 코드(`common/`·`hub/`·`ui/`)에 필요한 수정은 [`src/psafe_v2/README.md`](../src/psafe_v2/README.md)와 그 패치 파일에 정리했고, 핵심 담당자가 반영한다. v2 녹화·분석 결과를 HTTP로 받아 상태 SSE에 싣는다. 이 인원과 사진은 화면 참고용이며 운행 허가에는 기존 검사를 사용한다.
+**노드 쪽 제거 (2026-12-07 팀 결정: 판정은 실시간 YOLO만).** 측면 노드의 녹화·사후 분석·업로드 코드(`psafe_v2`의 `recording/`·`analysis/`·`recap_client.py`)를 지웠다. 아래 C 쪽 수신 경로(`hub/recap.py`, `/api/recap`, `Control.session`, `wizard.recap`)는 코드에 남아 있으나 현장 설정에서 꺼져 있고(`hub.recap.enabled: false`) 보내는 노드가 없다. 아래 표는 C 쪽 규격 기록으로 둔다.
 
 | 구간 | 규칙 |
 |---|---|
 | C → 노드 UDP | `Control`의 선택 필드 `session`은 `active=true`에서만 쓸 수 있는 정수(0…`MAX_SEQ`)다. 값이 없으면 키를 생략해 기존 v4 바이트를 유지한다. `Report`와 640 B 상한은 그대로다. `session`이 있는 Control을 받는 노드는 확장을 지원하는 코드로 함께 갱신한다 |
 | 세션 키 | `(Control.boot, session)`이다. 첫 기동 번호는 0이며 C가 `active=false → true` 전이마다 다음 번호를 발급한다(`MAX_SEQ` 뒤 0). C를 재시작하면 `boot`가 달라진다. 관리자 초기화는 기존 세션을 닫는다. 대기 화면이 없는 설정은 처음부터 새 세션을 열고, 관리자 초기화 때 다시 번호를 발급한다 |
-| 노드 전송 | `psafe_v2.recap_client.hub_session()`으로 분석 대상 세션 키를 가져와 `RecapUploader.submit()`에 넘긴다. C가 무응답이면 세션을 얻을 수 없다. HTTP 스레드가 요청마다 최신 키를 확인한다. 키가 바뀌었거나 큐가 찼으면 버린다 |
+| 노드 전송 | (제거됨, 2026-12-07) |
 | C 보관 | 현재 세션의 노드별 인원과 사진만 메모리에 둔다. 기본 노드당 4장, 장당 256 KiB이며 사진 번호는 0부터 장수 상한 미만이다. 검사 번호가 바뀌어도 유지하고, 세션 변경·휴면·허브 종료 시 삭제한다 |
 | C → D SSE | 활성 세션의 `wizard.recap`은 `{"count": null, "photos": []}` 형태로 시작한다. `count`에는 수신한 노드별 인원 중 최댓값을 싣고, `photos`에는 `/api/recap/` 사진 주소를 싣는다. 세션이 없으면 키를 생략한다 |
 | 설정 | `hub.recap.enabled` 기본값은 `false`이며 `wizard.enabled: true`일 때만 켤 수 있다. 상한 설정은 `hub.recap.max_photos_per_node`, `hub.recap.max_photo_bytes`이며 노드 업로더에도 같은 한도를 넘긴다. 비활성 상태에서 recap HTTP 경로는 404다 |
@@ -378,6 +378,10 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 `boot`는 노드 자신의 부팅 ID가 아닌 C의 `Control.boot`를 쓴다. 인원과 사진 경로 둘 다 boot 또는 세션이 현재 키와 다르면 `stale`로 처리한다.
 
 ## 부록. 변경 내역
+
+### r9 이후 (2026-12-07)
+
+- §9.5: 측면 노드의 녹화·사후 분석·업로드 코드 제거를 반영했다. C 쪽 수신 경로는 꺼진 채 남아 있다.
 
 ### r8 → r9 (2026-12-03)
 

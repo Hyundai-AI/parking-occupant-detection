@@ -1,5 +1,4 @@
 import json
-import threading
 import urllib.error
 import urllib.request
 
@@ -15,7 +14,6 @@ from psafe.hub.runner import Hub
 from psafe.node.link import NodeLink
 from psafe.ui.contract import RecapMsg, from_json
 from psafe.ui.state_server import StateServer
-from psafe_v2.recap_client import RecapUploader, _http_post, hub_session
 
 JPG = b"\xff\xd8\xfftest\xff\xd9"
 
@@ -216,32 +214,3 @@ def test_http_disabled_routes_return_not_found():
         assert _http(b.server, "/api/recap/boot/0/A/0")[0] == 404
     finally:
         b.server.close()
-
-
-def test_uploader_uses_hub_control_and_real_http(served):
-    b = served
-    b.queue("start", 0)
-    b.hub.tick()
-    assert b.link.poll(0)
-    key = hub_session(b.link, b.clock.now())
-    assert key == (b.hub.boot, 0)
-    photo_posted = threading.Event()
-
-    def post(url, data, content_type, timeout):
-        status = _http_post(url, data, content_type, timeout)
-        if content_type == "image/jpeg":
-            photo_posted.set()
-        return status
-
-    url = f"http://127.0.0.1:{b.server.port}/api/recap"
-    uploader = RecapUploader(b.link, url, post=post)
-    uploader.open()
-    try:
-        assert uploader.submit(key, 0, [JPG])
-        assert photo_posted.wait(3)
-    finally:
-        uploader.close()
-    b.tick()
-    path = f"/api/recap/{b.hub.boot}/0/A/0"
-    assert from_json(b.server.latest()).wizard.recap == RecapMsg(0, (path,))
-    assert _http(b.server, path)[:2] == (200, JPG)

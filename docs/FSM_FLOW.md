@@ -97,33 +97,15 @@ stateDiagram-v2
 - **분석·재분석**은 위저드의 검사 1회를 말한다. **재확인**은 위저드를 끈 자동 모드(`config/hub_c.yaml`)의 `confirm_id` 확인에만 쓴다. 메커니즘(`confirm_id`, `Report.confirm`)은 같다.
 - `IDLE`·`CONFIRMED`는 위저드를 끈 자동 모드의 출력 상태다(아래 §2). 위저드의 대기 단계 이름이 `STANDBY`인 이유는 이 `IDLE`과 섞이지 않게 하기 위해서다.
 
-### 하차 인원과 측면 인원 (표시 전용, `psafe` + `psafe_v2`)
+### 하차 인원 (표시 전용)
 
 | 값 | 누가 | 상태 기계 | 쓰임 |
 |---|---|---|---|
 | RGB 하차 인원 M (`wizard.exit_count`) | RGB `node/exit_tracker.py` → C `hub/exit_count.py` `ExitCounter` | 세션 = 노드가 깨어 있는 동안(터치 1부터 대기 로고 화면 복귀까지). 센 구간 = 터치 전 `exit_window_s`(120 s)부터 지금까지(앞 세션 끝 이후만). 노드 무응답·재부팅·누적값 감소면 None(모름) | 화면 "출입문 하차 감지 N명 (참고)" |
-| 측면 인원 (`wizard.recap`) | A·B `psafe_v2` 녹화 분석 → C `hub/recap.py` `RecapStore` | 세션 = 노드 기동(`active`)이 거짓 → 참이 될 때 새 세션 번호. 대기 복귀·관리자 초기화·종료 때 삭제 | 화면 참고. 측면 > 하차면 `wizard.exit_gap` = 차이 ("차 안을 다시 살펴 주세요") |
 
-두 값 모두 판정에 쓰지 않는다. 검출·통과는 위 3초 검사로만 정한다.
+이 값은 판정에 쓰지 않는다. **검출·통과는 위 3초 검사(실시간 YOLO)로만 정한다.**
 
-#### v2 동결 트리거 (`psafe_v2/recording/trigger.py` `FreezeTrigger`)
-
-측면 노드가 C의 `Control`만 보고 녹화 버퍼를 언제 잘라 분석할지 정한다. 새 메시지는 없다.
-
-```mermaid
-stateDiagram-v2
-    [*] --> 판단보류
-    판단보류 --> 대기: C 응답 + active 거짓 (또는 세션 번호 없음)
-    대기 --> 세션: active 참 + 세션 번호 → FIRST 동결 (터치 전 하차 장면)
-    세션 --> 세션: 첫 검사 요청 → SECOND 동결 (터치 ~ 검사 요청)
-    세션 --> 대기: active 거짓 → 버퍼·결과 삭제
-    note right of 판단보류
-        C 무응답이면 아무 이벤트도 내지 않는다 (녹화는 계속)
-    end note
-```
-
-- `freeze_needs_session: true`(현장): 세션 번호 없이 깨운 것은 터치로 보지 않고 대기로 본다.
-- 동결마다 8장 선별 → YOLO → 최소 인원 → C 업로드. 노드별로 두 번 중 큰 값을 쓰고, 측면 노드들의 합이 측면 인원이다.
+측면 카메라(A·B)의 하차 장면 녹화·사후 분석(측면 인원 `wizard.recap`, 차이 경고 `wizard.exit_gap`)은 **2026-12-07 팀 결정으로 노드 코드에서 지웠다.** 녹화에서 고른 8장 분석이 실시간보다 인원을 적게 센 구간이 있었고([EXPERIMENTS.md](EXPERIMENTS.md) EXP-018, E-35·E-37), 터치 직후 분석 스레드가 실시간 추론과 CPU를 나눠 썼다. C의 수신 코드(`hub/recap.py`)와 화면 필드는 남아 있지만 현장 설정에서 꺼져 있어(`hub.recap.enabled: false`) 두 필드는 항상 비어 있다. `python -m psafe_v2`는 녹화 없이 psafe 카메라 노드를 그대로 실행한다.
 
 ---
 
@@ -173,7 +155,6 @@ stateDiagram-v2
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
 | ⑦ | 신호등 | D | **GPIO LED** `ui/gpio_led.py` `LedSink` (+ `deploy/pi_d/output_runner.py` `RedHold`) | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다 |
 | W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · ANALYZING · SAFE · INBOUND · WARNING · Q1 · ALERT · MANAGER | 현장 흐름. 위 "최종 흐름" |
-| V2 | 하차 장면 동결 | A·B | `psafe_v2/recording/trigger.py` `FreezeTrigger` | 판단 보류 · 대기 · 세션 (FIRST · SECOND 동결) | 녹화 버퍼를 언제 잘라 분석할지 |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:196` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
 RGB 추적기(`node/exit_tracker.py`)는 부팅 이후 누적 퇴장·재진입 카운터를 보고한다. 위저드를 끈 DEC-012 사이클은 기준선 대비 변화를, 현장 위저드는 `hub/exit_count.py`의 하차 인원 M을 쓴다. 현장 RGB는 `exit_tracker`를 켜고 대기 중에도 추론하며(`rest_on_standby: false`), 모든 검사에도 참여한다. [RGB 현장 설정](../config/field/node_rgb.yaml)
