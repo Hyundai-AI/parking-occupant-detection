@@ -49,7 +49,7 @@ stateDiagram-v2
 |---|---|---|
 | 모든 카메라 정상 + 3초 동안 0회 검출 | SAFE | SAFE (`confirmed`) |
 | 일부 카메라 고장·무응답 + 나머지 0회 검출 | 미검출로 보지 않음 | SAFE (`confirmed_without_<카메라>`) |
-| 모든 카메라 고장·무응답 | 미검출로 보지 않음 | SAFE (`confirmed_without_A_B_RGB`) |
+| 모든 카메라 고장·무응답 | 미검출로 보지 않음 | SAFE (`confirmed_without_A_B`) |
 | 한 대라도 사람 검출 | WARNING / ALERT | 같음 (사람 검출이 항상 우선) |
 
 - 대가: 카메라가 전부 고장·끊김이어도 검사 없이 통과한다. 빠진 카메라는 C 로그의 사유로만 보인다.
@@ -62,7 +62,7 @@ stateDiagram-v2
 | 상태 | 구간 | 구현 기준 |
 |---|---|---|
 | 구현됨 | 시작·분석 | STANDBY 로고 화면 터치 1 → STANDBY 인사 안내(`reason` `welcome`, 노드 기동) → 터치 2 → `ANALYZING`. `WizardFSM.handle()`·`_start_inspection()`이 터치 2와 Q1 "하차했습니다"에서 이전 결과를 비우고 새 `confirm_id`를 발급한다 |
-| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B·RGB의 현재 번호에 해당하는 `Report.confirm` 응답을 저장하고, 시작부터 `analysis_s`(3초)가 지난 뒤에만 결과를 낸다. `occupied`가 하나라도 있으면 검출, 모두 `empty`면 통과, 그 밖(고장·무응답)은 위 "시연용 임의 수정"대로 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 한 번 본 `occupied`는 3초가 끝날 때까지 유지한다 |
+| 구현됨 | 분석 1회 (3초) | `Inspection.step()`은 A·B의 현재 번호에 해당하는 `Report.confirm` 응답을 저장하고, 시작부터 `analysis_s`(3초)가 지난 뒤에만 결과를 낸다. `occupied`가 하나라도 있으면 검출, 모두 `empty`면 통과, 그 밖(고장·무응답)은 위 "시연용 임의 수정"대로 통과다. 저장한 `empty`는 그 노드가 무응답이 되거나 재부팅하거나 `pending`으로 돌아가면 버린다. 한 번 본 `occupied`는 3초가 끝날 때까지 유지한다 |
 | 구현됨 | 경고·관리자 호출 | `WizardFSM._finish_inspection()`은 사람 검출만 실패로 센다. 1차 검출은 `WARNING` → (3초) `Q1`. 검출 `max_retries`(현장 2)회째면 `ALERT` → (5초) `MANAGER` → (5초) 대기 |
 | 구현됨 | 통과·입고·허가 | `SAFE`(3초, 음성이 더 길면 음성이 끝난 뒤) → `INBOUND` 차량 번호 입력. 형식이 맞는 번호를 받으면 입고 진행 안내(`inbound_go`) 동안만 허가하고, 3초 뒤 대기 화면이다 |
 | 구현됨 | 무조작·관리자 호출 버튼 | STANDBY 인사 안내 · Q1 무조작 30초, INBOUND 60초 → 대기 로고 화면. 관리자 호출 버튼(`sos`)은 대기 로고 화면을 뺀 어느 단계에서든 `ALERT`. `admin_reset`(관리 도구)은 어디서든 대기 화면 |
@@ -72,7 +72,7 @@ stateDiagram-v2
 
 - 하트비트마다 버튼 입력을 `handle()`로 먼저 처리한 뒤 `step()`에서 분석 결과와 시간 경과를 본다. 둘 다 시간 제한 전이(`_expire()`)를 먼저 적용하므로, 제한 시각에 도착한 입력은 바뀐 화면 토큰 때문에 버려진다.
 - `SAFE`·`INBOUND` 동안은 판정을 EMPTY로 고정한다. `WARNING`·`Q1`은 분석 결과로 고정한다.
-- 노드 기동(`nodes_active`)은 STANDBY 로고 화면에서만 거짓이다. A·B는 이 동안 추론을 쉰다(RGB는 하차 계수 때문에 계속 추론).
+- 노드 기동(`nodes_active`)은 STANDBY 로고 화면에서만 거짓이다. A·B는 이 동안 추론을 쉰다.
 
 `node/confirm.py`의 `ConfirmTracker.step()`은 요청 뒤 촬영한 프레임으로 `empty`·`occupied`를 판단한다. 프레임 없는 장애도 요청 뒤에 판단했으면 `fault`로 보고한다. C의 `Inspection.step()`은 `empty`를 처음 받을 때만 RTT와 근거 나이 상한을 확인한다(받은 뒤에는 나이로 다시 무효로 만들지 않는다: P4 방지). 저장한 `empty`는 매 틱 다시 확인해, 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 대해 `empty`가 아닌 답(예: 재부팅 뒤 `pending`)을 보내면 버린다. 끊긴 동안 본 것을 C가 알 수 없기 때문이다. 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다.
 
@@ -97,13 +97,11 @@ stateDiagram-v2
 - **분석·재분석**은 위저드의 검사 1회를 말한다. **재확인**은 위저드를 끈 자동 모드(`config/hub_c.yaml`)의 `confirm_id` 확인에만 쓴다. 메커니즘(`confirm_id`, `Report.confirm`)은 같다.
 - `IDLE`·`CONFIRMED`는 위저드를 끈 자동 모드의 출력 상태다(아래 §2). 위저드의 대기 단계 이름이 `STANDBY`인 이유는 이 `IDLE`과 섞이지 않게 하기 위해서다.
 
-### 하차 인원 (표시 전용)
+### 하차 인원 표시 없음 (RGB 제외)
 
-| 값 | 누가 | 상태 기계 | 쓰임 |
-|---|---|---|---|
-| RGB 하차 인원 M (`wizard.exit_count`) | RGB `node/exit_tracker.py` → C `hub/exit_count.py` `ExitCounter` | 세션 = 노드가 깨어 있는 동안(터치 1부터 대기 로고 화면 복귀까지). 센 구간 = 터치 전 `exit_window_s`(120 s)부터 지금까지(앞 세션 끝 이후만). 노드 무응답·재부팅·누적값 감소면 None(모름) | 화면 "출입문 하차 감지 N명 (참고)" |
+RGB(외부·출입문) Pi는 12/05 현장 시험 뒤 팀 결정으로 뺐다(2026-12-07): 하차 인원을 셀 필요가 없다. 현장 C 설정에서 `exit_nodes`를 비워(`config/field/hub_c.yaml`) 화면의 "출입문 하차 감지 N명 (참고)"도 나오지 않는다. 계수 코드(`node/exit_tracker.py` → `hub/exit_count.py`)는 남아 있으나 쓰지 않는다.
 
-이 값은 판정에 쓰지 않는다. **검출·통과는 위 3초 검사(실시간 YOLO)로만 정한다.**
+**검출·통과는 위 3초 검사(A·B 실시간 YOLO)로만 정한다.**
 
 측면 카메라(A·B)의 하차 장면 녹화·사후 분석(측면 인원 `wizard.recap`, 차이 경고 `wizard.exit_gap`)은 **2026-12-07 팀 결정으로 노드 코드에서 지웠다.** 녹화에서 고른 8장 분석이 실시간보다 인원을 적게 센 구간이 있었고([EXPERIMENTS.md](EXPERIMENTS.md) EXP-018, E-35·E-37), 터치 직후 분석 스레드가 실시간 추론과 CPU를 나눠 썼다. C의 수신 코드(`hub/recap.py`)와 화면 필드는 남아 있지만 현장 설정에서 꺼져 있어(`hub.recap.enabled: false`) 두 필드는 항상 비어 있다. `python -m psafe_v2`는 녹화 없이 psafe 카메라 노드를 그대로 실행한다.
 
@@ -123,7 +121,7 @@ stateDiagram-v2
 > 어느 고리든 의심스러우면(끊김·오래됨·규격 위반) 막는 쪽으로 간다.
 
 ```
- 카메라 Pi (A·B·RGB)                     판정 Pi (C)                                  출력 Pi (D)
+ 카메라 Pi (A·B)                         판정 Pi (C)                                  출력 Pi (D)
  ┌───────────────────────┐   UDP     ┌──────────────────────────────┐   HTTP(SSE)  ┌──────────────────────────┐
  │ ① 카메라 상태 검사       │  200 ms   │ ③ 판정 (Aggregator)           │   200 ms     │ ⑤ 화면 JS: 그리기만       │
  │ ② 카메라 판단 FSM        │ ───────▶ │    EMPTY·OCCUPIED·             │ ──────────▶ │    1초 끊기면 스스로 빨강  │
@@ -149,7 +147,7 @@ stateDiagram-v2
 | — | 판단 만료 | A·B | `node/pipeline.py:43` `expire_decision`, `:84` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
 | — | 수신 신선도 | A·B·C | `common/peer.py:45` `PeerTracker` | 응답 / 무응답 (500 ms) · boot·seq | 상대가 살아 있는지, 메시지가 순서대로인지. 재시작(boot 변경)도 여기서 구분 |
 | ③ | **판정 (안전 코어)** | C | `hub/aggregator.py:47` `Aggregator`, `:75` `step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 "지금 사람이 없는가" 최종 안전 판정. 재확인 번호 발급·폐기 |
-| ③' | **상위 사이클 FSM** (선택, DEC-012) | C | `hub/cycle.py:89` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
+| ③' | **상위 사이클 FSM** (선택, DEC-012. RGB 필요 → 현장 미사용) | C | `hub/cycle.py:89` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
 | ④ | **출력 FSM** | C | `ui/output_fsm.py:167` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
 | ⑤ | 화면 수신 | D (화면 실행기가 띄운 웹 화면) | `web/screen/app.js` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:49` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
@@ -157,7 +155,7 @@ stateDiagram-v2
 | W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · ANALYZING · SAFE · INBOUND · WARNING · Q1 · ALERT · MANAGER | 현장 흐름. 위 "최종 흐름" |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:196` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
-RGB 추적기(`node/exit_tracker.py`)는 부팅 이후 누적 퇴장·재진입 카운터를 보고한다. 위저드를 끈 DEC-012 사이클은 기준선 대비 변화를, 현장 위저드는 `hub/exit_count.py`의 하차 인원 M을 쓴다. 현장 RGB는 `exit_tracker`를 켜고 대기 중에도 추론하며(`rest_on_standby: false`), 모든 검사에도 참여한다. [RGB 현장 설정](../config/field/node_rgb.yaml)
+RGB 추적기(`node/exit_tracker.py`)는 부팅 이후 누적 퇴장·재진입 카운터를 보고한다. 위저드를 끈 DEC-012 사이클(`config/hub_c_cycle.yaml`)이 이 값을 쓴다. 현장 구성에는 RGB Pi가 없다(2026-12-07 제외).
 
 ---
 
@@ -298,8 +296,8 @@ stateDiagram-v2
 | # | 무엇 | 왜 문제인가 | 근거 | 제안 | 우선 |
 |---|---|---|---|---|---|
 | 5-1 | **재확인 시간 초과 때 화면이 0.2초 빨강으로 깜빡이고 "확인할 수 없습니다" 음성이 3초마다 반복** | ③ 4c: 시간 초과 → UNKNOWN 한 주기 → 다음 주기에 새 번호로 다시 CHECKING. ④는 더 엄격해질 때 음성을 즉시 내므로 매번 "확인할 수 없습니다". 원인이 안 풀리면 약 3.2초 주기로 반복 | [EXPERIMENTS.md](EXPERIMENTS.md) **E-23** (EXP-010, 유실 20%에서 관찰, 미측정), `hub/aggregator.py:112-114`, `tests/hub/test_aggregator.py` `test_confirm_timeout_and_retry` (UNKNOWN 다음 주기 CHECKING을 확인하는 테스트). 출력 FSM과 이어 붙인 시뮬레이션에서 3.2초·6.4초에 빨강 1주기씩 확인 | 첫 시간 초과는 CHECKING 유지 + 새 번호로 재시도(사유 `confirm_retry`), **연속 2~3번 실패하면 UNKNOWN**. 노랑·빨강 모두 허가 없음이라 안전은 같다 | 높음 |
-| 5-2 | 검사 소요 시간 | 요청 뒤 촬영한 프레임과 보고·판정·통신 시간이 필요 | EXP-014의 B 단독 재확인 2.2초는 이전 시험 기록. 현장 위저드 설정은 `confirm_frames: 10`, `confirm_timeout_s: 8.0` | A·B·RGB 동시 시험에서 소요 시간 측정(SCENARIOS F2) | 높음 |
-| 5-3 | RGB 역할과 표시 | 현장 위저드의 RGB는 필수 검사 노드다. 화면에서 감지 노드와 확인 불가 노드를 구분한다 | `config/field/hub_c.yaml`, `web/screen/app.js`의 `wizardInfoText()` | 외부 화면 앞을 ROI에서 제외하고 역할·성능 확인(SCENARIOS E15) | 실기 검증 필요 |
+| 5-2 | 검사 소요 시간 | 요청 뒤 촬영한 프레임과 보고·판정·통신 시간이 필요 | EXP-014의 B 단독 재확인 2.2초는 이전 시험 기록. 현장 위저드 설정은 `confirm_frames: 10`, `confirm_timeout_s: 8.0` | A·B 동시 시험에서 소요 시간 측정(SCENARIOS F2) | 높음 |
+| 5-3 | RGB 역할과 표시 | 12/05 현장 시험 뒤 RGB Pi를 뺐다. 현장 C 설정에 RGB가 남으면 RGB Pi가 없을 때 매 검사가 `confirm_timeout_s`(8초)까지 기다리고 "확인 불가: 외부 카메라"가 붙는다 | `config/field/hub_c.yaml`, `tests/node/test_field_configs.py` `test_field_hub_has_no_rgb` | 현장 C 설정에서 RGB 삭제, 회귀 테스트 추가 | 종료 (2026-12-07) |
 | 5-4 | 선팅으로 사람이 안 보이면 초록이 될 수 있음 | 전체 밝기 검사는 창문 영역 가시성을 보장하지 못함 | `node/health.py`, SCENARIOS E10 | 실제 차량의 선팅·가림으로 가시성 기준 검증 | 최우선 |
 | 5-6 | C가 재시작하면 D가 첫 음성을 놓칠 수 있음 | ⑥ `VoiceSink`는 `voice.seq`가 **바뀔 때만** 재생하는데, C가 재시작하면 seq가 1부터 다시 시작한다. 재시작 전 마지막 값과 같으면 그 음성을 건너뛴다 | `ui/sinks.py:49-77` | **반영됨:** 다시 연결되면 `_last_seq`를 지운다 (`on_reconnect`, 화면 JS의 seq 처리와 같은 방식). C 재시작 없이 Wi-Fi만 끊겼다 붙어도 현재 음성을 한 번 더 말한다 | 낮음 |
 | 5-7 | "확인 중"과 "재확인 중"이 구분되지 않아 팀이 헷갈림 | 의도된 설계지만 문서가 없었다 | §2 대응표 | 이 문서로 해결. 필요하면 디버그 화면에 사유를 한글로 표시 | 낮음 |
