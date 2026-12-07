@@ -49,8 +49,8 @@ class WizardConfig:
     # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
     analysis_s: float = 3.0            # 분석 시간: 이 시간을 다 채운 뒤 결과를 낸다. 한 번이라도 사람을 보면 감지, 한 번도 안 보면 SAFE
-    # 조명(ESP32)이 켜진 뒤 카메라 노출이 맞을 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다.
-    # hub.light.url이 있으면 ESP32가 켜졌다고 답한 때부터, 없으면 ANALYZING에 들어간 때부터 센다
+    # 적외선 조명이 켜진 뒤 카메라 노출이 맞을 때까지 기다리는 시간. 이 시간이 지나야 분석(confirm_id)을 시작한다.
+    # hub.light.url이 있으면 조명 Pi가 켜졌다고 답한 때부터, 없으면 ANALYZING에 들어간 때부터 센다
     light_settle_s: float = 0.5
     # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 SAFE·WARNING·ALERT·MANAGER의 자동 전환을 그 단계 음성이
     # 끝날 때까지 미룬다 (화면과 음성을 맞춘다). 없음(null)이면 시간 설정만 쓴다
@@ -69,10 +69,10 @@ class WizardConfig:
 
 @dataclass
 class LightConfig:
-    """적외선 조명 (ESP32, HTTP. hub/light.py, 펌웨어 deploy/esp32_ir_light/). url이 없으면 조명 장치 없음:
+    """적외선 조명 (조명 Pi E, HTTP. hub/light.py, 서버 src/psafe/light/. ESP32 펌웨어 deploy/esp32_ir_light/도 같은 규격). url이 없으면 조명 장치 없음:
     분석을 예전처럼 바로(light_settle_s 뒤) 시작한다. 위저드가 켜져 있을 때만 쓴다."""
-    url: str | None = None             # 예: http://192.168.20.50  (ESP32의 IP. 포트를 바꿨으면 :포트)
-    # ANALYZING에서 ESP32가 켜졌다고 답하기를 기다리는 최대 시간. 넘으면 분석하지 않고 STANDBY로 돌아가
+    url: str | None = None             # 예: http://192.168.20.30:8090  (조명 Pi E의 IP:포트. ESP32면 http://IP)
+    # ANALYZING에서 조명 Pi가 켜졌다고 답하기를 기다리는 최대 시간. 넘으면 분석하지 않고 STANDBY로 돌아가
     # D 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄운다 (wizard.reason light_failed)
     confirm_timeout_s: float = 10.0
     request_timeout_s: float = 2.0     # HTTP 요청 1회의 응답 대기 (하트비트와 별도 스레드). 핫스팟 지연 여유
@@ -82,17 +82,17 @@ class LightConfig:
         if self.url is not None:
             from urllib.parse import urlsplit
             if not isinstance(self.url, str):
-                raise ConfigError("config.hub.light.url: must be a string like http://<ESP32 IP> or null")
+                raise ConfigError("config.hub.light.url: must be a string like http://<light Pi IP>:8090 or null")
             u = urlsplit(self.url)
             if u.scheme != "http" or not u.hostname:
-                raise ConfigError(f"config.hub.light.url: must be http://<ESP32 IP>, got {self.url!r}")
+                raise ConfigError(f"config.hub.light.url: must be http://<light Pi IP>:8090, got {self.url!r}")
             try:
                 require_ip((u.hostname, u.port or 80), "config.hub.light.url")
             except ConfigError:
-                raise ConfigError(f"config.hub.light.url: host must be an IP address (ESP32_IP를 채워 주세요), "
+                raise ConfigError(f"config.hub.light.url: host must be an IP address (조명 Pi IP를 채워 주세요), "
                                   f"got {u.hostname!r}") from None
             if u.path.rstrip("/") not in ("", "/light") or u.query:
-                raise ConfigError(f"config.hub.light.url: give only http://<ESP32 IP>[:port] (C adds /light), "
+                raise ConfigError(f"config.hub.light.url: give only http://<light Pi IP>:<port> (C adds /light), "
                                   f"got {self.url!r}")
         for k, hi in (("confirm_timeout_s", 60.0), ("request_timeout_s", 10.0), ("retry_s", 10.0)):
             v = getattr(self, k)

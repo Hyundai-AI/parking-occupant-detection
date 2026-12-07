@@ -1,15 +1,15 @@
-"""적외선 조명 제어 (ESP32, HTTP). C가 위저드 단계에 맞춰 조명을 켜고 끈다 (hub/wizard.py LIGHT_ON).
+"""적외선 조명 제어 (조명 Pi E rpi-lhs5979 또는 ESP32, HTTP). C가 위저드 단계에 맞춰 조명을 켜고 끈다 (hub/wizard.py LIGHT_ON).
 
-    ANALYZING                  -> 켬. ESP32가 켜졌다고 답해야(confirmed_on) 조명 안정 대기 뒤 분석을 시작한다
+    ANALYZING                  -> 켬. 조명 Pi가 켜졌다고 답해야(confirmed_on) 조명 안정 대기 뒤 분석을 시작한다
     그 밖의 모든 단계            -> 끔 (분석 결과 SAFE·WARNING·ALERT가 나오는 순간, SOS·초기화로 나갈 때도)
 
 Hub는 값이 바뀔 때만 set()을 부르고 (C가 시작할 때 한 번 끔), 하트비트마다 confirmed_on()을 읽는다.
 조명 장치가 없으면(NoLight) 켬 요청이 곧바로 확인된 것으로 친다: 예전처럼 진입 즉시 안정 대기가 시작된다.
 
-ESP32 HTTP 규격 (펌웨어: deploy/esp32_ir_light/esp32_ir_light.ino, docs/COMM_PROTOCOL.md §ESP32 조명)
-    POST http://<ESP32>/light   본문 {"on": true} 또는 {"on": false}   (Content-Type: application/json)
-      -> ESP32가 GPIO를 바꾼 뒤 200 {"on": true|false, ...}로 답한다. 답의 "on"이 요청과 같아야 확인으로 친다
-    GET  http://<ESP32>/light   -> 200 {"on": ...}  (점검용)
+HTTP 규격 (조명 Pi: src/psafe/light/server.py, ESP32 펌웨어: deploy/esp32_ir_light/, docs/COMM_PROTOCOL.md §9.6)
+    POST http://<조명 Pi>/light   본문 {"on": true} 또는 {"on": false}   (Content-Type: application/json)
+      -> 조명 Pi가 GPIO를 바꾼 뒤 200 {"on": true|false, ...}로 답한다. 답의 "on"이 요청과 같아야 확인으로 친다
+    GET  http://<조명 Pi>/light   -> 200 {"on": ...}  (점검용)
 """
 
 import json
@@ -50,12 +50,12 @@ class NoLight:
 
 
 class HttpLight:
-    """ESP32에 HTTP로 켬/끔을 보낸다. 하트비트(200 ms)를 막지 않게 별도 스레드에서 보낸다.
+    """조명 Pi에 HTTP로 켬/끔을 보낸다. 하트비트(200 ms)를 막지 않게 별도 스레드에서 보낸다.
 
     - set()은 원하는 상태만 바꾸고 바로 돌아온다. 보내는 스레드는 늘 최신 상태만 보낸다 (중간 상태는 건너뜀).
     - 켬: 장치가 켜졌다고 답할 때까지 retry_s마다 다시 보낸다 (끔으로 바뀌면 멈춤). 답을 받으면 confirmed_on() = True.
       얼마나 기다릴지는 위저드가 정한다 (hub.light.confirm_timeout_s, 넘으면 STANDBY + 점검 배너).
-    - 끔: 장치가 꺼졌다고 답할 때까지 off_retries번 다시 보낸다. 그래도 안 되면 ESP32의 자동 꺼짐(펌웨어)에 맡긴다.
+    - 끔: 장치가 꺼졌다고 답할 때까지 off_retries번 다시 보낸다. 그래도 안 되면 장치의 자동 꺼짐(30초)에 맡긴다.
     - 늦게 온 답은 그 사이 원하는 상태가 바뀌었으면 버린다 (세대 번호).
     """
 
@@ -93,7 +93,7 @@ class HttpLight:
 
     @property
     def confirmed_at(self) -> float | None:
-        """지금 켬이 확인됐으면 ESP32 답을 받은 시각 (Hub 시계). 하트비트를 기다린 만큼 안정 대기에서 뺀다."""
+        """지금 켬이 확인됐으면 조명 Pi 답을 받은 시각 (Hub 시계). 하트비트를 기다린 만큼 안정 대기에서 뺀다."""
         with self._cv:
             return self._confirmed_at if self._want is True and self._confirmed_gen == self._gen else None
 
@@ -135,11 +135,11 @@ class HttpLight:
                     self._confirmed_gen = gen
                     self._confirmed_at = self._now()
                     done_gen = gen
-                    log.info("IR light %s confirmed by ESP32", "on" if want else "off")
+                    log.info("IR light %s confirmed by device", "on" if want else "off")
                     continue
                 if not want and tries >= self.off_retries:
-                    done_gen = gen               # 끔은 여기까지만 (ESP32 자동 꺼짐에 맡김)
-                    log.warning("IR light: off not confirmed after %d tries (ESP32 auto-off will turn it off)", tries)
+                    done_gen = gen               # 끔은 여기까지만 (조명 Pi 자동 꺼짐에 맡김)
+                    log.warning("IR light: off not confirmed after %d tries (device auto-off will turn it off)", tries)
                     continue
                 self._cv.wait(self.retry_s)      # 켬은 끔으로 바뀌거나 확인될 때까지 계속
 

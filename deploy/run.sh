@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# 보드 실행을 한 줄로.   사용: deploy/run.sh <a|b|c|d> [--no-pull] [--install]   (Pi 4대. RGB는 2026-12-07 제외)
+# 보드 실행을 한 줄로.   사용: deploy/run.sh <a|b|c|d|e> [--no-pull] [--install]   (카메라 A·B, 판정 C, 화면 D, 조명 E)
 #                        잠금 해제: deploy/run.sh reset   (어느 보드·노트북에서든. C에 관리자 초기화를 보낸다.
 #                                   옵션 없음. C 주소가 기본값과 다르면 PSAFE_C_IP=<C_IP> deploy/run.sh reset)
 #
 #   1) 최신 코드 받기 (git pull --ff-only. 설정 파일의 로컬 수정(IP·crop·roi)은 autostash로 지킨다)
 #   2) 카메라(a·b): 설정의 link.hub · evidence.url 두 곳을 C 주소로 채운다 (C_IP 자리표시자든 예전 IP든)
+#   e = 적외선 조명 Pi(rpi-lhs5979): C의 HTTP로 릴레이를 켜고 끈다 (python -m psafe.light, GPIO26·포트 8090)
 #   3) 이 보드에 있는 가상환경 중 필요한 패키지가 있는 것을 찾아 실행한다 (PYTHONPATH=src라 pip 설치가 없어도 됨)
 #
 #   --no-pull   코드를 받지 않고 바로 실행 (인터넷이 없을 때)
@@ -55,7 +56,8 @@ case "$ROLE" in
   a|b)     CFG="config/field/node_${ROLE}.yaml"; NEED="import onnxruntime, cv2, numpy, yaml" ;;
   c)       CFG="config/field/hub_c.yaml";        NEED="import numpy, yaml" ;;
   d)       CFG="";                               NEED="import yaml; from PyQt5.QtWebEngineWidgets import QWebEngineView" ;;
-  *) echo "사용: $0 <a|b|c|d> [--no-pull] [--install]"
+  e)       CFG="";                               NEED="import gpiozero" ;;
+  *) echo "사용: $0 <a|b|c|d|e> [--no-pull] [--install]"
      echo "      $0 reset            (잠금 해제. C 주소: PSAFE_C_IP=<C_IP> $0 reset)"; exit 2 ;;
 esac
 
@@ -124,6 +126,13 @@ if [ "$ROLE" = d ]; then
   pkill -f "deploy/pi_d/app_kiosk.py" 2>/dev/null && sleep 1
   echo "[run] 화면: http://${C_IP}:8080"
   exec "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080"
+fi
+if [ "$ROLE" = e ]; then
+  # 조명 Pi: 옵션은 PSAFE_LIGHT_ARGS로 (예: PSAFE_LIGHT_ARGS="--active-low" 또는 "--pin 17")
+  pkill -f "python.* -m psafe\.light" 2>/dev/null && sleep 1
+  echo "[run] 적외선 조명 서버 (C의 hub.light.url: http://$(hostname -I | awk '{print $1}'):8090)"
+  # shellcheck disable=SC2086
+  exec "$PY" -m psafe.light ${PSAFE_LIGHT_ARGS:-}
 fi
 echo "[run] 실행: $CFG"
 # 측면 카메라(a·b)는 psafe_v2 진입점으로 실행한다. 2026-12-07 팀 결정으로 녹화·사후 분석을 지워 psafe 노드와 같다 (실시간 YOLO만).
