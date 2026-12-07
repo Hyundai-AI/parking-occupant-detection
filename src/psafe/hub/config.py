@@ -42,7 +42,7 @@ class CycleConfig:
 @dataclass
 class WizardConfig:
     """터치 위저드 설정 (docs/SCENARIOS.md). enabled=True면 C가 확인 요청을 스스로 보내지 않고,
-    D 화면의 두 번째 터치(WELCOME)·'하차했습니다'(Q1)를 받을 때만 분석한다.
+    D 화면의 두 번째 터치(STANDBY 인사 화면)·'하차했습니다'(Q1)를 받을 때만 분석한다.
     CycleFSM과 함께 켤 수 없다. 수치는 잠정값이다: 현장에서 실측해 반영할 것 (SCENARIOS §5)."""
     enabled: bool = False
     # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
@@ -53,7 +53,7 @@ class WizardConfig:
     # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 SAFE·WARNING·ALERT·MANAGER의 자동 전환을 그 단계 음성이
     # 끝날 때까지 미룬다 (화면과 음성을 맞춘다). 없음(null)이면 시간 설정만 쓴다
     voice_dir: str | None = None
-    # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): WELCOME · Q1
+    # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): STANDBY 인사 화면 · Q1
     input_timeout_s: float = 30.0
     inbound_timeout_s: float = 60.0    # INBOUND 번호 입력 무조작 시간 초과 -> STANDBY (허가 없음)
     notice_s: float = 3.0              # 자동으로 넘기는 안내 시간: SAFE -> INBOUND, WARNING -> Q1, 입고 진행 안내 -> STANDBY

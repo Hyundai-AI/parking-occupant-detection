@@ -30,7 +30,7 @@ LIVE = Verdict(K.CHECKING, "no_request", tuple(NodeView(n, True, State.CLEAR, 0,
 
 
 class W:
-    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 WELCOME에서 시작한다."""
+    """WizardFSM + 시각을 들고 다니는 작은 도우미. 기본은 대기 화면에서 터치 1(start)을 눌러 인사 화면(STANDBY, reason welcome)에서 시작한다."""
 
     def __init__(self, standby=False, **cfg):
         self.fsm = WizardFSM(NODES, WizardConfig(enabled=True, **{"light_settle_s": 0.0, **cfg}),
@@ -259,7 +259,8 @@ def test_m1_happy_path_standby_welcome_analyze_safe_inbound():
     assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.STANDBY, False, False)
     assert w.v.wizard.actions == ("start",)
     assert w.press("start")
-    assert (w.step, w.fsm.nodes_active, w.fsm.light_on) == (S.WELCOME, True, False)   # 노드는 터치 1에 깨어난다
+    assert (w.step, w.v.wizard.reason, w.fsm.nodes_active, w.fsm.light_on) == (S.STANDBY, "welcome", True, False)   # 노드는 터치 1에 깨어난다
+    assert not w.press("start")                                     # 인사 화면에서 다시 start는 받지 않는다
     assert w.v.wizard.actions == ("analyze",) and w.fsm.confirm_id is None             # 아직 분석 요청 없음
     assert w.press("analyze")
     assert (w.step, w.fsm.light_on, w.fsm.confirm_id) == (S.ANALYZING, True, CID)
@@ -420,12 +421,15 @@ def test_standby_waits_forever_without_input():
 
 # ---- SOS · 관리자 초기화 ---------------------------------------------------------
 
+GREETING = "greeting"                                               # STANDBY 안의 인사 화면 (터치 1 뒤)
+
+
 def _to(step):
     w = W(standby=True)
     if step == S.STANDBY:
         return w
     w.press("start")
-    if step == S.WELCOME:
+    if step == GREETING:
         return w
     if step == S.ANALYZING:
         w.press("analyze")
@@ -446,7 +450,7 @@ def _to(step):
     return w
 
 
-@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+@pytest.mark.parametrize("step", [GREETING, *[s for s in S if s != S.STANDBY]])
 def test_i8_sos_goes_to_alert_from_every_step_and_never_permits(step):
     w = _to(step)
     assert w.fsm.handle("sos", None, w.t)
@@ -475,7 +479,7 @@ def test_sos_during_inbound_cancels_permit():
     assert w.step == S.ALERT and not w.v.safe
 
 
-@pytest.mark.parametrize("step", [s for s in S if s != S.STANDBY])
+@pytest.mark.parametrize("step", [GREETING, *[s for s in S if s != S.STANDBY]])
 def test_admin_reset_from_anywhere(step):
     w = _to(step)
     assert w.fsm.handle("admin_reset", None, w.t)
@@ -486,7 +490,7 @@ def test_admin_reset_from_anywhere(step):
 
 # ---- 안전 불변식 -----------------------------------------------------------------
 
-@pytest.mark.parametrize("step", list(S))
+@pytest.mark.parametrize("step", [GREETING, *S])
 def test_i1_permit_only_after_plate(step):
     w = _to(step)
     assert not w.v.wizard.permit and not w.v.safe

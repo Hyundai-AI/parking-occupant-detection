@@ -15,10 +15,10 @@ def test_since_override_counts_from_given_time():
     c = ExitCounter(["RGB"], window_s=60)
     c.since_override = lambda: 50.0
     got = run(c, [
-        (0, S.STANDBY, 5, 0),
-        (40, S.STANDBY, 6, 0),         # 문 열림(50) 전: 앞 차
-        (55, S.STANDBY, 8, 0),         # 문 열림 뒤 2명
-        (200, S.WELCOME, 8, 0),        # window_s(60)보다 오래 지났지만 그 시각부터 센다
+        (0, False, 5, 0),
+        (40, False, 6, 0),         # 문 열림(50) 전: 앞 차
+        (55, False, 8, 0),         # 문 열림 뒤 2명
+        (200, True, 8, 0),        # window_s(60)보다 오래 지났지만 그 시각부터 센다
     ])
     assert got[-1] == 2
 

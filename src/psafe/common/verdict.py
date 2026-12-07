@@ -39,8 +39,8 @@ class CycleInfo:
 class WizardStep(str, Enum):
     """터치 위저드 단계 (hub/wizard.py, docs/SCENARIOS.md §1). D 화면은 이 값으로 그린다."""
     # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
-    STANDBY = "STANDBY"                # 로고 + "멈춰 시스템" (LED 끔, 조명 끔, 노드 휴면). 터치 1 -> WELCOME
-    WELCOME = "WELCOME"                # 인사 화면 (LED 끔, 노드 기동). 터치 2 -> ANALYZING
+    STANDBY = "STANDBY"                # 대기 (LED 끔, 조명 끔). reason standby = 로고 화면·노드 휴면,
+                                       # 터치 1 -> 같은 단계 reason welcome = 인사 화면·노드 기동. 터치 2 -> ANALYZING
     ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 3대가 analysis_s(3초) 동안 판정
     SAFE = "SAFE"                      # 모든 카메라 미검출 -> "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!" (초록, 조명 끔)
     INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)

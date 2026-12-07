@@ -101,7 +101,7 @@ svg.ic-red { color: #ef4444; }
 .evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
 .evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
-/* 인사 화면(WELCOME): 상태 카드를 빼고 안내 문구와 '분석 시작' 버튼만 화면 가운데에 둔다 */
+/* 인사 화면(STANDBY, reason welcome): 상태 카드를 빼고 안내 문구와 '분석 시작' 버튼만 화면 가운데에 둔다 */
 #root.lay-welcome .body { display: none; }
 #root.lay-welcome .wizard { flex: 1; justify-content: center; align-items: center; gap: 26px; padding-bottom: 0; }
 #root.lay-welcome .wizard-prompt { font-size: 34px; }

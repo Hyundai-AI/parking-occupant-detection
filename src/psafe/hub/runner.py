@@ -288,7 +288,7 @@ class Hub:
         """RGB 하차 인원을 위저드 정보에 붙인다 (표시 전용). 값이 바뀔 때 로그 한 줄 (현장 기록용)."""
         if self.exit_counter is None or verdict.wizard is None:
             return verdict
-        n = self.exit_counter.step(verdict.wizard.step, latest, now)
+        n = self.exit_counter.step(self.wizard.nodes_active, latest, now)
         if n != self._last_exit_count:
             if verdict.wizard.step not in ADMIN_CALL_STEPS:
                 log.info("exit count %s -> %s (step %s)", self._last_exit_count, n, verdict.wizard.step.value)

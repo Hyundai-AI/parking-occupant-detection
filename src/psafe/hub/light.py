@@ -1,7 +1,7 @@
 """조명 제어 (ESP32). C가 위저드 단계에 맞춰 조명을 켜고 끈다 (hub/wizard.py LIGHT_ON).
 
     ANALYZING · WARNING · Q1 · ALERT  -> 켬 (분석과 곧 이어질 재분석)
-    STANDBY · WELCOME · SAFE · INBOUND · MANAGER      -> 끔
+    STANDBY · SAFE · INBOUND · MANAGER                -> 끔
 
 Hub는 값이 바뀔 때만 set()을 부른다 (C가 시작할 때 한 번 끔). 같은 값을 여러 번 보내도 괜찮게 구현할 것.
 

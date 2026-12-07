@@ -13,7 +13,7 @@ C의 상태 서버가 만들고, D의 출력 프로그램이 해석한다. 화�
 "받지 못한 것"과 같이 빨간 표시로 처리한다:
     - 초록(IDLE)은 판정이 EMPTY일 때만, 운행 허가(permit)는 EMPTY이고 초록일 때만
     - 화면 level과 color, 신호등 light는 서로 맞아야 한다 (IDLE=green, WARNING=yellow, BLOCKED=red, OFF=off)
-    - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 SAFE·INBOUND에서만, 허가는 INBOUND(번호 입력 뒤)에서만, 꺼짐은 STANDBY·WELCOME에서만
+    - wizard 블록이 있으면(터치 위저드, docs/SCENARIOS.md): 초록은 SAFE·INBOUND에서만, 허가는 INBOUND(번호 입력 뒤)에서만, 꺼짐은 STANDBY(로고·인사 화면)에서만
     - 신호등 끔(off)은 위저드 대기 화면(STANDBY)에서만. 끔은 허가가 아니다 (permit=false)
 
 wizard는 선택 블록이다 (없으면 null). 버전은 그대로 1: 예전 D는 모르는 필드를 무시한다.
@@ -35,11 +35,11 @@ LEVEL_COLORS: dict[str, str] = {"IDLE": "green", "WARNING": "yellow", "BLOCKED":
 ACTIONS: tuple[str | None, ...] = (None, "check_inside", "call_admin")
 VERDICT_KINDS = ("EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN")
 ROLES = ("interior", "exterior")
-WIZARD_STEPS = ("STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
+WIZARD_STEPS = ("STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
                 "ALERT", "MANAGER")
 WIZARD_ACTIONS = ("start", "analyze", "exited", "home", "proceed", "inbound", "sos", "admin_reset")
 WIZARD_GREEN = ("SAFE", "INBOUND")
-WIZARD_OFF = ("STANDBY", "WELCOME")
+WIZARD_OFF = ("STANDBY",)
 EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)
 RECAP_PREFIX = "/api/recap/"
 # 진입 확인 단계. 대기 -> 문 열림 -> 창문 안내 -> 세는 중 -> 셈 끝 / 미확인

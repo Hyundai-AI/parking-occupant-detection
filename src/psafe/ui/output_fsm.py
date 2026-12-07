@@ -14,7 +14,7 @@
 
     터치 위저드(Verdict.wizard)가 있으면 판정 종류 대신 위저드 단계로 고른다 (docs/SCENARIOS.md §1):
     STANDBY            멈춰 시스템 (로고, 화면 터치)       OFF       off     X          -
-    WELCOME            안녕하세요 (인사, 화면 터치)          OFF       off     X          welcome
+     (reason welcome)  안녕하세요 (인사, 화면 터치)          OFF       off     X          welcome
     ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          analysis
     SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          safe
     INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound_car_num -> inbound
@@ -58,7 +58,6 @@ class OutState(str, Enum):
     SHUTDOWN = "SHUTDOWN"
     # 터치 위저드 단계 (WizardStep과 같은 이름)
     STANDBY = "STANDBY"
-    WELCOME = "WELCOME"
     ANALYZING = "ANALYZING"
     SAFE = "SAFE"
     INBOUND = "INBOUND"
@@ -82,7 +81,6 @@ SEVERITY: dict[OutState, int] = {
     OutState.STARTING: 3,
     OutState.SHUTDOWN: 3,
     OutState.STANDBY: 1,
-    OutState.WELCOME: 1,
     OutState.ANALYZING: 1,
     OutState.SAFE: 0,
     OutState.INBOUND: 0,
@@ -122,8 +120,6 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     # ---- 터치 위저드 (문구: 2026-12-04 UI 상태 로직). 음성은 기존 녹음만 쓴다
     # 대기·인사 화면은 신호등을 끈다 (초록 아님, 허가 없음). 대기 화면은 로고 레이아웃으로 따로 그린다 (web/screen)
     OutState.STANDBY: Look("OFF", "멈춰 시스템", "화면을 터치하면 시작합니다."),
-    OutState.WELCOME: Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.",
-                           voice="welcome"),
     OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="analysis"),
     OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="safe"),
     OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다.", voice="inbound_car_num"),
@@ -142,13 +138,17 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다). 이름 -> make_voice 문구
 ANNOUNCE_VOICES = ("window_down", "window_up_exit")
 
-WIZARD_OUT_STATES = frozenset({"STANDBY", "WELCOME", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
+WIZARD_OUT_STATES = frozenset({"STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
                                "ALERT", "MANAGER"})
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
 
 
 # 번호 입력 뒤 입고 진행 안내 음성 ("입고를 진행합니다."). 같은 INBOUND 단계 안의 전환이라 따로 낸다
 INBOUND_GO_VOICE = "inbound"
+
+# STANDBY 안의 인사 화면 (터치 1 뒤, reason welcome). 같은 STANDBY 단계 안의 전환이라 음성을 따로 낸다
+GREETING_REASON = "welcome"
+GREETING_LOOK = Look("OFF", "안녕하세요.", "기계식 주차 시스템 내 잔류 인원을 감지하는 멈춰 솔루션입니다.", voice="welcome")
 
 
 def inbound_look(plate: str | None) -> Look:
@@ -212,6 +212,7 @@ class OutputFsm:
         self._pending = False                      # 간격 때문에 미룬 음성이 있음
         self._announce_id: int | None = None       # 마지막으로 말한 안내 음성 회차 (WizardInfo.announce)
         self._inbound_go = False                   # INBOUND에서 입고 진행(inbound_go) 음성을 이미 냈는가
+        self._greeting = False                     # STANDBY 인사 화면(reason welcome)에 있는가
 
     def frame(self, permit: bool = False, look: Look | None = None) -> Frame:
         look = look or self.looks[self.state]
@@ -230,6 +231,12 @@ class OutputFsm:
         if go and not self._inbound_go:
             self._speak_name(INBOUND_GO_VOICE, now)  # "입고를 진행합니다." (번호 입력 안내 음성은 끊긴다)
         self._inbound_go = go
+        greet = verdict.wizard is not None and self.state == OutState.STANDBY and verdict.wizard.reason == GREETING_REASON
+        if greet and not self._greeting:
+            self._speak_name(GREETING_LOOK.voice, now)  # 인사 음성 (같은 STANDBY 단계 안)
+        elif self._greeting and not greet and self.state == OutState.STANDBY:
+            self._silence()                        # 인사 화면 -> 로고 화면 (무조작): 인사 음성을 멈춘다
+        self._greeting = greet
         # 규칙 1: 허가는 판정 쪽 조건(Verdict.safe = EMPTY + 사이클 허가 + 위저드 입고 허가)과
         # 표시 상태가 둘 다 맞을 때만. 표시 설정과 무관하게 고정.
         permit = verdict.safe and self.state in PERMIT_STATES
@@ -289,6 +296,8 @@ class OutputFsm:
         if w is not None:
             if self.state == OutState.INBOUND and w.reason == "inbound_go":
                 return inbound_look(w.plate)
+            if self.state == OutState.STANDBY and w.reason == GREETING_REASON:
+                return GREETING_LOOK
             return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)

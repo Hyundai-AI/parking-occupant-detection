@@ -34,7 +34,7 @@ def press(fw, action):
 
 def test_empty_car_reaches_safe_then_inbound_permit(fw):
     run(fw, 1.0)
-    assert press(fw, "start").wizard.step == S.WELCOME                   # 대기 화면을 눌러 인사 화면
+    assert press(fw, "start").wizard.reason == "welcome"                 # 대기 화면을 눌러 인사 화면 (단계는 STANDBY)
     v = press(fw, "analyze")
     assert v.wizard.step == S.ANALYZING
     v = run(fw, 2.9)

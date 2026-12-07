@@ -2,8 +2,8 @@
 
 시작은 이용자가 D 화면을 두 번 눌러 선언하고, C는 그때마다 조명 안정 대기(light_settle_s, 0.5초) 뒤 analysis_s(3초) 동안 한 번 분석한다.
 
-    STANDBY(대기, LED·조명 끔, 노드 휴면) ──start(터치 1)──► WELCOME 인사 화면 (노드 기동)
-      WELCOME ──analyze(터치 2)──► ANALYZING "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬)
+    STANDBY(대기, LED·조명 끔, 노드 휴면) ──start(터치 1)──► STANDBY 그대로, 인사 화면 (reason welcome, 노드 기동)
+      STANDBY(인사) ──analyze(터치 2)──► ANALYZING "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬)
             ├─ 카메라 3대 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
             ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
@@ -13,10 +13,10 @@
             └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
     2차 분석에서 사람이 없거나 확인 불가면 SAFE. 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
     화면의 SOS 버튼(sos)은 STANDBY를 뺀 어느 단계에서든 ALERT로 간다 (허가 없음). admin_reset(관리 도구)은 어디서든 STANDBY로.
-    무조작 시간 초과: WELCOME · Q1 (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
+    무조작 시간 초과: STANDBY 인사 화면 · Q1 (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
     관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
 
-노드 기동 (nodes_active): STANDBY에서만 False. 터치 1(WELCOME)로 깨어나 인사 화면을 읽는 동안 준비된다.
+노드 기동 (nodes_active): STANDBY 로고 화면(reason standby)에서만 False. 터치 1(인사 화면)로 깨어나 인사 화면을 읽는 동안 준비된다.
 조명 (light_on): ANALYZING부터 WARNING · Q1 · ALERT까지 켜 둔다 (재분석 대비). SAFE · INBOUND · MANAGER ·
 STANDBY에서는 끈다. C의 Hub가 값이 바뀔 때 조명 장치에 보낸다 (hub/light.py, ESP32 HTTP는 구현 예정).
 
@@ -163,8 +163,8 @@ class Inspection:
 
 
 class WizardAction(str, Enum):
-    START = "start"                  # STANDBY: 화면 터치 1 -> WELCOME
-    ANALYZE = "analyze"              # WELCOME: 화면 터치 2 -> ANALYZING
+    START = "start"                  # STANDBY 로고: 화면 터치 1 -> STANDBY 인사 (reason welcome)
+    ANALYZE = "analyze"              # STANDBY 인사: 화면 터치 2 -> ANALYZING
     EXITED = "exited"                # Q1: "하차했습니다" -> ANALYZING (2차)
     HOME = "home"                    # Q1: "첫 화면으로" -> STANDBY
     PROCEED = "proceed"              # SAFE: "차량 번호 입력" -> INBOUND (자동 전환을 기다리지 않고 바로)
@@ -176,8 +176,7 @@ class WizardAction(str, Enum):
 _S, _A = WizardStep, WizardAction
 # sos(화면 위 SOS 버튼)와 admin_reset(관리 도구)은 아래 표와 별도로 받는다 (handle 참고)
 _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
-    _S.STANDBY: frozenset({_A.START}),
-    _S.WELCOME: frozenset({_A.ANALYZE}),
+    _S.STANDBY: frozenset({_A.START, _A.ANALYZE}),   # 로고 화면은 start, 인사 화면은 analyze만 (handle 참고)
     _S.ANALYZING: frozenset(),
     _S.SAFE: frozenset({_A.PROCEED}),
     _S.INBOUND: frozenset({_A.INBOUND}),
@@ -189,8 +188,7 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
 
 # 단계별 화면 버튼 (그리는 순서). 화면은 이 목록만 그린다 (판정 규칙을 화면에 두지 않는다)
 _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
-    _S.STANDBY: (_A.START,),                     # 화면은 이 버튼 말고 빈 곳을 눌러도 start를 보낸다
-    _S.WELCOME: (_A.ANALYZE,),                   # 화면은 빈 곳을 눌러도 analyze를 보낸다
+    _S.STANDBY: (_A.START,),                     # 화면은 이 버튼 말고 빈 곳을 눌러도 start를 보낸다 (인사 화면은 _buttons)
     _S.ANALYZING: (),
     _S.SAFE: (_A.PROCEED,),                      # 누르지 않아도 safe 음성이 끝나면(notice_s 이상) INBOUND
     _S.INBOUND: (_A.INBOUND,),                   # 화면은 번호 키패드를 그리고, 입력이 끝나면 번호와 함께 보낸다
@@ -203,7 +201,9 @@ assert set(_ALLOWED) == set(_BUTTONS) == set(WizardStep)
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
 # 이용자 입력이 없으면 대기로 돌아가는 단계 (input_timeout_s). INBOUND 번호 입력은 inbound_timeout_s
-_INPUT_TIMEOUT = frozenset({_S.WELCOME, _S.Q1})
+_INPUT_TIMEOUT = frozenset({_S.Q1})          # STANDBY 인사 화면도 (_expire)
+# STANDBY 안의 인사 화면 (터치 1 뒤, 노드 기동). 단계는 STANDBY 그대로이고 reason으로 나눈다
+GREETING = "welcome"
 # 조명(ESP32)을 켜 두는 단계: 분석 중, 그리고 곧 다시 분석할 수 있는 경고·확인 단계
 LIGHT_ON = frozenset({_S.ANALYZING, _S.WARNING, _S.Q1, _S.ALERT})
 # voice_hold_s에서 입고 진행(INBOUND inbound_go) 음성 길이의 키 (단계 안의 전환이라 단계 대신 이 이름)
@@ -259,8 +259,13 @@ class WizardFSM:
 
     @property
     def nodes_active(self) -> bool:
-        """노드가 카메라 추론을 돌려야 하는가. 대기(STANDBY) 중에만 쉰다."""
-        return self.current != _S.STANDBY
+        """노드가 카메라 추론을 돌려야 하는가. 대기 로고 화면(STANDBY, 인사 전) 중에만 쉰다."""
+        return self.current != _S.STANDBY or self._reason == GREETING
+
+    @property
+    def greeting(self) -> bool:
+        """STANDBY 안의 인사 화면인가 (터치 1 뒤, 터치 2 전)."""
+        return self.current == _S.STANDBY and self._reason == GREETING
 
     @property
     def light_on(self) -> bool:
@@ -293,21 +298,23 @@ class WizardFSM:
             return False
 
         if action == _A.SOS:                                       # 화면 위 SOS: 대기 화면 말고 어디서든 관리자 호출
-            if self.current == _S.STANDBY:
-                return False                                       # 대기 화면에는 SOS 버튼이 없다
+            if self.current == _S.STANDBY and not self.greeting:
+                return False                                       # 대기 로고 화면에는 SOS 버튼이 없다
             if self.current not in (_S.ALERT, _S.MANAGER):         # 이미 호출 중이면 그대로 (화면에 "받음")
                 self._go(_S.ALERT, now, "sos", keep_outcome=True)  # 허가 없음 (I8, DEC-008). 감지 사진은 유지
             return True
         if action == _A.ADMIN_RESET:                               # 관리 도구: 어디서든 처음으로
-            if self.current == self.home:
+            if self.current == self.home and not self.greeting:
                 return False
             self._reset(now)
             return True
         if action not in _ALLOWED[self.current]:
             return False
+        if self.current == _S.STANDBY and (action == _A.ANALYZE) != self.greeting:
+            return False                                           # 로고 화면은 start만, 인사 화면은 analyze만
 
         if action == _A.START:
-            self._go(_S.WELCOME, now, "welcome")
+            self._go(_S.STANDBY, now, GREETING)                   # 같은 단계 안의 인사 화면 (노드 기동)
         elif action == _A.ANALYZE:
             self.failures = 0
             self._start_inspection(now)
@@ -345,7 +352,7 @@ class WizardFSM:
         """시간 제한에 의한 전이. step()과 handle() 모두 먼저 부른다 (입력이 먼저 처리되는 틱에도 같은 결과)."""
         step, elapsed, cfg = self.current, now - self._entered_at, self.cfg
         hold = self.voice_hold_s.get(step, 0.0)                   # 자동 전환은 그 단계의 음성이 끝난 뒤에
-        if step in _INPUT_TIMEOUT and elapsed >= cfg.input_timeout_s:
+        if (step in _INPUT_TIMEOUT or self.greeting) and elapsed >= cfg.input_timeout_s:
             self._reset(now)                                      # 무조작 -> 대기 (관리자 대기로 가지 않는다)
         elif step == _S.SAFE and elapsed >= max(cfg.notice_s, hold):
             self._go(_S.INBOUND, now, "plate_input")
@@ -448,4 +455,6 @@ class WizardFSM:
     def _buttons(self) -> tuple[WizardAction, ...]:
         if self.current == _S.INBOUND and self._reason != "plate_input":
             return ()                                             # 입고 진행 안내 중에는 버튼 없음
+        if self.greeting:
+            return (_A.ANALYZE,)                                  # 인사 화면: 화면은 빈 곳을 눌러도 analyze를 보낸다
         return _BUTTONS[self.current]
