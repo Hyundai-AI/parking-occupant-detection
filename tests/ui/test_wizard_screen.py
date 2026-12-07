@@ -416,3 +416,23 @@ def test_js_sos_result_closes_when_alert_ends():
     """)
     assert out["seq"] == [False, False, False, True]
     assert out["nomsg"] is False
+
+
+@needs_node
+def test_js_light_failed_banner_only_on_standby_light_failed():
+    # 적외선 조명(ESP32)이 켜지지 않아 대기로 돌아왔을 때만 대기 화면에 점검 배너 (2026-12-07)
+    out = run_js("""
+      out.lf = S.lightFailed({ step: "STANDBY", reason: "light_failed" });
+      out.std = S.lightFailed({ step: "STANDBY", reason: "standby" });
+      out.wel = S.lightFailed({ step: "STANDBY", reason: "welcome" });
+      out.ana = S.lightFailed({ step: "ANALYZING", reason: "light_failed" });
+      out.none = S.lightFailed(null);
+      out.text = S.LIGHT_FAILED_TEXT;
+    """)
+    assert (out["lf"], out["std"], out["wel"], out["ana"], out["none"]) == (True, False, False, False, False)
+    assert out["text"] == "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!"
+
+
+def test_index_has_light_failed_banner_element():
+    html = (Path(__file__).resolve().parents[2] / "web/screen/index.html").read_text(encoding="utf-8")
+    assert 'id="idle-alert"' in html and 'id="idle-alert-text"' in html and "적외선 조명이 켜지지 않아" in html

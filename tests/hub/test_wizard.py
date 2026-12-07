@@ -333,7 +333,7 @@ def test_analysis_fault_also_waits_full_three_seconds():
 def test_m3_warning_then_q1_exited_then_pass():
     w = W()
     w.analyze(A="occupied", B="empty", RGB="empty")
-    assert (w.step, w.v.wizard.failures, w.fsm.light_on) == (S.WARNING, 1, True)
+    assert (w.step, w.v.wizard.failures, w.fsm.light_on) == (S.WARNING, 1, False)   # 결과가 나오면 조명 끔 (12/07)
     assert w.v.wizard.actions == () and w.fsm.evidence_id == CID        # 감지 사진 (배너)
     w.wait(3.0)
     assert (w.step, w.v.kind, w.v.reason, w.v.wizard.reason) == (S.Q1, K.OCCUPIED, "person_A", "exit_check")
@@ -350,7 +350,7 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
     first = w.fsm.token
     w.analyze("exited", A="empty", B="occupied", RGB="empty")
     assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.ALERT, "retries_exhausted", 2)
-    assert w.fsm.token > first and w.fsm.light_on and w.fsm.evidence_id == CID + 1   # 2차 분석의 사진
+    assert w.fsm.token > first and not w.fsm.light_on and w.fsm.evidence_id == CID + 1   # 2차 분석의 사진, 조명 끔
     assert not w.v.safe and w.v.wizard.actions == ()
     w.wait(5.2)
     assert (w.step, w.fsm.light_on, w.fsm.evidence_id) == (S.MANAGER, False, None)   # 호출 완료: 조명 끔, 사진 없음
@@ -795,3 +795,83 @@ def test_unknown_goes_safe_but_person_still_wins():
     w = W()
     w.analyze(A="fault", B="occupied", RGB="fault")                  # 사람이 보이면 그대로 감지
     assert w.step == S.WARNING
+
+
+
+# ---- 적외선 조명 (ESP32) 확인 대기 (2026-12-07) ----
+
+def LW(**cfg):
+    """조명 장치가 있는 위저드: ESP32 켜짐 답을 light_timeout_s(10초)까지 기다린다. 조명 안정 대기 0.5초."""
+    w = W(light_settle_s=0.5, **cfg)
+    w.fsm.light_timeout_s = 10.0
+    return w
+
+
+def test_light_on_only_while_analyzing():
+    assert LIGHT_ON == {S.ANALYZING}
+
+
+def test_analysis_waits_for_esp32_then_settles_then_starts():
+    w = LW()
+    w.press("analyze")
+    assert (w.step, w.fsm.light_on, w.fsm.light_waiting, w.fsm.confirm_id) == (S.ANALYZING, True, True, None)
+    w.wait(2.0)
+    assert w.fsm.light_waiting and w.fsm.confirm_id is None          # 답이 올 때까지 분석하지 않는다
+    w.fsm.light_confirmed(w.t)                                       # ESP32: 켜짐
+    assert not w.fsm.light_waiting and w.fsm.confirm_id is None      # 이제 0.5초 안정 대기
+    w.wait(0.4)
+    assert w.fsm.confirm_id is None
+    w.wait(0.2)
+    assert w.fsm.confirm_id == CID                                   # 분석 시작
+    while w.step == S.ANALYZING:
+        w.answer(**ALL_EMPTY)
+    assert (w.step, w.fsm.light_on) == (S.SAFE, False)               # 결과가 나오면 조명 끔
+
+
+def test_no_esp32_reply_in_10s_goes_standby_with_banner_reason():
+    w = LW()
+    w.press("analyze")
+    w.wait(9.8)
+    assert w.step == S.ANALYZING and w.fsm.light_waiting
+    w.wait(0.4)
+    assert (w.step, w.v.wizard.reason, w.fsm.light_on, w.fsm.nodes_active) == (S.STANDBY, "light_failed", False, False)
+    assert w.fsm.confirm_id is None and w.fsm.light_failures == 1 and w.v.wizard.actions == ("start",)
+    w.fsm.light_confirmed(w.t)                                       # 늦게 온 답은 무시
+    assert w.step == S.STANDBY and w.fsm.confirm_id is None
+    w.wait(60.0)
+    assert w.v.wizard.reason == "light_failed"                       # 배너는 다음 터치까지 남는다
+    assert w.press("start")                                          # 다시 시도: 인사 화면
+    assert (w.step, w.v.wizard.reason) == (S.STANDBY, "welcome")
+
+
+def test_admin_reset_clears_light_failed_banner():
+    w = LW()
+    w.press("analyze")
+    w.wait(10.2)
+    assert w.v.wizard.reason == "light_failed"
+    assert w.fsm.handle("admin_reset", None, w.t)
+    w.tick()
+    assert (w.step, w.v.wizard.reason) == (S.STANDBY, "standby")
+
+
+def test_second_analysis_turns_light_on_again_and_waits_again():
+    w = LW()
+    w.press("analyze")
+    w.fsm.light_confirmed(w.t)
+    w.wait(0.6)
+    while w.step == S.ANALYZING:
+        w.answer(A="occupied", B="empty", RGB="empty")
+    assert (w.step, w.fsm.light_on) == (S.WARNING, False)
+    w.wait(3.2)
+    w.press("exited")
+    assert (w.step, w.fsm.light_on, w.fsm.light_waiting, w.fsm.confirm_id) == (S.ANALYZING, True, True, None)
+    w.wait(10.2)
+    assert (w.step, w.v.wizard.reason) == (S.STANDBY, "light_failed")   # 2차에서도 조명이 안 켜지면 같은 처리
+
+
+def test_sos_while_waiting_for_light_turns_it_off():
+    w = LW()
+    w.press("analyze")
+    w.wait(1.0)
+    assert w.press("sos")
+    assert (w.step, w.fsm.light_on, w.fsm.light_waiting) == (S.ALERT, False, False)

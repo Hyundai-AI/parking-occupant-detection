@@ -295,7 +295,7 @@ data: {"v":1,"seq":1234,...}
 | 구현됨 | 별도 SOS를 확인하면 `POST /api/sos`를 보냅니다. 접수 시 `ALERT`(관리자 호출중, 시연용)로 전환하고 결과 창 "관리자 확인 상태로 바꿨습니다"를 띄웁니다. 이전 단계 음성은 멈추고 `manager` 음성만 나옵니다. 음성이 끝나면(C가 `ALERT`를 넘기면) 결과 창이 닫히고 `MANAGER` 5초 뒤 대기 화면입니다. 이미 `ALERT`·`MANAGER`이면 그대로입니다. | `hub/wizard.py`의 `WizardFSM.handle()`, `app.js`의 `requestSos()`·`sosResultTrack()` |
 | 구현됨 | 감지 경고·Q1·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 도움말은 노란 화면(AI 분석) · 초록 화면(사람 없음·입고) · 빨간 화면(관리자 호출, 두 칸 너비) 세 항목입니다. | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence`·`#modal-help` |
 | 시연용 | 관리자 호출은 화면 전환만 하고 알림·기록을 남기지 않습니다. | [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스) |
-| 구현 전 | ESP32 조명 HTTP 송신(`hub/light.py` `NoLight` 자리). | `hub/runner.py` `_sync_light()` |
+| 구현 (2026-12-07) | ESP32 적외선 조명 HTTP (`hub/light.py` `HttpLight`, `hub.light.url`). 켬 확인 뒤 분석, 결과 시 끔, 10초 무응답이면 대기 화면 점검 배너(`idle-alert`, `wizard.reason = light_failed`). | `hub/runner.py` `_sync_light()`, `web/screen/app.js` `lightFailed()` |
 
 현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다. 상태 카드는 위저드 기준입니다. 도움말(`#modal-help`)도 위저드 기준입니다.
 
