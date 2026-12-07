@@ -1,4 +1,4 @@
-# 실기: 카메라 노드 A (NoIR CSI 카메라 + 팀 모델, 차량 내부). PC 시험용은 config/node_a.yaml.
+# 실기: 카메라 노드 A (NoIR CSI 카메라 + COCO yolo26n 640x192, 차량 측면). PC 시험용은 config/node_a.yaml.
 #   ExitGuard 폴더에서 실행 (모델 경로가 상대 경로):  python -m psafe --config config/field/node_a.yaml
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
@@ -6,8 +6,12 @@
 #   evidence.url  C_IP -> C의 IP (안 채우면 시작할 때 "evidence.url: must be an IP"로 멈춘다)
 #   crop, roi  카메라를 설치한 뒤 화면을 보고 맞춘다
 #
-# 모델 yolo26n 256x640은 1280x528 흑백 창문 크롭으로 학습했다.
-# 카메라 프레임이 그와 비슷해야 한다 -> crop으로 창문 띠를 잘라 준다 (아래 예시는 1280x960의 가운데 띠).
+# 모델 (2026-12-07): 파인튜닝하지 않은 COCO yolo26n을 입력 640x192(가로x세로)로 내보낸 FP32 ONNX.
+#   1280x960 프레임에서 10:3 창문 띠(1280x384)를 잘라 넣으면 여백 없이 640x192에 꼭 맞는다.
+#   crop y=344는 12/04 현장 사진 211장의 사람 박스 411개 중 97%가 띠 안에 다 들어오는 위치 (EXP-019).
+#   만드는 법·INT8 비교: scripts/model/export_yolo26n_192x640.py. INT8은 Pi 4에서 빨라지지 않아 FP32를 쓴다.
+#   이전 팀 모델로 돌아가려면 weights를 yolo26n_640_v1_person_256x640.onnx로, crop을 [0, 216, 1280, 528]로,
+#   classes 줄을 지운다.
 
 source:
   name: picamera2
@@ -15,13 +19,14 @@ source:
     width: 1280
     height: 960
     fps: 30
-    # crop: [0, 216, 1280, 528]      # [x, y, 너비, 높이] 창문 띠. 설치 후 조정
+    crop: [0, 344, 1280, 384]        # [x, y, 너비, 높이] 10:3 창문 띠 (640x192 입력). 카메라를 옮기면 다시 맞춘다
     settle_s: 2.0
 
 model:
   name: yolo_onnx
   options:
-    weights: yoloModels/yolo26n_640_v1_person_256x640.onnx   # 입력 크기는 모델에서 읽음 ([256, 640])
+    weights: yoloModels/yolo26n_coco_192x640.onnx   # 입력 크기는 모델에서 읽음 ([192, 640])
+    classes: [person]                # COCO 80클래스 중 사람만 남김
     conf_threshold: 0.20
     threads: 3                       # Pi 4 기준 (EXP-005)
 
@@ -33,7 +38,7 @@ fsm:
   person_conf_low: 0.30
   clear_time_s: 3.0
   clear_min_frames: 10
-  max_frame_age_ms: 500
+  max_frame_age_ms: 1000           # 추론 약 120 ms(p95 160 ms 이하, Pi 4 스레드 3)에 여유를 둔 값 (2026-12-07)
   fault_recover_frames: 5
   roi: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]   # 크롭한 화면 전체. 설치 후 좁힌다
 
@@ -44,7 +49,7 @@ health:
 runner:
   mode: threaded
   heartbeat_ms: 200
-  max_decision_age_ms: 600
+  max_decision_age_ms: 1200        # max_frame_age_ms보다 크게 (2026-12-07)
   metrics_interval_s: 10
   fatal_stale_s: 5.0               # 검출기가 멈추면 exit 1 -> systemd 재시작
 
