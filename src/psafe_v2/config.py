@@ -25,7 +25,7 @@ class RecordingConfig:
     jpeg_quality: int = 80
     max_side: int = 640              # 저장 해상도의 긴 변 (px). 원본이 더 작으면 그대로
     flush_timeout_s: float = 0.5     # 동결 때 인코딩 큐가 빌 때까지 기다리는 최대 시간 (v2-freeze 스레드)
-    freeze_needs_session: bool = False  # True: C가 세션 번호 없이 깨우면 터치로 보지 않는다 (psafe_v3 진입 확인)
+    freeze_needs_session: bool = False  # True: C가 세션 번호 없이 깨우면 터치로 보지 않는다
 
 
 @dataclass

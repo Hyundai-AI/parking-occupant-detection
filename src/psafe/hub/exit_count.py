@@ -55,7 +55,7 @@ class ExitCounter:
         self.events: list[ExitEvent] = []
         self._anchor: float | None = None      # 세션 시작 시각 (STANDBY를 벗어난 순간)
         self._session_end: float | None = None  # 앞 세션이 끝난 시각 (STANDBY로 돌아온 순간). 그 전은 앞 차량
-        # 센 구간 시작 시각 (확장 훅, 기본 None = 터치 - window_s). 예: psafe_v3는 입구 문이 열린 시각.
+        # 센 구간 시작 시각 (확장 훅, 기본 None = 터치 - window_s). 예: 입구 문이 열린 시각.
         # 값을 주면 window_s 대신 그 시각부터 센다 (앞 세션 끝 이전은 여전히 빼고, 대기 중에도 그 시각 뒤 사건은 남긴다)
         self.since_override: Callable[[], float | None] | None = None
 

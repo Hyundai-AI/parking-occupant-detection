@@ -21,7 +21,7 @@ wizard.evidence(선택, 기본 [])는 탐지 근거 사진 주소 목록이다 (
 wizard.exit_count(선택, 기본 null)는 RGB 하차 인원이다 (hub/exit_count.py). 표시용이며 null = 모름.
 wizard.recap(선택)은 측면 하차 장면의 인원(문 열릴 때 보인 최소 인원)과 사진 주소 목록이다 (C의 /api/recap/...). 화면 참고용이다.
 wizard.occupant_count(선택, 기본 null)는 진입 때 창문을 내리고 센 탑승 인원, wizard.entry(선택, 기본 null)는
-진입 확인 단계 이름이다 (psafe_v3, 확장이 없으면 늘 null). 표시용이다.
+진입 확인 단계 이름이다 (확장이 없으면 늘 null). 표시용이다.
 wizard.exit_gap(선택, 기본 null)은 측면이 본 인원 - RGB 하차 인원 (1 이상일 때만). "남은 사람이 있을 수 있음" 참고 경고용이다.
 """
 
@@ -42,7 +42,7 @@ WIZARD_GREEN = ("SAFE", "INBOUND")
 WIZARD_OFF = ("STANDBY", "WELCOME")
 EVIDENCE_PREFIX = "/api/evidence/"     # wizard.evidence 항목은 C의 이 경로만 (화면이 다른 곳을 불러오지 않게)
 RECAP_PREFIX = "/api/recap/"
-# 진입 확인 단계 (psafe_v3 entry.py와 같다). 대기 -> 문 열림 -> 창문 안내 -> 세는 중 -> 셈 끝 / 미확인
+# 진입 확인 단계. 대기 -> 문 열림 -> 창문 안내 -> 세는 중 -> 셈 끝 / 미확인
 ENTRY_STEPS = ("idle", "arrived", "prompt", "counting", "counted", "unverified")
 
 # D가 스스로 만드는 표시 (C의 메시지가 없을 때). 화면 JS도 같은 문구를 쓴다 (UI_SCREEN §4).
@@ -112,8 +112,8 @@ class WizardMsg:
     exit_count: int | None = None     # RGB 하차 인원 (표시 전용, "출입문 하차 감지 N명"). 모르면 None = 표시 안 함
     recap: RecapMsg | None = None     # 측면 하차 장면 요약 (인원·사진). 기능이 꺼져 있거나 세션 밖이면 None
     exit_gap: int | None = None       # 측면이 본 인원 - RGB 하차 인원 (>= 1일 때만). 그 밖에는 None = 경고 없음
-    occupant_count: int | None = None  # 진입 확인의 탑승 인원 N (psafe_v3). 모르면 None
-    entry: str | None = None           # 진입 확인 단계 (psafe_v3). 없으면 None
+    occupant_count: int | None = None  # 진입 확인의 탑승 인원 N (확장 전용). 모르면 None
+    entry: str | None = None           # 진입 확인 단계 (확장 전용). 없으면 None
     plate: str | None = None           # 입력한 차량 번호 (INBOUND 입고 진행 안내 때만). 기록하지 않는다
 
 

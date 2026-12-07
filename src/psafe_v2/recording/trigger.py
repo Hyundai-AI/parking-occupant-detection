@@ -43,7 +43,7 @@ NONE = TriggerEvent()
 class FreezeTrigger:
     def __init__(self, needs_session: bool = False) -> None:
         # True면 세션 번호 없는 깨어남(active=true, session 없음)을 대기로 본다: 터치가 아니다.
-        # 예: psafe_v3 진입 확인이 탑승 인원을 세려고 노드를 깨울 때 (C의 위저드는 아직 대기).
+        # 예: C의 확장이 위저드 대기 중에 노드를 깨울 때.
         # C의 hub.recap이 꺼져 있으면 세션 번호가 늘 없으므로 동결하지 않는다 (그때는 업로드도 못 한다)
         self.needs_session = needs_session
         self.session = 0

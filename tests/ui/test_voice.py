@@ -36,7 +36,7 @@ def test_voice_texts_cover_every_name_the_system_plays():
 
 def test_every_voice_file_the_system_plays_is_in_the_repo():
     # D의 aplay가 재생할 단계 음성 파일이 저장소에 있고 재생 가능한 형식인지 (위저드 녹음 파일 포함).
-    # 안내 음성(window_*)은 psafe_v3를 쓸 때 make_voice로 만든다
+    # 안내 음성(window_*)은 필요할 때 make_voice로 만든다
     root = Path(__file__).resolve().parents[2] / "assets" / "voice"
     names = {look.voice for look in DEFAULT_LOOKS.values() if look.voice} | {FAILSAFE_VOICE, INBOUND_GO_VOICE}
     for name in names:

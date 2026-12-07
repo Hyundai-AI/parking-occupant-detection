@@ -258,7 +258,7 @@ class WizardFSM:
         self._outcome_id: int | None = None                       # _outcome을 낸 분석의 confirm_id
         # 통과 전 확인 (확장 훅, 기본 None = 그대로 통과). 모든 노드가 empty여도 이 함수가 사유를 돌려주면
         # 통과하지 않고 '확인 불가'(WARN_UNKNOWN, 그 사유)로 간다. 실패 횟수·재분석·관리자 호출은 기존 규칙 그대로.
-        # 예: psafe_v3 진입 확인 (탑승 인원 미확인, 탑승 ≠ 하차). 재분석마다 다시 묻는다
+        # 재분석마다 다시 묻는다
         self.pass_gate: Callable[[float], str | None] | None = None
 
     @property

@@ -144,7 +144,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다."),
 }
 
-# 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다: psafe_v3 진입 확인). 이름 -> make_voice 문구
+# 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다). 이름 -> make_voice 문구
 ANNOUNCE_VOICES = ("window_down", "window_up_exit")
 
 # 확인 불가(WARN_UNKNOWN)의 사유별 문구 (확장 훅 pass_gate의 사유). 단계·색·음성은 그대로

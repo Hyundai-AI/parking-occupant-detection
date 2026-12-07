@@ -74,7 +74,7 @@ class WizardInfo:
     recap: tuple[int | None, tuple[str, ...]] | None = None
     # 측면이 본 인원 - RGB 하차 인원 (1 이상일 때만, hub/runner.py _attach_exit_gap). "남았을 수 있음" 참고 경고
     exit_gap: int | None = None
-    # ---- 진입 확인 (psafe_v3, 기본 없음: 확장이 없으면 늘 None) ----
+    # ---- 진입 확인 (확장 전용, 기본 없음: 확장이 없으면 늘 None) ----
     occupant_count: int | None = None      # 진입 때 창문을 내리고 센 탑승 인원 N. 모르면 None
     entry: str | None = None               # 진입 확인 단계 이름 (예: prompt, counting, counted, unverified). 없으면 None
     announce: tuple[str, int] | None = None    # 단계와 무관한 안내 음성 (음성 이름, 회차). 회차가 바뀔 때만 말한다
