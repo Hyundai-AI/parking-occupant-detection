@@ -270,7 +270,7 @@
 |---|---|
 | 항상 | `Report`·`Control`은 200 ms 주기다. 노드 추론은 위저드 `STANDBY`의 로고 화면(`reason` `standby`) 동안 `Control.active=false`로 쉬고(§1 v4), 첫 터치(인사 안내)부터 계속 돈다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
 | 검사 중 | A·B의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다. 저장한 `empty`는 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 `empty`가 아닌 답을 보내면 버린다. 저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않는다(`occupied`로는 바뀐다). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다(`occupied`·`fault`는 받는다). 남은 한계: `node_timeout_ms`(현장 2.5초)보다 짧은 끊김 동안에는 C가 마지막 `empty`를 그대로 보므로, 그 사이 다른 노드가 모두 답하면 통과할 수 있다. 근본 완화는 Wi-Fi 절전을 끈 뒤 `node_timeout_ms`를 줄이는 것이다 |
-| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 3초 뒤 `INBOUND`에서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’는 새 번호로 다시 분석한다. 확인 불가(fault·무응답·시간 초과)는 시연용 임시 처리로 `SAFE`가 된다(`confirmed_without_<노드>`, [FSM_FLOW.md](FSM_FLOW.md), DECISIONS DEC-014). 원칙은 차단이며 운영 전에 되돌린다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
+| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 뒤 `notice_s`(3초)와 `safe` 음성 길이 중 긴 시간이 지나면 `INBOUND`로 가고, 거기서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’는 새 번호로 다시 분석한다. 확인 불가(fault·무응답·시간 초과)는 시연용 임시 처리로 `SAFE`가 된다(`confirmed_without_<노드>`, [FSM_FLOW.md](FSM_FLOW.md), DECISIONS DEC-014). 원칙은 차단이며 운영 전에 되돌린다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지. 실시간 보고는 `SAFE`·`INBOUND`의 분석 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 분석·전환 기준은 [SCENARIOS.md §1](SCENARIOS.md#1-흐름)을 본다.
