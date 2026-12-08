@@ -69,6 +69,15 @@ if [ "$INSTALL" = 1 ]; then
   exit 0
 fi
 
+# ---- 자동 실행(deploy/autostart)과 겹치지 않게: 이미 서비스로 돌고 있으면 두 번째를 띄우지 않는다 ----
+# (두 개가 뜨면 C는 포트, A·B는 카메라, E는 GPIO가 겹친다. D 화면은 아래에서 기존 창을 끄고 바꾼다)
+if [ -z "${PSAFE_AUTOSTART:-}" ] && [ "$ROLE" != d ] && command -v systemctl >/dev/null 2>&1 \
+   && systemctl is-active --quiet psafe-auto 2>/dev/null; then
+  echo "[run] 이 보드는 이미 자동 실행(psafe-auto)으로 돌고 있습니다.  로그 보기: journalctl -u psafe-auto -f"
+  echo "      다시 시작: sudo systemctl restart psafe-auto      직접 실행하려면 먼저: sudo systemctl stop psafe-auto"
+  exit 1
+fi
+
 cd "$REPO" || exit 1
 
 # ---- 1) 최신 코드 ----
