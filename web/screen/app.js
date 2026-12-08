@@ -149,7 +149,7 @@
   }
 
   // ---- 위저드 버튼 (POST /api/wizard/<action>). 결과: { ok, accepted, reason } ----------------
-  //   ok=false        보내지 못함 (네트워크 · 시간 초과 · HTTP 오류) -> 화면에 "다시 눌러 주세요" (SCENARIOS E7)
+  //   ok=false        보내지 못함 (네트워크 · 시간 초과 · HTTP 오류) -> 화면에 "다시 눌러 주세요"
   //   accepted=false  C가 무시함 (이미 화면이 바뀐 뒤의 입력 등) -> 아무것도 하지 않는다 (새 상태가 곧 온다)
   const WIZARD_TIMEOUT_MS = 3000;
   // extra: 동작에 붙는 값 (inbound의 { plate }). 차량 번호는 화면·C 어디에도 기록하지 않는다

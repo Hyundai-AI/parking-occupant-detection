@@ -1,4 +1,4 @@
-"""탐지 근거 사진, C 쪽 (DEC-013, SCENARIOS E12·E14). 메모리 전용 보관함.
+"""탐지 근거 사진, C 쪽 (DEC-013, docs/COMM_PROTOCOL.md §9.3). 메모리 전용 보관함.
 
     노드 ──POST /api/evidence/<confirm_id>/<node>/<i>──► EvidenceStore.put ──► (화면) GET 같은 주소
 

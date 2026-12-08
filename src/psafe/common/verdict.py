@@ -41,7 +41,7 @@ class WizardStep(str, Enum):
     # 대기 화면. 이름이 IDLE이 아닌 이유: 출력 상태 IDLE(초록·허가 가능, ui/output_fsm.py)과 섞이면 안 된다
     STANDBY = "STANDBY"                # 대기 (LED 끔, 조명 끔). reason standby = 로고 화면·노드 휴면,
                                        # 터치 1 -> 같은 단계 reason welcome = 인사 화면·노드 기동. 터치 2 -> ANALYZING
-    ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 3대가 analysis_s(3초) 동안 판정
+    ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 A·B가 analysis_s(3초) 동안 판정
     SAFE = "SAFE"                      # 모든 카메라 미검출 -> "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!" (초록, 조명 끔)
     INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)
     WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> 하차 확인 경고 + 감지 사진 (빨강)
@@ -53,11 +53,11 @@ class WizardStep(str, Enum):
 @dataclass(frozen=True, slots=True)
 class WizardInfo:
     """위저드 스냅샷. token은 상태가 바뀔 때마다 1씩 오른다: D는 버튼을 누를 때 본 token을
-    함께 보내고, C는 token이 다르면 그 입력을 무시한다 (연타·늦은 중복 입력, SCENARIOS I9)."""
+    함께 보내고, C는 token이 다르면 그 입력을 무시한다 (연타·늦은 중복 입력)."""
     step: WizardStep
     token: int
     permit: bool                       # INBOUND에서 차량 번호 입력을 마친 뒤(inbound_go)에만 True
-    failures: int                      # 이번 세션에서 감지·확인 불가로 끝난 분석 횟수 (SAFE·리셋에서 0)
+    failures: int                      # 이번 세션에서 사람 감지로 끝난 분석 횟수 (SAFE·리셋에서 0. 확인 불가는 시연용으로 SAFE)
     max_retries: int                   # failures가 이 값에 닿으면 ALERT (현장 2 = 1차 경고 뒤 재분석 1회)
     reason: str                        # 예: standby, welcome, analyzing, confirmed, plate_input, inbound_go, person_A,
                                        #     confirm_timeout, exit_check, retries_exhausted, sos, manager

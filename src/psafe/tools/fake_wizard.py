@@ -2,7 +2,7 @@
 
     python -m psafe.tools.fake_wizard                 (저장소 폴더에서. 노트북·Pi D 어디서나)
     python -m psafe.tools.fake_wizard --wifi field    (현장 Wi-Fi 지연 흉내: 한 방향 0.3~0.6초, 왕복 약 0.8초)
-    브라우저: http://127.0.0.1:8080/     Pi D: python3 deploy/pi_d/app_kiosk.py --server http://<이 PC IP>:8080
+    브라우저: http://127.0.0.1:8080/     Pi D: python3 deploy/pi_d/app_kiosk.py --server http://<이 PC IP>:8080 (이때 --bind 0.0.0.0)
 
 화면을 두 번 눌러 분석을 시작(대기 -> 인사 -> 분석)하고, 터미널 키로 "카메라가 지금 무엇을 보는지"를 바꾼다.
 노드는 UDP 보고(Report)만 흉내 내고, 나머지는 실기와 같은 코드가 돈다:
@@ -12,7 +12,7 @@
 
     키   카메라가 보는 것                       분석(ANALYZING)을 시작하면
     1    모두 비어 있음                         3초 뒤 초록 SAFE -> 차량 번호 입력
-    2    B(실내)가 사람 1명                      빨강 WARNING + 사진 배너 -> Q1 (감지: B)
+    2    B(실내)가 사람 1명                      빨강 WARNING -> Q1 (감지: B. 가짜 노드라 사진 없음)
     3    RGB(외부)가 사람 1명 (화면 앞 이용자 등)    빨강 WARNING (RGB roi에서 화면 앞 자리를 빼야 하는 이유)
     4    A 카메라 고장 (가림·암전)               3초 뒤 초록 SAFE (A를 빼고 B·RGB로 통과, 사유 confirmed_without_A)
     5    RGB 무응답 (Wi-Fi 끊김)                 8초 뒤 초록 SAFE (RGB 답을 제한 시간까지 기다린 뒤)

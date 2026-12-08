@@ -11,7 +11,7 @@
     POST /api/evidence/<confirm_id>/<node>/<i>   카메라 Pi의 탐지 근거 사진 (JPEG 본문, hub/evidence.py)
                        -> 200 받음, 409 지금 보여 줄 검사가 아님(늦은 사진), 400 형식 오류, 413 너무 큼, 404 위저드 꺼짐
     GET  /api/evidence/<confirm_id>/<node>/<i>   그 사진 (image/jpeg, 저장 금지). 지금 검사의 사진이 아니면 404
-                       화면은 wizard.evidence의 주소만 불러온다. 사진은 C 메모리에만 있다 (SCENARIOS E14)
+                       화면은 wizard.evidence의 주소만 불러온다. 사진은 C 메모리에만 있다 (docs/COMM_PROTOCOL.md §9.3)
 
 D의 화면(Chromium)과 D의 출력 프로그램(psafe.ui.client)이 같은 /api/events를 받는다.
 Python 표준 라이브러리만 쓴다 (Pi C에 추가 설치 없음).

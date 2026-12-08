@@ -44,7 +44,7 @@ class CycleConfig:
 class WizardConfig:
     """터치 위저드 설정 (docs/SCENARIOS.md). enabled=True면 C가 확인 요청을 스스로 보내지 않고,
     D 화면의 두 번째 터치(STANDBY 인사 화면)·'하차했습니다'(Q1)를 받을 때만 분석한다.
-    CycleFSM과 함께 켤 수 없다. 수치는 잠정값이다: 현장에서 실측해 반영할 것 (SCENARIOS §5)."""
+    CycleFSM과 함께 켤 수 없다. 수치는 잠정값이다: 현장에서 실측해 반영할 것."""
     enabled: bool = False
     # 사람 감지로 끝난 분석이 이 횟수가 되면 ALERT (확인 불가는 세지 않는다, 2026-12-05). 2 = 1차 분석에서 감지 -> 경고·하차 확인 -> 2차 분석에서도 감지면 호출
     max_retries: int = 2
