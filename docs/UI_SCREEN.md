@@ -1,11 +1,11 @@
 # 이용자 안내 화면·출력 연결 규격 (UI_SCREEN)
 
-- 갱신: 2026-12-08 · 현재 SSE 규격 버전 **v1**
-- 대상: 터치스크린 화면(JS) 담당자, 판정 Pi(C)·출력 Pi(D) 담당자
+- 갱신: 2026-12-09 · 현재 SSE 규격 버전 **v1**
+- 대상: 터치스크린 화면(JS) 담당자, 판정 Pi(C)·출력 Pi(D) 담당자, 발표자(§5 화면 구성과 UX)
 - 관련: [시스템 구조](ARCHITECTURE.md) §5·§6, [DECISIONS.md](../DECISIONS.md) DEC-006·007·008·011·013
 
 > **한 줄 요약**
-> §1~4는 SSE JSON v1과 출력 규격, §5는 PR #33에서 추가된 위저드 입력과 화면 동작입니다.
+> §1~4는 C → D 연결 규격(SSE JSON v1)과 화면·음성·신호등이 지킬 규칙, **§5는 지금 구현된 화면 구성과 UX**(단계별 화면, 고령자 기준 설계, 버튼·사진·자주 묻는 질문), §6은 실행 방법, §8은 아직 하지 않은 것입니다.
 
 ---
 
@@ -34,6 +34,7 @@
 - D의 **화면(JS)과 출력 프로그램(Python)은 같은 `/api/events`를 각각 받습니다.**
 - 서버는 프로젝트 내부망에서 사용합니다. 현재 인증 없이 상태를 읽고 위저드 입력을 보낼 수 있습니다. SOS 응답은 위저드 활성 여부에 따릅니다(§2·§5).
 - 상태 서버는 Python 표준 라이브러리로 만들 수 있어 추가 설치가 필요 없습니다.
+- 적외선 조명 Pi(E)는 C만 HTTP로 제어합니다. 화면은 조명이 켜지지 않았을 때 대기 화면 배너로만 알립니다(§5.3).
 
 ### 역할 분담
 
@@ -57,7 +58,7 @@ web/screen/
 
 화면은 **외부 인터넷(CDN)을 쓰지 않습니다.** 아이콘은 `index.html` 안의 SVG, 글꼴은 Pi에 설치된 Noto Sans CJK(`sudo apt install fonts-noto-cjk`)입니다. Pi D가 인터넷 없이 켜져도 화면이 깨지지 않게 하기 위해서이며, `tests/ui/test_screen.py`가 검사합니다.
 
-화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 자동 모드 1~7, 위저드 `a q g w e r f t s u o`, g = 인사 화면의 측면 인원 > 하차 경고 예시, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
+화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 자동 모드 `1`~`7`, 위저드 `a q w e r f t u o`, `g` = RGB를 쓰던 때의 하차 인원 경고 예시, `0` = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
 
 ---
 
@@ -68,7 +69,7 @@ web/screen/
 | `GET /` | 정적 파일 | `web/screen/index.html`과 같은 폴더의 파일 |
 | `GET /api/state` | JSON 한 번 | 현재 상태를 한 번 조회 |
 | `GET /api/events` | **SSE** (Server-Sent Events) | 상태를 계속 받기. 화면은 `EventSource`로 직접 연결하며, 최초 연결과 재연결 때 SSE로 최신 상태를 받음 |
-| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `analyze` `exited` `home` `proceed` `inbound` `sos` `admin_reset`(관리 도구, token 없이 어디서든 처음으로). 본문 `{"token": <화면에 있던 wizard.token>}`, `inbound`만 `{"token": …, "plate": "12가3456"}`. 요청·응답 및 중복 처리는 [COMM_PROTOCOL.md §9.1](COMM_PROTOCOL.md#91-d--c-이용자-요청-http-post) |
+| `POST /api/wizard/<action>` | JSON | 터치 위저드 버튼 (`docs/SCENARIOS.md`). action: `start` `analyze` `exited` `proceed` `inbound` `sos` `admin_reset`(관리 도구, token 없이 어디서든 처음으로. `deploy/run.sh reset`). 본문 `{"token": <화면에 있던 wizard.token>}`, `inbound`만 `{"token": …, "plate": "12가3456"}`. 요청·응답 및 중복 처리는 [COMM_PROTOCOL.md §9.1](COMM_PROTOCOL.md#91-d--c-이용자-요청-http-post) |
 | `POST /api/sos` | JSON | 별도 SOS 버튼. 위저드 활성 시 `wizard/sos`와 같음(관리자 호출 `ALERT`로 전환, 시연용), 비활성 시 501 (§5) |
 
 ### SSE를 쓰는 이유
@@ -175,6 +176,8 @@ data: {"v":1,"seq":1234,...}
 }
 ```
 
+`exit_count`·`exit_gap`·`recap`·`occupant_count`·`entry`도 규격에 남아 있지만 RGB 출입문 카메라·녹화 요약·진입 확인을 쓰던 때의 필드입니다(2026-12-07 제외). 현장 C는 항상 `null`을 보내고, 화면은 값이 있을 때만 그립니다.
+
 - `evidence`: 화면은 `WARNING`·`ALERT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·인사·분석 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
@@ -215,10 +218,10 @@ data: {"v":1,"seq":1234,...}
 | `SAFE` | `IDLE` / `green` | 사람이 감지되지 않았습니다! / 승강기 이용이 가능합니다! (조명 끔, 좌우 분할: 오른쪽 큰 [차량 번호 입력] → INBOUND. 저절로 넘어가지 않고 30초 무조작이면 STANDBY) | `null` | `safe` | `false` |
 | `INBOUND` | `IDLE` / `green` | 차량 번호를 입력해 주세요 (키패드) → `{번호} 입고를 진행합니다` (3초 뒤 STANDBY, 60초 무입력이면 STANDBY) | `null` | `inbound_car_num` → 번호 입력 뒤 `inbound` | 번호 입력 뒤 **`true`** |
 | `WARNING` | `BLOCKED` / `red` | 경고! 차량 내에 사람이 탐지되었습니다! / 2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요. (+ 근거 사진 배너, 버튼 하차했습니다, 30초 무조작이면 STANDBY. 예전 `Q1`을 합침, 2026-12-08) | `check_inside` | `warning` | `false` |
-| `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (시연용, 음성이 끝난 뒤(5.4초) MANAGER. SOS 결과 창은 이 화면 동안만) | `call_admin` | `manager` | `false` |
+| `ALERT` | `BLOCKED` / `red` | 관리자 호출중입니다. / 차량 근처에 대기해주세요. (2차 감지 또는 [관리자 호출] 버튼. 시연용, 음성이 끝난 뒤(5.4초) MANAGER) | `call_admin` | `manager` | `false` |
 | `MANAGER` | `BLOCKED` / `red` | 관리자 호출 완료 (사진·요청 카드 없음, 5초 뒤 STANDBY) | `null` | — | `false` |
 
-설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(이미지 `web/screen/assets/hyundai_aic_logo.png`, 제목 "멈춰 시스템"이 가운데, 손 흔드는 두 캐릭터는 작게 오른쪽 아래), 인사 안내(`STANDBY` + `reason` `welcome`)는 상태 카드 없이 안내 문구와 예전의 약 2배(820×190) [AI 분석 시작] 버튼(`#root.lay-welcome`, 고령자용), `ANALYZING`은 노트북 캐릭터 + 로고 + 로딩, `SAFE`는 왼쪽 결과 카드(손 흔드는 캐릭터) · 오른쪽 큰 [차량 번호 입력]의 좌우 분할(`#root.lay-safe`) (`SAFE`의 캐릭터는 큰 아이콘 대신 서고, 아이콘은 캐릭터 오른쪽 아래 배지가 된다, `app.js` `mascotOf()`), `WARNING`은 "경고!"를 크게 뗀 빨간 경고 카드(테두리 깜빡임) + 근거 사진 + 큰 [하차했습니다](`#root.lay-warning`, 요청 사항 카드는 두지 않음), `INBOUND`는 차량 번호 키패드(숫자 0~9, 한글 40자, 지우기·입고), 나머지는 상태 카드 + 버튼(`ALERT`에서는 근거 사진 포함). 제목이 "경고!"로 시작하면 화면은 그 낱말만 따로 크게 그린다(`app.js` `splitKicker()`). 버튼 문구와 키패드만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
+설명 문구(`display.message`)는 큰 제목 아래 한 줄로 짧게 둔다. 화면 배치는 단계로 정한다: `STANDBY`는 로고 대기 화면(이미지 `web/screen/assets/hyundai_aic_logo.png`, 제목 "멈춰 시스템"이 가운데, 인사하는 두 캐릭터는 작게 오른쪽 아래), 인사 안내(`STANDBY` + `reason` `welcome`)는 상태 카드 없이 안내 문구와 예전의 약 2배(820×190) [AI 분석 시작] 버튼(`#root.lay-welcome`, 고령자용), `ANALYZING`은 노트북 캐릭터 + 로고 + 로딩, `SAFE`는 왼쪽 결과 카드(손 흔드는 캐릭터) · 오른쪽 큰 [차량 번호 입력]의 좌우 분할(`#root.lay-safe`) (`SAFE`의 캐릭터는 큰 아이콘 대신 서고, 아이콘은 캐릭터 오른쪽 아래 배지가 된다, `app.js` `mascotOf()`), `WARNING`은 "경고!"를 크게 뗀 빨간 경고 카드(테두리 깜빡임) + 근거 사진 + 큰 [하차했습니다] 버튼(`#root.lay-warning`, 요청 사항 카드는 두지 않음), `INBOUND`는 차량 번호 키패드(숫자 0~9, 한글 40자, 지우기·입고), 나머지는 상태 카드 + 버튼(`ALERT`에서는 근거 사진 포함). 제목이 "경고!"로 시작하면 화면은 그 낱말만 따로 크게 그린다(`app.js` `splitKicker()`). 버튼 문구와 키패드만 화면에 있고, 그 밖의 문구는 모두 C의 `display`다. 연결이 끊기면 어느 단계든 빨간 "확인할 수 없습니다" 카드다(로고 화면을 띄우지 않는다). 대기 화면의 "정상 가동 중 / 카메라 점검 필요"는 `nodes[].alive`로만 고른다(휴면 중에도 노드 보고는 계속 온다).
 
 신호등 `off`는 위저드 `STANDBY`(로고·인사 안내)에서만 규격이 허용한다. GPIO LED는 세 색을 모두 끈다. D가 C의 메시지를 믿을 수 없으면 꺼 둔 상태에서도 빨강을 켠다.
 
@@ -283,30 +286,72 @@ data: {"v":1,"seq":1234,...}
 
 ---
 
-## 5. 검사 회차 화면과 버튼
+## 5. 화면 구성과 UX (구현된 것)
+
+화면(`web/screen/`)은 **처음 기계식 주차장을 쓰는 고령자**를 기준으로 만들었습니다. 무엇을 보여 줄지는 C가 정하고(§1 역할 분담), 화면은 그 지시를 크게·쉽게 보여 주고 입력을 C에 전달합니다.
+
+### 5.1 한눈에 보기: 단계(state)별 화면
+
+![키오스크 화면 흐름](images/ui_flow.png)
+
+(실제 화면 코드를 시연 모드 `?demo=1`로 띄워 캡처. ⑦·⑨의 감지 사진은 시연 영상에서 자른 예시이며, 현장에서는 실내 카메라가 감지한 부분이 들어갑니다.)
+
+| # | `wizard.step` | 색·신호등 | 화면 구성 | 이용자 입력 | 다음 단계 | 음성 |
+|---|---|---|---|---|---|---|
+| ① | `STANDBY` | 끔 | 로고 + "멈춰 시스템", 오른쪽 아래 캐릭터 2명, 정상 가동 / 카메라 점검 필요 표시 | 화면 아무 곳 | ② | 없음 |
+| ② | `STANDBY` (`welcome`) | 끔 | 안내 문구 + 큰 [AI 분석 시작] (820×190, 60px) | 버튼 또는 화면 아무 곳 | ③ (30초 무조작 → ①) | `welcome` |
+| ③ | `ANALYZING` | 노랑 | 노트북 캐릭터 + 로고 + 로딩, "분석 1/2회차" | 없음 (조명 켬 → 0.5초 → 3초 분석) | ④ 또는 ⑦ | `analysis` |
+| ④ | `SAFE` | 초록 | 왼쪽: 결과 + 손 흔드는 캐릭터 / 오른쪽: 큰 [차량 번호 입력] | 버튼 | ⑤ (30초 무조작 → ①) | `safe` |
+| ⑤ | `INBOUND` | 초록 | 차량 번호 키패드 (숫자 0~9, 한글 40자, 지우기·입고). 형식이 맞을 때만 [입고] 켜짐 | 번호 | ⑥ (60초 무조작 → ①) | `inbound_car_num` |
+| ⑥ | `INBOUND` (`inbound_go`) | 초록 · 운행 허가 | "{번호} 입고를 진행합니다" 상태 카드 | 없음 | 3초(음성이 길면 음성 길이) 뒤 ① | `inbound` |
+| ⑦ | `WARNING` | 빨강 (테두리 깜빡임) | "경고!"를 크게 뗀 경고 카드 + 감지 사진 카드 + 사진 배너 + 큰 [하차했습니다] | 버튼 | ⑧ (30초 무조작 → ①) | `warning` |
+| ⑧ | `ANALYZING` (2차) | 노랑 | ③과 같음, "분석 2/2회차" | 없음 | 사람 없음 → ④, 또 감지 → ⑨ | `analysis` |
+| ⑨ | `ALERT` | 빨강 | "관리자 호출중입니다" + 감지 사진 카드 | 없음 ([관리자 호출] 버튼으로도 들어옴) | 음성이 끝난 뒤(5.4초) ⑩ | `manager` |
+| ⑩ | `MANAGER` | 빨강 | "관리자 호출 완료" 상태 카드 하나 | 없음 | 5초 뒤 ① | 없음 |
+
+모든 화면 공통: 왼쪽 위 [자주 묻는 질문], 오른쪽 위 [관리자 호출], 아래 줄에 마지막 갱신 시각. C와 연결이 끊기거나 메시지가 규격에 맞지 않으면 어느 단계든 빨간 "확인할 수 없습니다"(§4).
+
+### 5.2 UX 설계와 구현
+
+| 설계 | 구현 | 코드 |
+|---|---|---|
+| 한 화면에 할 일 하나, 버튼은 크게 | 인사 화면은 [AI 분석 시작] 하나만 가운데(예전의 약 2배), 화면 아무 곳을 눌러도 시작. SAFE는 좌우 분할로 오른쪽 절반이 버튼. 경고는 [하차했습니다] 하나. 예전의 하차 확인 질문(Q1)·[첫 화면으로]는 없앰(2026-12-08) | `style.css` `#root.lay-welcome`·`lay-safe`·`lay-warning`, `app.js` `layoutOf()`·`tapAction()` |
+| 색만으로 구분하지 않음 | 색 + 큰 제목 + 아이콘(+캐릭터). 신호등 LED가 화면과 같은 색. "경고!"는 낱말만 따로 크게 | `app.js` `splitKicker()`·`mascotOf()`, §4 규칙 5 |
+| 친근함 | 캐릭터: 대기(인사하는 두 명, 작게), 분석 중(노트북), SAFE(손 흔들기). 입고 진행·경고 화면에는 두지 않음 | `web/screen/assets/mascot_*.png`, `index.html` `.idle-mascot` |
+| 화면·음성·신호등을 동시에 | 셋 다 같은 `/api/events`를 받음. 단계가 바뀌면 즉시 새 음성(이전 음성은 끊음). 자동 전환은 음성이 끝날 때까지 기다림 | `deploy/pi_d/output_runner.py`, §3.2 음성 |
+| 화면은 판단하지 않음 | 제목·문구·색은 C의 `display` 그대로. 버튼 문구와 키패드만 화면에 있음 | `app.js` `render()`, §4 규칙 1 |
+| 안전 버튼은 언제나 | [관리자 호출]은 대기 로고·사진 배너·도움말 창 위에서도 맨 위. 확인 창 없이 한 번 누르면 바로 호출 | `style.css` `.btn-sos`(z-index 20), `app.js` `requestSos()` |
+| 왜 경고인지 보여 줌 | 사람으로 인식된 부분(감지 박스만 자른 사진)을 배너로 크게, 닫은 뒤에는 사진 카드로 | `app.js` `renderEvidenceBanner()`·`renderEvidence()` |
+| 스스로 찾는 도움 | [자주 묻는 질문] 6개, 누르면 답이 펼쳐짐. 지금 화면 색의 질문을 먼저 펼침 | `app.js` `faqOpen()`·`FAQ_BY_STEP` |
+| 멈추거나 방치되지 않게 | 무조작 30초(인사·SAFE·경고)·60초(번호 입력) → 대기. 1초 무수신 → 빨강. 키오스크 실행기가 화면 멈춤(beat 끊김)을 감시해 다시 불러옴 | `hub/wizard.py` `input_timeout_s`·`inbound_timeout_s`, `app.js` `render()`, `deploy/pi_d/app_kiosk.py` |
+| 현장 장비에서 그대로 | 1024×600 기준으로 그리고 실제 화면 크기에 맞춰 확대·축소. 인터넷 없이(CDN 없음, 글꼴 Noto Sans CJK). D의 브라우저(QtWebEngine 5.15, Chromium 87 기반)에서 되는 CSS·JS만 사용 | `app.js` `fitToScreen()`, `tests/ui/test_screen.py` |
+
+### 5.3 화면 기능 상세
 
 | 상태 | 화면 동작 | 코드 |
 |---|---|---|
-| 구현됨(2026-12-04) | 대기 화면을 누르면 인사 안내(`STANDBY` + `reason` `welcome`), 한 번 더 누르면 분석(`ANALYZING`)을 시작합니다. 위저드 버튼은 C의 `wizard.actions` 순서로 표시합니다(WARNING: 하차했습니다. 2026-12-08에 '첫 화면으로'는 없앰). 분석 중에는 진행 표시, 경고에는 해당 노드와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `tapAction()`·`renderWizard()`·`pressWizard()` |
-| 구현됨(2026-12-04) | `SAFE` 뒤 `INBOUND`에서 차량 번호 키패드를 그립니다. 형식(`12가3456`·`123가4567`)이 맞을 때만 '입고' 버튼이 켜지고 `inbound {plate}`를 보냅니다. 번호는 C·D 어디에도 기록하지 않습니다. | `app.js`의 `buildKeypad()`·`renderInbound()`·`validPlate()`, `index.html`의 `#inbound-view` |
-| 구현됨(2026-12-08 변경) | 오른쪽 위 '관리자 호출' 버튼은 안전 버튼이라 **어느 화면에서든**(대기 로고 화면, 사진 배너·도움말 창 위 포함) 맨 위에 보입니다(`style.css` `.btn-sos` z-index, 창은 상단 줄 아래에서 열림). 누르면 **확인 창 없이 바로** `POST /api/sos`를 보내고, 접수되면 C가 `ALERT`(관리자 호출중, 시연용)로 바꿉니다. 대기 로고 화면에서도 받습니다. 이전 단계 음성은 멈추고 `manager` 음성만 나옵니다. `MANAGER` 5초 뒤 대기 화면입니다. 이미 `ALERT`·`MANAGER`이면 그대로입니다. 보내지 못하면(연결 끊김·3초 시간 초과) "지금은 화면으로 호출할 수 없습니다 / 비상 인터폰 또는 관리실 전화를 이용해 주세요" 창을 띄웁니다. | `hub/wizard.py`의 `WizardFSM.handle()`, `app.js`의 `requestSos()`·`showSosFailure()` |
-| 구현됨 | 감지 경고·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 사진 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). | `web/screen/app.js`의 `wizardEvidence()`·`renderEvidence()`, `index.html`의 `#card-evidence`·`#modal-evidence` |
-| 구현됨(2026-12-08 변경) | 왼쪽 위 도움말 버튼의 이름은 **'자주 묻는 질문'**입니다. 도움말은 처음 이용하는 고령자 기준의 **자주 묻는 질문** 6개입니다(처음 이용 방법 · 노란 화면 · 초록 화면 · 빨간 '경고!' 화면 · 아무도 없는데 빨간 화면 · 급할 때 관리자 호출). 질문을 누르면 그 아래로 답이 펼쳐집니다(한 번에 하나, 다시 누르면 접힘). 질문 왼쪽 띠 색이 화면 색과 같습니다. 창을 열면 지금 단계에 맞는 질문을 먼저 펼칩니다(분석 중 → 노란 화면, `SAFE`·`INBOUND` → 초록 화면, `WARNING`·`ALERT`·`MANAGER` → 빨간 화면, 그 밖에는 모두 접힘). 마지막으로 누른 뒤 60초가 지나면 저절로 닫히고, 더 엄격한 색으로 바뀌면 바로 닫힙니다. 답을 펼쳐 목록이 넘치면 목록만 스크롤하고(늘 보이는 스크롤 막대) 펼친 질문을 보이게 옮깁니다. 문구는 C의 화면 문구·버튼 이름(`AI 분석 시작`, `차량 번호 입력`, `하차했습니다`, `관리자 호출`)과 맞춥니다. | `index.html`의 `#modal-help`(`.faq-item`), `app.js`의 `faqOpen()`·`FAQ_BY_STEP`·`HELP_MS`, `style.css`의 `.faq-*` |
-| 시연용 | 관리자 호출은 화면 전환만 하고 알림·기록을 남기지 않습니다. | DECISIONS DEC-014, [FSM_FLOW.md](FSM_FLOW.md) |
-| 구현 (2026-12-07) | 조명 Pi 적외선 조명 HTTP (`hub/light.py` `HttpLight`, `hub.light.url`). 켬 확인 뒤 분석, 결과 시 끔, 10초 무응답이면 대기 화면 점검 배너(`idle-alert`, `wizard.reason = light_failed`). | `hub/runner.py` `_sync_light()`, `web/screen/app.js` `lightFailed()` |
+| 구현됨(2026-12-04, 12-08 변경) | 대기 화면을 누르면 인사 안내(`STANDBY` + `reason` `welcome`), 한 번 더 누르면 분석(`ANALYZING`)을 시작합니다. 위저드 버튼은 C의 `wizard.actions` 순서로 표시합니다(WARNING: [하차했습니다]). 분석 중에는 회차, 경고에는 감지한 카메라와 실패 횟수를 표시합니다. | `web/screen/index.html`, `style.css`, `app.js`의 `tapAction()`·`renderWizard()`·`pressWizard()` |
+| 구현됨(2026-12-04) | `SAFE` 뒤 `INBOUND`에서 차량 번호 키패드를 그립니다. 형식(`12가3456`·`123가4567`)이 맞을 때만 [입고] 버튼이 켜지고 `inbound {plate}`를 보냅니다. 번호는 C·D 어디에도 기록하지 않습니다. | `app.js`의 `buildKeypad()`·`renderInbound()`·`validPlate()`, `index.html`의 `#inbound-view` |
+| 구현됨(2026-12-08 변경) | 오른쪽 위 [관리자 호출] 버튼은 안전 버튼이라 **어느 화면에서든**(대기 로고 화면, 사진 배너·자주 묻는 질문 창 위 포함) 맨 위에 보입니다(창은 상단 줄 아래에서 열림). 누르면 **확인 창 없이 바로** `POST /api/sos`를 보내고, 접수되면 C가 `ALERT`(관리자 호출중, 시연용)로 바꿉니다. 이전 단계 음성은 멈추고 `manager` 음성만 나옵니다. 이미 `ALERT`·`MANAGER`이면 그대로입니다. 보내지 못하면(연결 끊김·3초 시간 초과) "지금은 화면으로 호출할 수 없습니다 / 비상 인터폰 또는 관리실 전화를 이용해 주세요" 창을 띄웁니다. | `hub/wizard.py`의 `WizardFSM.handle()`, `app.js`의 `requestSos()`·`showSosFailure()` |
+| 구현됨(2026-12-02) | 감지 경고·관리자 호출 화면에서 파란 요청 사항 카드 자리에 감지 박스만 자른 사진 카드를 표시하고, 새 감지 결과마다 '사람으로 인식된 화면' 배너를 크게 띄웁니다(닫기, 사진 카드를 누르면 다시 열기). 자세한 규칙은 §3.1 `evidence`. | `app.js`의 `wizardEvidence()`·`renderEvidence()`·`renderEvidenceBanner()`, `index.html`의 `#card-evidence`·`#modal-evidence` |
+| 구현됨(2026-12-08 변경) | 왼쪽 위 버튼의 이름은 **[자주 묻는 질문]**입니다(예전 '도움말'). 처음 이용하는 고령자 기준의 질문 6개입니다(처음 이용 방법 · 노란 화면 · 초록 화면 · 빨간 '경고!' 화면 · 아무도 없는데 빨간 화면 · 급할 때 관리자 호출). 질문을 누르면 그 아래로 답이 펼쳐집니다(한 번에 하나, 다시 누르면 접힘). 질문 왼쪽 띠 색이 화면 색과 같고, 답은 아이콘 + 굵은 핵심 한 줄 + 할 일 순서입니다. 창을 열면 지금 단계에 맞는 질문을 먼저 펼칩니다(분석 중 → 노란 화면, `SAFE`·`INBOUND` → 초록 화면, `WARNING`·`ALERT`·`MANAGER` → 빨간 화면, 그 밖에는 모두 접힘). 마지막으로 누른 뒤 60초가 지나면 저절로 닫히고, 더 엄격한 색으로 바뀌면 바로 닫힙니다. 답을 펼쳐 목록이 넘치면 목록만 스크롤하고(늘 보이는 스크롤 막대) 펼친 질문을 보이게 옮깁니다. 문구는 C의 화면 문구·버튼 이름(`AI 분석 시작`, `차량 번호 입력`, `하차했습니다`, `관리자 호출`)과 맞춥니다. | `index.html`의 `#modal-help`(`.faq-item`), `app.js`의 `faqOpen()`·`FAQ_BY_STEP`·`HELP_MS`, `style.css`의 `.faq-*` |
+| 구현됨(2026-12-07) | 조명 Pi(E) 적외선 조명: C가 켬 확인 뒤 분석하고 결과가 나오면 끕니다. 10초 안에 켜졌다는 답이 없으면 분석하지 않고 대기 화면으로 돌아가 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄웁니다(`wizard.reason = light_failed`). | `hub/light.py` `HttpLight`, `hub/runner.py` `_sync_light()`, `app.js` `lightFailed()` |
+| 시연용 | 관리자 호출은 화면 전환만 하고 알림·기록을 남기지 않습니다. 확인 불가(카메라 무응답 등)는 시연용 임시 처리로 `SAFE`가 됩니다. | DECISIONS DEC-014, [FSM_FLOW.md](FSM_FLOW.md) |
 
-현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다. 상태 카드는 위저드 기준입니다. 도움말(`#modal-help`)도 위저드 기준입니다.
+현재 제목·색·음성은 §3.2를, 단계 흐름과 현장 확인 기준은 [SCENARIOS.md](SCENARIOS.md)를 봅니다.
 
 ---
 
 ## 6. 실행
 
+현장 보드에서는 `deploy/run.sh <a|b|c|d|e>`(별칭 `psafe`)로 실행합니다. 최신 코드를 받고, 가상환경 `~/psafe-venv`의 라이브러리 버전을 한 줄로 확인한 뒤 실행합니다. 현장 주소일 때 전원만 넣으면 자동 실행되게 하려면 `deploy/autostart/install.sh <역할> <현장 IP>`를 씁니다(A·B·C·E는 systemd 서비스 `psafe-auto`, D는 데스크톱 자동 실행). **화면 파일은 C가 요청마다 디스크에서 읽어 제공하므로, 화면(`web/screen/`)만 고쳤다면 C에서 코드를 받은 뒤 D 화면을 다시 불러오면(D에서 Ctrl+R 또는 D 재시작) 됩니다.** C의 판정 코드를 고쳤다면 C를 재시작합니다.
+
 ```
-# Pi C: 현장 위저드와 출력 상태 서버 (노드 IP 자리표시자 설정 후)
-python -m psafe --config config/field/hub_c.yaml
+# Pi C: 현장 위저드와 출력 상태 서버
+deploy/run.sh c                                  # = python -m psafe --config config/field/hub_c.yaml
 
 # Pi D: 화면 + 음성 + 신호등 (명령 하나. 출력 프로그램을 자식 프로세스로 함께 띄움)
-python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080                                   # 신호등: GPIO LED (기본)
+deploy/run.sh d                                  # = python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080 (C 주소: PSAFE_C_IP, 기본 192.168.20.42)
 
 # Pi D 별도 실행: config/output_d.yaml의 server를 C 주소로, led backend를 gpiozero로,
 # voice player를 command(디렉터리 assets/voice)로 설정한 뒤 실행
@@ -379,7 +424,7 @@ python -m psafe.tools.make_voice --list           # 문구 확인
 | `inbound.wav` | 번호 입력 뒤 입고 진행 (`INBOUND` `inbound_go`) | 2.4 s | 입고를 진행합니다. |
 | `warning.wav` | `WARNING` ([하차했습니다] 버튼과 함께) | 5.6 s | 사람 감지 경고 (2026-12-05 팀 새 녹음, 앞 무음 0.2초로 다듬음). |
 | `q1.wav` | (재생 안 함) | 4.8 s | 사람이 전부 하차했나요? … 2026-12-08에 `Q1` 화면을 `WARNING`에 합치면서 쓰지 않는다. 파일은 남겨 둠 |
-| `manager.wav` | `ALERT` 관리자 호출중, SOS 결과 창 (5.4초 동안 유지 뒤 MANAGER) | 5.4 s | 관리자 호출 안내 (2026-12-05 팀 새 녹음, 앞 무음 0.2초로 다듬음) |
+| `manager.wav` | `ALERT` 관리자 호출중 (2차 감지·[관리자 호출] 버튼, 5.4초 동안 유지 뒤 MANAGER) | 5.4 s | 관리자 호출 안내 (2026-12-05 팀 새 녹음, 앞 무음 0.2초로 다듬음) |
 
 `STANDBY`와 `MANAGER`(관리자 호출 완료 5초)에는 음성이 없습니다. 이 단계로 바뀌면 이전 음성을 멈춥니다.
 
@@ -405,16 +450,18 @@ PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python 
 - **필드를 추가**하는 것은 `v`를 유지합니다. JS는 모르는 필드를 무시합니다.
 - **필드의 뜻을 바꾸거나 지우는 것**은 `v`를 올리고, 이 문서와 Python·JS를 **같은 PR**에서 함께 고칩니다.
 
-## 8. 아직 정하지 않은 것
+## 8. 아직 하지 않은 것·정하지 않은 것
 
-| 항목 | 관련 |
-|---|---|
-| 화면 문구 확정 (제목, 안내 문구) | DEC-006 |
-| 확인 불가 화면 복구(운영 전 시연용 통과 처리를 되돌릴 때)·시야 확보 기준 | DEC-004·013·014 |
-| 이용자 이탈 처리 | 구현 전. DEC-013 |
-| 관리자 알림·수신 확인·인증된 복구 | DEC-008·013, §5 |
-| 근거 사진 요청의 인증·접근 제어 | [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) |
-| 음성 안내와 화면 문구를 맞출지, `voice.name` 이름 목록 | DEC-006 |
-| 출력 Pi(D) 고정 설치 때의 네트워크 (현장은 Wi-Fi), D 고장을 C·관리자가 알 방법 | [ARCHITECTURE.md §1](ARCHITECTURE.md#1-전체-구성-pi-5대) |
+| 항목 | 지금 상태 | 관련 |
+|---|---|---|
+| 관리자 알림·수신 확인·인증된 복구 | 시연용: 화면 전환만 하고 실제 알림·기록이 없음 | DEC-008·013·014, §5.3 |
+| 확인 불가 화면 복구 | 시연용: 카메라 무응답 등 확인 불가를 `SAFE`로 통과. 운영 전에 되돌리고 시야 확보 기준을 정해야 함 | DEC-004·013·014 |
+| 차량 번호의 주차 시스템 연동 | 번호는 입고 진행 안내에만 쓰고 어디에도 보내거나 기록하지 않음 | §5.3 |
+| 경고 화면 무조작 | 사람이 감지된 경고 화면도 30초 무조작이면 대기 화면으로 돌아감(이용자 이탈 처리는 미구현) | DEC-013 |
+| 도움말의 그림·시연 영상 안내 | 검토만 함(2026-12-08). 촬영해 둔 시연 영상은 예전 화면이라 다시 찍어야 하고, D 브라우저가 재생할 수 있는 형식(WebM 등)을 확인해야 함. 지금은 글로 된 자주 묻는 질문 | §5.3 |
+| 화면 문구 확정 | 위저드 단계 문구·음성은 팀 녹음으로 쓰는 중. 자동 모드 문구는 초안 | DEC-006 |
+| 근거 사진 요청의 인증·접근 제어 | 내부망 전제, 인증 없음 | [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) |
+| 출력 Pi(D) 고장을 C·관리자가 알 방법 | 없음 (D 스스로 빨강 표시만) | [ARCHITECTURE.md §1](ARCHITECTURE.md#1-전체-구성-pi-5대) |
+| 시연 도구 정리 | `fake_wizard`는 아직 모의 RGB 노드를 함께 띄움(현장 구성에는 RGB 없음) | §6 |
 
 출력 경로의 실기 측정은 [COMM_PROTOCOL.md §6.2](COMM_PROTOCOL.md#62-실측-실제-pi)에 정리되어 있습니다.
