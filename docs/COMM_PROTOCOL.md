@@ -61,7 +61,7 @@
 | B | rpi-lyb3550 | 192.168.20.10 | 측면 NoIR 카메라, 실시간 YOLO | UDP 5007 ↔ C |
 | C | rpi-oeh4409 | 192.168.20.42 | 판정·위저드 | UDP 5005, HTTP 8080 (SSE·POST·탐지 근거 사진) |
 | D | rpi-jws9934 | 192.168.20.23 | 화면·음성·신호등 출력, 터치 입력 전달 (판정 안 함) | HTTP → C 8080 |
-| E | rpi-lhs5979 | 192.168.20.30 | 적외선 조명 릴레이 (GPIO26) | HTTP 8090 ← C |
+| E | rpi-lhs5979 | 192.168.20.30 | 적외선 조명 릴레이 (GPIO26) | HTTP 8090 ← C. 저장소의 `config/field/hub_c.yaml`은 `hub.light.url: null`(조명 없이 분석)이므로 현장에서는 `http://192.168.20.30:8090`으로 바꿔 넣는다 |
 
 - IP는 공유기 실기 배정값이다. 핫스팟 등 망이 바뀌면 §4 절차로 다시 적는다. D·E는 UDP를 쓰지 않는다.
 - 모두 Wi-Fi다. Wi-Fi 운용 제안은 §3, 실측은 §6.2를 본다.
@@ -131,7 +131,7 @@
 
 ### 6.1 제안 항목의 자동 테스트 — **보류**
 
-> 아래 목록은 §3·5의 제안에 대한 시험 항목이다. RGB 선택 정책안의 T1~T9는 부록 A로 옮겼다. PR #33 위저드 테스트는 `tests/hub/test_hub_wizard.py` 및 [SCENARIOS.md §2~4](SCENARIOS.md#2-메인-시나리오-반드시-통과)를 본다.
+> 아래 목록은 §3·5의 제안에 대한 시험 항목이다. RGB 선택 정책안의 T1~T9는 부록 A로 옮겼다. PR #33 위저드 테스트는 `tests/hub/test_hub_wizard.py` 및 [SCENARIOS.md §2](SCENARIOS.md#2-메인-시나리오-반드시-통과)를 본다.
 
 | ID | 시험 | 기대 결과 |
 | --- | --- | --- |
@@ -201,7 +201,7 @@
 
 ### 6.3 고장 주입 (실제 Pi)
 
-아래는 자동 재확인과 현장 구성의 고장 시험 기록 양식이다. RGB 항목(이전 F1·F2)은 부록 A로 옮겼다. 현장 위저드 고장 시험은 [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스)를 본다.
+아래는 자동 재확인과 현장 구성의 고장 시험 기록 양식이다. RGB 항목(이전 F1·F2)은 부록 A로 옮겼다. 현장 위저드 흐름은 [SCENARIOS.md](SCENARIOS.md)와 [FSM_FLOW.md](FSM_FLOW.md)를 본다.
 
 | ID | 고장 | 기대 결과 |
 | --- | --- | --- |
@@ -209,7 +209,7 @@
 | F4 | C 프로세스 강제 종료 / D 출력 프로세스 강제 종료 | C 종료는 D의 1초 무수신 감시가 잡는다. D 출력 프로세스가 죽으면 키오스크 실행기가 감지해 LED 빨강 유지를 시도한다 |
 | F5 | 핫스팟에서 IP 바뀜 | 그 노드 무응답 → `UNKNOWN`. 4.2 절차로 회복 |
 | F6 | 다른 장치가 `node: "A"`로 송신 | S1 적용 전: 받아들여짐(현재 위험으로 기록). 적용 후: 무시 |
-| F7 | 조명 Pi E 전원 끄기 / 조명 서버 종료 | 터치 후 10초(`hub.light.confirm_timeout_s`) 안에 켜짐 확인이 없어 분석 없이 `STANDBY` + 점검 배너 (`light_failed`). 켠 채 C가 죽으면 E가 30초 뒤 스스로 끈다 (§9.6) |
+| F7 | (`hub.light.url` 설정 상태에서) 조명 Pi E 전원 끄기 / 조명 서버 종료 | 터치 후 10초(`hub.light.confirm_timeout_s`) 안에 켜짐 확인이 없어 분석 없이 `STANDBY` + 점검 배너 (`light_failed`). 켠 채 C가 죽으면 E가 30초 뒤 스스로 끈다 (§9.6) |
 
 ## 7. 코드 변경 목록 (제안)
 
@@ -273,11 +273,11 @@
 | 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 3초 뒤 `INBOUND`에서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’·확인 불가 ‘다시 확인’은 새 번호로 다시 분석한다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지. 실시간 보고는 `SAFE`·`INBOUND`의 분석 결과를 바꾸지 않는다(DEC-013) |
 
-설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 근거와 검증 항목은 [SCENARIOS.md §5](SCENARIOS.md#5-수치)를 본다.
+설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 분석·전환 기준은 [SCENARIOS.md §1](SCENARIOS.md#1-흐름)을 본다.
 
 ### 9.3 노드 → C → D 탐지 근거 사진 (HTTP)
 
-**구현됨.** 판정 UDP(`Report` 640 B 상한)와 분리한 HTTP 경로다. 사진이 늦거나 없어도 판정·화면 색·허가는 바뀌지 않는다(SCENARIOS E12). 개인정보 기준은 E14를 본다.
+**구현됨.** 판정 UDP(`Report` 640 B 상한)와 분리한 HTTP 경로다. 사진이 늦거나 없어도 판정·화면 색·허가는 바뀌지 않는다. 사진은 감지 박스만 잘라 C 메모리에만 둔다(아래 C: 보관).
 
 ```
 노드 worker: 검사 답이 occupied가 된 프레임 → 감지 박스만 잘라 JPEG (node/evidence.py EvidenceReporter.on_frame)
