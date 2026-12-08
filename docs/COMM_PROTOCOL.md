@@ -201,7 +201,7 @@
 
 ### 6.3 고장 주입 (실제 Pi)
 
-아래는 자동 재확인과 현장 구성의 고장 시험 기록 양식이다. RGB 항목(이전 F1·F2)은 부록 A로 옮겼다. 현장 위저드 흐름은 [SCENARIOS.md](SCENARIOS.md)와 [FSM_FLOW.md](FSM_FLOW.md)를 본다.
+아래는 자동 재확인과 현장 구성의 고장 시험 기록 양식이다. 기대 결과의 `UNKNOWN`은 자동 재확인 모드 기준이며, 현장 위저드에서는 사람 감지가 없으면 시연용 임시 처리로 `SAFE`가 된다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). D의 1초 무수신 빨강은 두 모드 모두 같다. RGB 항목(이전 F1·F2)은 부록 A로 옮겼다. 현장 위저드 흐름은 [SCENARIOS.md](SCENARIOS.md)와 [FSM_FLOW.md](FSM_FLOW.md)를 본다.
 
 | ID | 고장 | 기대 결과 |
 | --- | --- | --- |
@@ -209,7 +209,7 @@
 | F4 | C 프로세스 강제 종료 / D 출력 프로세스 강제 종료 | C 종료는 D의 1초 무수신 감시가 잡는다. D 출력 프로세스가 죽으면 키오스크 실행기가 감지해 LED 빨강 유지를 시도한다 |
 | F5 | 핫스팟에서 IP 바뀜 | 그 노드 무응답 → `UNKNOWN`. 4.2 절차로 회복 |
 | F6 | 다른 장치가 `node: "A"`로 송신 | S1 적용 전: 받아들여짐(현재 위험으로 기록). 적용 후: 무시 |
-| F7 | (`hub.light.url` 설정 상태에서) 조명 Pi E 전원 끄기 / 조명 서버 종료 | 터치 후 10초(`hub.light.confirm_timeout_s`) 안에 켜짐 확인이 없어 분석 없이 `STANDBY` + 점검 배너 (`light_failed`). 켠 채 C가 죽으면 E가 30초 뒤 스스로 끈다 (§9.6) |
+| F7 | (`hub.light.url` 설정 상태에서) 조명 Pi E 전원 끄기 / 조명 서버 종료 | 터치 후 10초(`hub.light.confirm_timeout_s`) 안에 켜짐 확인이 없어 분석 없이 `STANDBY` + 점검 배너 (`light_failed`). 켠 채 C가 죽거나 끔 명령이 유실되면 E는 마지막 명령 뒤 30초에 스스로 끈다 (§9.6) |
 
 ## 7. 코드 변경 목록 (제안)
 
@@ -264,7 +264,7 @@
 
 ### 9.2 C ↔ 카메라 Pi 검사 근거 교환
 
-**구현됨(PR #33).** `hub/runner.py`의 `Hub.__init__()`은 위저드를 켤 때 `Aggregator`의 자동 재확인을 끈다. `Hub.tick()`은 `WizardFSM._start_inspection()`이 발급한 새 `confirm_id`를 `Control`로 보낸다. 카메라의 `node/confirm.py` `ConfirmTracker.step()`은 해당 요청을 받은 뒤의 프레임을 사용한다.
+**구현됨(PR #33).** `hub/runner.py`의 `Hub.__init__()`은 위저드를 켤 때 `Aggregator`의 자동 재확인을 끈다. `WizardFSM._start_inspection()`은 `ANALYZING`에 들어가 조명 켜짐 확인(조명 장치가 있을 때)과 `light_settle_s`를 기다리고, `_begin_inspection()`이 새 `confirm_id`를 발급한다. `Hub.tick()`은 그 번호를 `Control`로 보낸다. 카메라의 `node/confirm.py` `ConfirmTracker.step()`은 해당 요청을 받은 뒤의 프레임을 사용한다.
 
 | 구간 | 현장 설정과 처리 |
 |---|---|
@@ -306,7 +306,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 | 상태 | 항목 | 검토 내용 |
 |---|---|---|
-| 구현됨(추론 정지, 2026-12-02) | 대기 중 추론 정지 | v4 `Control.active=false`로 `STANDBY` 동안 노드 추론을 쉬고, 터치하면 `true`로 깨운다(§1). 보고 주기는 200 ms 그대로다(생존 감시 겸용) |
+| 구현됨(추론 정지, 2026-12-02) | 대기 중 추론 정지 | v4 `Control.active=false`로 `STANDBY` 로고 화면 동안 노드 추론을 쉬고, 첫 터치(같은 `STANDBY`의 인사 안내, `reason` `welcome`)부터 `true`로 깨운다(§1). 보고 주기는 200 ms 그대로다(생존 감시 겸용) |
 | 제안(미구현) | 요청 식별·접근 제어 | 서버 기동·회차·개별 요청 식별과 관리자 초기화 인증을 검토한다. 탐지 근거 사진(§9.3)의 업로드·조회도 포함한다 |
 | 구현됨 | 탐지 근거 사진 | §9.3 |
 

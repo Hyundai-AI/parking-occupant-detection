@@ -133,14 +133,14 @@ data: {"v":1,"seq":1234,...}
 | `seq` | 정수, 계속 증가 | 메시지 번호. **같은 연결 안에서** 이전보다 작거나 같으면 무시 (오래된 메시지). C가 재시작하면 0부터 다시 시작하므로, 다시 연결한 뒤 첫 메시지는 받아들임 |
 | `sent_at` | 시각 문자열 (ISO 8601) | 판정 Pi가 보낸 시각. 화면의 ‘마지막 갱신’은 D가 마지막 유효 상태를 받은 시각 기준 |
 | `state` | 출력 FSM 상태 이름 (§3.2) | 디버그·로그용. **출력을 정하는 데 쓰지 않음** |
-| `display.level` | `IDLE` / `WARNING` / `BLOCKED` | 현행 v1 표시 단계 |
-| `display.color` | `green` / `yellow` / `red` | 화면 색. `level`과 짝이 정해져 있음 (IDLE=green, WARNING=yellow, BLOCKED=red) |
+| `display.level` | `IDLE` / `WARNING` / `BLOCKED` / `OFF` | 현행 v1 표시 단계. `OFF`는 위저드 `STANDBY`에서만 |
+| `display.color` | `green` / `yellow` / `red` / `off` | 화면 색. `level`과 짝이 정해져 있음 (IDLE=green, WARNING=yellow, BLOCKED=red, OFF=off) |
 | `display.title` | 문자열 | 큰 글씨 제목 |
 | `display.message` | 문자열 | 안내 문구 |
 | `display.action` | 아래 표 또는 `null` | 이용자에게 요청하는 행동 (아이콘·버튼 표시용) |
 | `voice.name` | 음성 이름 또는 `null` | D의 출력 프로그램이 재생할 녹음 파일 이름 (`<name>.wav`). 이름 목록은 §3.2, 녹음 문구는 DEC-006 |
 | `voice.seq` | 정수 | **이 값이 바뀔 때만 한 번 재생**합니다. 언제 말할지(상태가 바뀔 때, 반복할 때)는 C가 정해 이 값을 올립니다 |
-| `signal.light` | `green` / `yellow` / `red` | 신호등 색. 항상 `display.color`와 같음 |
+| `signal.light` | `green` / `yellow` / `red` / `off` | 신호등 색. 항상 `display.color`와 같음 |
 | `signal.permit` | `true` / `false` | 운행 허가 (모의 운행 제한 신호). **판정이 `EMPTY`이고 초록일 때만 `true`** |
 | `verdict.kind` | `EMPTY` / `OCCUPIED` / `CHECKING` / `UNKNOWN` | 판정 종류. **화면 색·문구를 정하는 데 쓰지 않음** (디버그·로그용) |
 | `verdict.reason` | 문자열 | 판정 사유 (디버그용) |
@@ -237,7 +237,7 @@ data: {"v":1,"seq":1234,...}
 - 음성이 지정된 상태로 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(자동 모드).
 - **위저드 단계는 바뀔 때마다 즉시 말합니다(화면과 동시).** D는 재생 중인 이전 음성을 끊고 새 음성을 냅니다. C의 위저드는 자동으로 넘어가는 단계(`SAFE`→`INBOUND`, `WARNING`→`Q1`, `ALERT`→`MANAGER`, `MANAGER`→`STANDBY`)를 그 단계 음성이 끝날 때까지 유지합니다(`hub.wizard.voice_dir`, 현장 `assets/voice`: 시간 설정과 음성 길이 중 긴 쪽). 분석 결과는 3초 분석을 다 채운 뒤(조명 안정 포함 약 3.5초) 나오므로 `analysis` 음성(6.1초)은 결과 화면에서 끊깁니다.
 - 번호를 입력하면(입고 진행) 같은 `INBOUND` 단계 안이지만 `inbound` 음성을 새로 냅니다(음성이 끝날 때까지 입고 진행 화면 유지).
-- 음성이 없는 위저드 단계(`STANDBY`·`MANAGER`)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: Q1 음성 중 '첫 화면으로', 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
+- 음성이 없는 위저드 화면(`STANDBY` 로고 화면·`MANAGER`. 같은 `STANDBY`의 인사 안내는 `welcome` 음성이 있음)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: Q1 음성 중 '첫 화면으로', 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
 - 같은 상태가 계속되면 `voice_repeat_s`에 적은 상태만 그 간격으로 반복합니다(기본: 반복 없음).
 
 설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `confirmed_hold_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).
@@ -349,7 +349,7 @@ python -m psafe.tools.fake_wizard --wifi field     # 현장 Wi-Fi 지연 흉내 
 | 키 | 카메라가 보는 것 | 분석을 시작하면 |
 |---|---|---|
 | 1 | 모두 비어 있음 (모의 응답 2초) | 조명 안정 0.5초 + 3초 분석 뒤 초록 `SAFE` → 차량 번호 입력 |
-| 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 빨강 `WARNING` + 사진 배너 → `Q1` |
+| 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 빨강 `WARNING` + 감지한 카메라 이름 → `Q1` (모의 노드는 사진을 올리지 않아 사진 배너는 없음) |
 | 4 | A 카메라 고장 | A를 빼고 B·RGB 답으로 3초 뒤 초록 `SAFE` (사유 `confirmed_without_A`) |
 | 5 | RGB 무응답 | RGB 답을 검사 제한(8초)까지 기다린 뒤 초록 `SAFE` |
 | 6 | A 느림 (모의 응답 5초) | 5초 뒤 초록 `SAFE` |
@@ -415,6 +415,6 @@ PC에서 소리로 확인: `fake_hub`를 켠 뒤 다른 터미널에서 `python 
 | 관리자 알림·수신 확인·인증된 복구 | DEC-008·013, §5 |
 | 근거 사진 요청의 인증·접근 제어 | [COMM_PROTOCOL.md §9.4](COMM_PROTOCOL.md#94-제안-항목과-구현-상태) |
 | 음성 안내와 화면 문구를 맞출지, `voice.name` 이름 목록 | DEC-006 |
-| 출력 Pi(D) 네트워크 (유선 / Wi-Fi), D 고장을 C·관리자가 알 방법 | [ARCHITECTURE.md §1](ARCHITECTURE.md#1-전체-구성-pi-5대) |
+| 출력 Pi(D) 고정 설치 때의 네트워크 (현장은 Wi-Fi), D 고장을 C·관리자가 알 방법 | [ARCHITECTURE.md §1](ARCHITECTURE.md#1-전체-구성-pi-5대) |
 
 출력 경로의 실기 측정은 [COMM_PROTOCOL.md §6.2](COMM_PROTOCOL.md#62-실측-실제-pi)에 정리되어 있습니다.
