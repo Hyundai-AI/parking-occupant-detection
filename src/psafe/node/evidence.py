@@ -1,4 +1,4 @@
-"""탐지 근거 사진, 카메라 Pi 쪽 (DEC-013 '탐지 근거 보고', SCENARIOS E12·E14).
+"""탐지 근거 사진, 카메라 Pi 쪽 (DEC-013 '탐지 근거 보고', docs/COMM_PROTOCOL.md §9.3).
 
 검사(confirm) 답이 이 프레임에서 'occupied'가 되면, 그 프레임에서 사람으로 본 박스만 잘라 C로 보낸다.
 

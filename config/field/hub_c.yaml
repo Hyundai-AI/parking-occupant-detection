@@ -1,10 +1,10 @@
-# 실기: 판정 Pi C (카메라 A·B, 터치 위저드 docs/SCENARIOS.md). Pi 4대 구성 (A·B·C·D).
+# 실기: 판정 Pi C (카메라 A·B, 터치 위저드 docs/SCENARIOS.md). Pi 5대 구성 (카메라 A·B, 판정 C, 출력 D, 조명 E).
 # RGB(외부·출입문) Pi는 12/05 현장 시험 뒤 팀 결정으로 뺐다: 하차 인원을 셀 필요가 없다 (2026-12-07).
 #   python -m psafe --config config/field/hub_c.yaml
 #
-# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §6.2): A_IP, B_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
+# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §2): A_IP, B_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
 # 안 채우면 시작할 때 "must be an IP address"로 멈춘다.
-# 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다 (SCENARIOS §5).
+# 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다.
 # 추후 실제 출처(실측·문헌)를 찾아 수치를 반드시 반영할 것. Wi-Fi 절전을 끈 뒤 재측정해 줄인다.
 # 주의 (시연용 임시 처리): 이 위저드는 카메라 확인 불가를 SAFE로 통과시킨다 (hub/wizard.py, 설정으로 끌 수 없음).
 #   원칙은 '확인 불가 = 차단'. 현장 실측 테스트용이며 실제 운영 전 반드시 되돌린다 (docs/FSM_FLOW.md).
@@ -39,9 +39,9 @@ hub:
   recap:
     enabled: false
   # 적외선 조명 (조명 Pi E = rpi-lhs5979, HTTP. hub/light.py, 서버 src/psafe/light/ = deploy/run.sh e). ANALYZING에 들어가면 켜고, 결과(SAFE·경고·호출)가
-  # 나오면 끈다. 조명 Pi가 confirm_timeout_s 안에 켜졌다고 답하지 않으면 분석하지 않고 STANDBY로 돌아가
+  # 나오면 끈다. 조명 Pi가 light.confirm_timeout_s(10초) 안에 켜졌다고 답하지 않으면 분석하지 않고 STANDBY로 돌아가
   # D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너를 띄운다.
-  # url: null = 조명 장치 없음 (예전처럼 바로 분석). 조명 Pi를 켜면 http://<조명 Pi IP>:8090 (현장 E: http://192.168.20.30:8090. ESP32면 http://<IP>)
+  # url: null = 조명 장치 없음 (켜짐 확인 없이 light_settle_s 0.5초 뒤 분석). 조명 Pi를 켜면 http://<조명 Pi IP>:8090 (현장 E: http://192.168.20.30:8090. ESP32면 http://<IP>)
   light:
     url: null
     confirm_timeout_s: 10.0        # 켜짐 답을 기다리는 최대 시간

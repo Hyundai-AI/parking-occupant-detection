@@ -7,7 +7,7 @@
       STANDBY(인사) ──analyze(터치 2)──► ANALYZING "잔류인원 감지 AI 분석중입니다" (노랑, 적외선 조명 켬 요청)
             ├─ 조명 Pi가 light_timeout_s(10초) 안에 켜졌다고 답하지 않음 ──► STANDBY (reason light_failed:
             │     D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너, 분석하지 않음)
-            ├─ 카메라 3대 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
+            ├─ 카메라 A·B 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
             │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
             ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
             │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
@@ -27,7 +27,7 @@ C의 Hub가 값이 바뀔 때 조명 Pi에 HTTP로 보내고 (hub/light.py), 조
 기다리지 않고 ANALYZING에 들어간 때부터 light_settle_s를 센다 (예전 동작).
 
 두 부분으로 나뉜다.
-    Inspection  분석 1회. 현재 confirm_id에 대한 노드의 답(Report.confirm)만 본다 (SCENARIOS I3).
+    Inspection  분석 1회. 현재 confirm_id에 대한 노드의 답(Report.confirm)만 본다.
                 노드의 평소 상태(Report.state, count)는 쓰지 않는다: 터치 직전 프레임의 잔상 방지.
                 받은 답은 노드별로 기억한다: 통신이 잠깐 끊겨도 이미 받은 답을 잃지 않는다.
                 단 'empty'는 그 노드가 계속 살아 있고(같은 boot) 지금도 'empty'라고 말할 때만 유효하다 (E2·E4).
@@ -74,7 +74,7 @@ class Inspection:
                   confirmed_without_<노드> (2026-12-05 팀 결정: 확인 불가가 잦아 '한 대라도 정상이면 통과'.
                   답하지 않은 노드는 사람을 볼 수도 있으므로 timeout_s까지는 기다린다)
         UNKNOWN   'empty'인 노드가 하나도 없이 'fault'뿐이거나, timeout_s까지 아무도 'empty'를 주지 않음
-                  -> "카메라 3대가 3초 동안 사람을 한 번도 보지 않음". 그 사이 한 대라도 사람을 보면
+                  -> "모든 카메라가 3초 동안 사람을 한 번도 보지 않음". 그 사이 한 대라도 사람을 보면
                      노드의 답이 'occupied'로 바뀌어 OCCUPIED가 된다 (node/confirm.py: empty -> occupied)
     'fault'만으로는 바로 확정하지 않는다: 다른 노드가 'occupied'라고 답할 수 있어서다.
 
@@ -302,7 +302,7 @@ class WizardFSM:
     @property
     def evidence_id(self) -> int | None:
         """탐지 근거 사진을 받고 보여 줄 분석 번호 (hub/evidence.py). ANALYZING이면 진행 중인 분석,
-        WARNING·Q1·ALERT·MANAGER이고 마지막 분석이 사람 감지(OCCUPIED)로 끝났으면 그 분석. 그 밖은 None -> 사진을 지운다."""
+        WARNING·Q1·ALERT이고 마지막 분석이 사람 감지(OCCUPIED)로 끝났으면 그 분석. 그 밖은 None -> 사진을 지운다."""
         if self._inspection is not None:
             return self._inspection.confirm_id
         if self.current in EVIDENCE_STEPS and self._outcome is not None and self._outcome.kind == VerdictKind.OCCUPIED:
@@ -430,7 +430,7 @@ class WizardFSM:
             # 카메라 확인 불가(fault·무응답·시간 초과)는 통과로 처리한다 (2026-12-05 팀 결정, 시연용 임의 수정).
             # 원칙은 '확인 불가 = 차단'이다. 현장 실측 테스트에서 확인 불가가 잦아 시연 흐름을 보려고 둔 임시 처리이며,
             # 실제 운영 전에는 반드시 이 변환을 지워 차단(UNKNOWN)으로 되돌린다 (docs/FSM_FLOW.md 시연용 임의 수정).
-            # 대가: 카메라가 전부 고장·끊김이어도 검사 없이 통과한다. 빠진 카메라는 사유로 C 로그에만 남는다
+            # 대가: 카메라가 전부 고장·끊김이어도 검사 없이 통과한다. 빠진 카메라는 사유로 C 로그와 wizard.reason에만 남는다
             outcome = InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(outcome.unknown_nodes),
                                         (), outcome.unknown_nodes)
         self._outcome = outcome

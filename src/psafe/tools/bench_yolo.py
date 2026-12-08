@@ -1,4 +1,4 @@
-"""카메라·데이터셋 YOLO ONNX 속도·정확도 벤치마크 도구 (docs/DECISIONS.md DEC-003).
+"""카메라·데이터셋 YOLO ONNX 속도·정확도 벤치마크 도구 (DECISIONS.md DEC-003).
 
     python -m psafe.tools.bench_yolo --model-dir yoloModels --list-models
     python -m psafe.tools.bench_yolo --model-dir yoloModels --dataset yolo_v2 --dataset-only

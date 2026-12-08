@@ -90,7 +90,7 @@ def test_field_hub_has_no_rgb():
 
 @pytest.mark.parametrize("path", NODES)
 def test_field_nodes_use_wizard_timing(path):
-    # 현장 RTT 약 800 ms에 맞춘 잠정값 (SCENARIOS §5). 정적 장면 FAULT 빈발 대응
+    # 현장 RTT 약 800 ms에 맞춘 잠정값. 정적 장면 FAULT 빈발 대응
     cfg = parse_config(read_yaml(path))
     assert cfg.link.node_timeout_ms == 2500 and cfg.link.confirm_frames == 10
     assert cfg.health.freeze_frames == 15

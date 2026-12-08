@@ -21,7 +21,7 @@ C·D 공통
     Pi C   register_server_outputs()   (__main__의 hub 경로)
     Pi D   psafe.ui.client를 import하면 sink가 등록된다
 
-hub는 이 패키지를 import하지 않는다. 설정 파일의 이름으로 구현체를 고른다 (ARCHITECTURE §6.2).
+hub는 이 패키지를 import하지 않는다(예외: hub/runner.py wizard_voice_hold가 음성 길이를 잴 때 ui.output_fsm을 늦게 읽음). 설정 파일의 이름으로 구현체를 고른다 (ARCHITECTURE §6.2).
 """
 
 

@@ -54,7 +54,7 @@ class YoloOnnxDetector(Detector):
 
         if not Path(self.weights).is_file():
             raise FileNotFoundError(f"model weights not found: {self.weights} "
-                                    "(export with ultralytics, see docs/DESIGN.md §14.1)")
+                                    "(export with ultralytics, see scripts/model/export_yolo26n_192x640.py)")
         so = ort.SessionOptions()
         so.intra_op_num_threads = self.threads
         self._session = sess = ort.InferenceSession(self.weights, so, providers=["CPUExecutionProvider"])

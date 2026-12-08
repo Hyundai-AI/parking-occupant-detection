@@ -168,7 +168,7 @@ src/psafe/
 ├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 ├─ light/    Pi E: 적외선 조명 릴레이 HTTP 서버 (GPIO26, 포트 8090)
-└─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report
+└─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report, voice_check
 config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
@@ -208,7 +208,7 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 
 1. **`node`와 `hub`·`ui`는 서로 import하지 않습니다.** 양쪽에 필요한 것은 `common`으로 옮깁니다.
 2. **메시지 형식은 `common`에만 둡니다.** 보내는 쪽(node)과 받는 쪽(hub)이 반드시 같은 코드를 써야 하기 때문입니다. 복사본을 만들지 않습니다.
-3. **`hub`는 `ui`를 import하지 않습니다.** hub는 `common`의 출력 틀(`VerdictOutput`)과 등록부만 알고, 설정 파일에 적힌 이름으로 출력을 만듭니다. 구현체는 `ui`가 등록합니다. 그래서 화면·음성 같은 출력을 추가하거나 바꿔도 판정 코드는 그대로입니다.
+3. **`hub`는 `ui`를 import하지 않습니다.** hub는 `common`의 출력 틀(`VerdictOutput`)과 등록부만 알고, 설정 파일에 적힌 이름으로 출력을 만듭니다. 구현체는 `ui`가 등록합니다. 예외 하나: `hub/runner.py`의 `wizard_voice_hold()`는 단계별 음성 길이를 재려고 `ui.output_fsm`의 음성 매핑을 함수 안에서 늦게 읽습니다(C 안에서만). 그래서 화면·음성 같은 출력을 추가하거나 바꿔도 판정 코드는 그대로입니다.
 4. **`common`을 바꾸면 모든 Pi가 영향을 받습니다.** 테스트를 통과한 뒤 5대를 같은 커밋으로 한꺼번에 업데이트합니다.
 
 ### 6.3 각 Pi가 받는 것: 코드는 통째로, 설치는 역할별로
