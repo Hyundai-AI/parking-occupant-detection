@@ -23,7 +23,8 @@ def fill_ips(data: dict) -> dict:
 @pytest.mark.parametrize("path", NODES)
 def test_field_node_config_needs_real_hub_ip(path):
     cfg = parse_config(read_yaml(path))
-    assert cfg.source.name == "picamera2" and cfg.model.name == "yolo_onnx"
+    assert cfg.source.name == "picamera2" and cfg.model.name == "window_band"
+    assert cfg.source.options["crop"] == [0, 216, 1280, 640]          # 기본 영역 2:1 = 640x320 입력
     assert cfg.link.bind.startswith("0.0.0.0:")
     with pytest.raises(ConfigError, match="link.hub: must be an IP"):
         build(cfg)
@@ -60,8 +61,10 @@ def test_field_node_stops_when_only_evidence_url_is_left_unfilled(path):
 
 @pytest.mark.parametrize("path", NODES)
 def test_nodes_use_team_model_in_repo(path):
-    weights = read_yaml(path)["model"]["options"]["weights"]
-    assert Path(weights).is_file(), f"{weights} not in repo (run tests from repo root)"
+    opts = read_yaml(path)["model"]["options"]
+    for key in ("window_weights", "band_weights", "full_weights"):
+        assert Path(opts[key]).is_file(), (f"{opts[key]} not in repo (run tests from repo root; "
+                                           "make it with scripts/model/export_window_band.py)")
 
 
 def test_field_hub_config_needs_real_node_ips():

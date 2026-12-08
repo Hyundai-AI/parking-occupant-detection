@@ -18,6 +18,9 @@ class Detector(ABC):
 
     def warmup(self) -> None: ...
 
+    def reset(self) -> None:
+        """새 회차가 시작될 때 (노드가 깨어날 때) 부른다. 회차마다 상태를 갖는 검출기만 쓴다 (window_band)."""
+
     @abstractmethod
     def predict(self, pkt: FramePacket) -> FrameDetections: ...
 
