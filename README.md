@@ -126,7 +126,7 @@ Raspberry Pi 4 5대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 | Interior Camera | Raspberry Pi NoIR Camera | 2대, 차량 측면 |
 | Illumination | NIR LED + 릴레이 | 카메라 가까이 오프셋 배치 (DEC-010). 조명 Pi E의 GPIO26 릴레이로 분석 중에만 켬 |
 | User Interface | 터치스크린, 스피커, 3색 LED | 외부 이용자 안내 |
-| Object Detection | YOLO26n (ONNX, COCO 사람 클래스, FP32) | 입력 192×640, 창문 영역만 잘라 추론 (`yoloModels/yolo26n_coco_192x640.onnx`) |
+| Object Detection | YOLO26n (ONNX, COCO 사람 클래스, FP32) + 창문 검출 side_v2 | 회차 시작 때 창문을 찾아 그 높이의 띠(640×192)로 사람 검출, 못 찾으면 기본 영역(640×320) (`window_band`, 12/08) |
 | Synthetic Dataset | Blender | 합성 영상 및 학습 라벨 생성 |
 | Communication | 보드 간 결과 전송 및 통합 | 카메라 ↔ C UDP, C → D HTTP SSE, D → C 버튼 HTTP POST, C → E 조명 HTTP ([COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md)) |
 
