@@ -2,7 +2,7 @@
 
 - 갱신: 2026-12-01 · 현재 SSE 규격 버전 **v1**
 - 대상: 터치스크린 화면(JS) 담당자, 판정 Pi(C)·출력 Pi(D) 담당자
-- 관련: [시스템 구조](ARCHITECTURE.md) §5·§7, [DECISIONS.md](../DECISIONS.md) DEC-006·007·008·011·013
+- 관련: [시스템 구조](ARCHITECTURE.md) §5·§6, [DECISIONS.md](../DECISIONS.md) DEC-006·007·008·011·013
 
 > **한 줄 요약**
 > §1~4는 SSE JSON v1과 출력 규격, §5는 PR #33에서 추가된 위저드 입력과 화면 동작입니다.
@@ -57,7 +57,7 @@ web/screen/
 
 화면은 **외부 인터넷(CDN)을 쓰지 않습니다.** 아이콘은 `index.html` 안의 SVG, 글꼴은 Pi에 설치된 Noto Sans CJK(`sudo apt install fonts-noto-cjk`)입니다. Pi D가 인터넷 없이 켜져도 화면이 깨지지 않게 하기 위해서이며, `tests/ui/test_screen.py`가 검사합니다.
 
-화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 자동 모드 1~7, 위저드 `a q g w e r f t s y u o`, g = 인사 화면의 측면 인원 > 하차 경고 예시, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
+화면 주소 옵션: `?debug=1` 카메라별 상태 줄 · `?demo=1` `samples/`로 시연(판정 Pi 불필요, 자동 모드 1~7, 위저드 `a q g w e r f t s u o`, g = 인사 화면의 측면 인원 > 하차 경고 예시, 0 = 수신 중단) · `?testkeys=1` 키를 PC 시험용 가짜 허브로 보냄(§6).
 
 ---
 
@@ -175,7 +175,7 @@ data: {"v":1,"seq":1234,...}
 }
 ```
 
-- `evidence`: 화면은 `WARNING`·`Q1`·`ALERT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·인사·분석 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http), COMM_PROTOCOL §9.3).
+- `evidence`: 화면은 `WARNING`·`Q1`·`ALERT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·인사·분석 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
 - 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.

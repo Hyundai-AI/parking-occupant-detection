@@ -27,7 +27,7 @@
 
 - **RGB Pi는 쓰지 않습니다.** 12/05 현장 시험 뒤 팀 결정으로 뺐고(2026-12-07), 그 보드(rpi-lhs5979)를 조명 Pi E로 다시 씁니다. 판정은 A·B의 실시간 YOLO만으로 하고, 하차 인원을 셀 필요가 없어졌기 때문입니다. RGB용 코드(`node/exit_tracker.py`, `hub/exit_count.py`, DEC-012 `hub/cycle.py`)는 남아 있지만 현장 설정에서 쓰지 않습니다.
 
-- **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§7). 현장 실행 전에 `config/field/`의 IP 자리표시자를 채웁니다. 루트 `config/`의 A·B·C 설정은 로컬 시험용입니다.
+- **5대 모두 같은 코드를 씁니다.** 각 보드가 무슨 일을 할지는 실행할 때 주는 **설정 파일**로 정하고, 설치는 역할에 필요한 것만 합니다(§6.3). 현장 실행 전에 `config/field/`의 IP 자리표시자를 채웁니다. 루트 `config/`의 A·B·C 설정은 로컬 시험용입니다.
   ```
   python -m psafe --config config/field/node_a.yaml    # Pi A (Pi B는 node_b.yaml)
   python -m psafe --config config/field/hub_c.yaml     # Pi C
