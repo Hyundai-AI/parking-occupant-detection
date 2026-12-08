@@ -50,6 +50,7 @@ C가 켬·끔을 보낼 때마다 `[light] ON (from 192.168.20.42)` / `[light] O
 
 ```
 pkill -f "python.* -m psafe\.light"
+# 현장 주소일 때만 자동 실행하려면 이 대신 deploy/autostart/install.sh e 192.168.20.30 (psafe-light를 끄고 psafe-auto로 바꾼다, deploy/autostart/README.md)
 sudo cp deploy/pi_light/psafe-light.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now psafe-light
 systemctl status psafe-light --no-pager      # active (running)
