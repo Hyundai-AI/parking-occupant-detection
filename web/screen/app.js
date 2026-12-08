@@ -747,7 +747,48 @@
     openModal("modal-evidence");
   });
 
-  $("btn-help").addEventListener("click", () => openModal("modal-help", 30000));
+  // ---- 도움말 = 자주 묻는 질문 (index.html #modal-help) ----
+  // 질문을 누르면 그 아래로 답이 펼쳐진다 (한 번에 하나, 다시 누르면 접힘). 창을 열면 지금 단계에 맞는 질문을 먼저 펼친다.
+  // 고령자가 읽을 시간을 두려고 마지막으로 누른 뒤 HELP_MS가 지나야 저절로 닫힌다. 더 엄격한 색으로 바뀌면 지금처럼 바로 닫힌다 (render)
+  const HELP_MS = 60000;
+  const FAQ_BY_STEP = { ANALYZING: "analyze", SAFE: "safe", INBOUND: "safe", WARNING: "warning", ALERT: "warning", MANAGER: "warning" };
+  let faqScrollTimer = null;
+  function faqItems() { return Array.prototype.slice.call(document.querySelectorAll("#faq-list .faq-item")); }
+  function faqOpen(key) {
+    let opened = null;
+    faqItems().forEach((item) => {
+      const on = !!key && item.getAttribute("data-faq") === key;
+      const ans = item.querySelector(".faq-a");
+      item.classList.toggle("open", on);
+      item.querySelector(".faq-q").setAttribute("aria-expanded", on ? "true" : "false");
+      ans.style.maxHeight = on ? ans.scrollHeight + "px" : "0px";
+      if (on) opened = item;
+    });
+    // 펼친 답이 목록 밖으로 나가면 목록만 옮긴다 (scrollIntoView는 화면 전체를 밀 수 있어 쓰지 않는다)
+    clearTimeout(faqScrollTimer);
+    if (opened) faqScrollTimer = setTimeout(() => faqReveal(opened), 280);
+  }
+  function faqReveal(item) {
+    const list = $("faq-list");
+    const top = item.offsetTop - list.offsetTop, bottom = top + item.offsetHeight;
+    if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = Math.min(top, bottom - list.clientHeight);
+    if (top < list.scrollTop) list.scrollTop = top;
+  }
+  function currentStep() {
+    const cur = rx.current();
+    return cur && cur.kind === "message" && cur.msg.wizard ? cur.msg.wizard.step : null;
+  }
+  faqItems().forEach((item) => {
+    item.querySelector(".faq-q").addEventListener("click", () => {
+      faqOpen(item.classList.contains("open") ? null : item.getAttribute("data-faq"));
+      openModal("modal-help", HELP_MS);                // 누를 때마다 닫힘 시간을 다시 센다
+    });
+  });
+  $("btn-help").addEventListener("click", () => {
+    openModal("modal-help", HELP_MS);
+    $("faq-list").scrollTop = 0;
+    faqOpen(FAQ_BY_STEP[currentStep()] || null);
+  });
   $("btn-help-close").addEventListener("click", () => closeModal("modal-help"));
 
   // ---- 관리자 호출 (UI_SCREEN §5) ----

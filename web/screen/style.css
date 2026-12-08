@@ -218,15 +218,32 @@ svg.ic-red { color: #ef4444; }
 .modal-head { align-self: stretch; display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 900; color: #60a5fa; padding-bottom: 12px; border-bottom: 1px solid #374151; }
 .modal-title { margin: 0; font-size: 28px; font-weight: 900; }
 .modal-text { margin: 0; font-size: 18px; line-height: 1.5; color: #d1d5db; }
-.help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; }
-.help-item.help-wide { grid-column: 1 / -1; }   /* 두 칸을 합친 넓은 안내 */
-.help-item { background: #1f2937; border: 1px solid #374151; border-left-width: 6px; border-radius: 16px; padding: 14px 18px; }
-.help-item p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: #e5e7eb; }
-.help-h { font-size: 17px; font-weight: 900; }
-.hi-yellow { border-left-color: #f59e0b; } .hi-yellow .help-h { color: #fbbf24; }
-.hi-blue   { border-left-color: #3b82f6; } .hi-blue .help-h   { color: #60a5fa; }
-.hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
-.hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
+/* 도움말 = 자주 묻는 질문 (index.html #modal-help). 질문을 누르면 아래로 답이 펼쳐진다. 고령자 기준으로 글자·누르는 칸을 크게.
+   창 높이는 상단 줄 아래 남는 510px 안 (.modal padding 80/10). 답을 펼쳐 넘치면 목록만 스크롤하고, 펼친 질문을 보이게 옮긴다 (app.js) */
+.modal-box.modal-faq { max-height: 510px; padding: 18px 24px 20px; gap: 12px; }
+.faq-head { padding-bottom: 10px; }
+.faq-hint { font-size: 17px; font-weight: 700; color: #9ca3af; margin-left: 6px; }
+.faq-close { margin-left: auto; font-size: 18px; padding: 9px 26px; }
+.faq-list { align-self: stretch; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 6px; }
+/* 답을 펼쳐 넘칠 때 아래에 질문이 더 있다는 것을 보이게: 늘 보이는 굵은 스크롤 막대 (터치 화면은 기본 막대가 숨는다) */
+.faq-list::-webkit-scrollbar { width: 10px; }
+.faq-list::-webkit-scrollbar-track { background: #1f2937; border-radius: 5px; }
+.faq-list::-webkit-scrollbar-thumb { background: #6b7280; border-radius: 5px; }
+.faq-item { flex: none; --fq: #3b82f6; background: #1f2937; border: 1px solid #374151; border-left: 8px solid var(--fq); border-radius: 14px; }
+.faq-item.open { background: #172033; border-color: var(--fq); }
+.fq-blue { --fq: #3b82f6; } .fq-yellow { --fq: #f59e0b; } .fq-green { --fq: #10b981; } .fq-red { --fq: #ef4444; }
+.faq-q { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 8px 20px; background: none; border: 0;
+  color: #f9fafb; font: inherit; font-size: 21px; font-weight: 800; text-align: left; cursor: pointer; }
+.faq-q:active { background: rgba(255, 255, 255, 0.06); }
+.faq-chev { margin-left: auto; flex: none; width: 13px; height: 13px; border-right: 3px solid #9ca3af; border-bottom: 3px solid #9ca3af;
+  transform: translateY(-3px) rotate(45deg); transition: transform 0.2s; }
+.faq-item.open .faq-chev { border-color: var(--fq); transform: translateY(3px) rotate(-135deg); }
+.faq-a { max-height: 0; overflow: hidden; transition: max-height 0.25s ease; }
+.faq-a-in { display: flex; align-items: flex-start; gap: 16px; padding: 2px 22px 14px 20px; font-size: 19px; line-height: 1.5; color: #e5e7eb; }
+.faq-a-in svg.ic { width: 40px; height: 40px; color: var(--fq); margin-top: 2px; }
+.faq-a-in p { margin: 0; }
+.faq-a-in ol { margin: 0; padding-left: 1.4em; }
+.faq-a-in b { color: #fff; }
 
 /* ---- 분석 중 (ANALYZING): 노트북 캐릭터 + 로고 + 로딩 ---- */
 .card-loading { flex-direction: row; justify-content: center; gap: 46px; text-align: center; }
