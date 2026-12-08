@@ -1,87 +1,71 @@
-# ExitGuard 보드 간 통신 보완안 (v3 기준, 초안 r9)
+# ExitGuard 보드 간 통신 규격·보완안 (프로토콜 v4 기준, r10)
 
-> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-03
-> 통신 보완안은 초안이다. 위저드 POST, 검사 근거 교환, 탐지 근거 사진은 §9.1~9.3의 구현을 따른다. v2 하차 장면 요약 통신(§9.5)은 제안이며 노드 쪽 클라이언트만 구현했다.
-> 기준은 현행 **보드 간 프로토콜 v3**, [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·012·013, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-012~016이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
+> 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-08 (`main` `0015414` 기준)
+> 구현된 규격은 §1(UDP v4), §2(현장 구성), §9.1~9.3(위저드 POST·검사 근거 교환·탐지 근거 사진), §9.6(조명 HTTP)이다. §3~5·7은 제안, 하차 장면 요약(§9.5)은 노드 쪽을 지워 C 쪽 규격만 기록으로 남았다.
+> 기준은 현행 **보드 간 프로토콜 v4**(`common/messages.py` `PROTOCOL_VERSION = 4`), [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·013, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-010·012~016이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
 > 이전 판(r1·r2)은 팀 구조와 달라 폐기했다 (작성자 로컬 보관).
 
 ## 0. 이 문서의 범위
 
-팀 프로토콜 v3를 기준으로 통신 보완안과 실기 결과를 정리한다.
+팀 프로토콜 v4를 기준으로 보드 간 통신 규격, 보완안, 실기 결과를 정리한다.
 
-**항목별 진행 방침.** v3와 DEC-012 실기 이력은 §1~8, 현장 위저드의 POST와 UDP 확인 절차는 §9를 본다.
+**항목별 진행 방침.** 메시지 규격과 현장 구성은 §1~2, 현장 위저드의 POST·UDP 확인·조명 절차는 §9, RGB를 쓰던 DEC-012 이력은 부록 A를 본다.
 
 | 절 | 방침 |
 | --- | --- |
-| 2. RGB | **종료 (2026-12-07): RGB Pi 제외.** DEC-012 이력과 이전 선택 정책안은 기록으로 둔다 |
+| 2. 현장 구성 | Pi 5대(A·B·C·D·E)의 주소·포트·통신 방식. RGB Pi는 12/07 제외, 선택 정책안은 부록 A(기록) |
 | 3. Wi-Fi | 12월 1일 절전 켬 실측을 반영했다. 절전 끔·유선 전환은 **제안**이다 |
 | 6.2 실측 | 실제 허브의 `Report` 수신과 D의 SSE 연결을 측정했다. 절전 끔 장시간 시험(M1)은 남았다 |
 | 4. 핫스팟 | 실제 현장을 가 본 뒤 확정한다 |
 | 5. 위조 방지 | **제안만** 한다 |
 | 6.1 자동 테스트 | **보류** (메인 코드 담당과 나중에 맞춘다) |
-| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 노드 → C → D 탐지 근거 사진과 v2 하차 장면 요약, 대기 하트비트·접근 제어 등 후속 제안 |
+| 9. 검사 회차 | D → C 버튼 POST, C ↔ 노드 확인 교환, 노드 → C → D 탐지 근거 사진, C → E 조명 HTTP, 접근 제어 등 후속 제안 |
 
 | 이 문서가 다루는 것 | 다루지 않는 것 |
 | --- | --- |
-| ① DEC-012의 RGB 통신과 이전 선택 정책안 (기록, RGB 제외) | 관리자 알림 전달 수단과 응답 절차(DEC-008) |
+| ① 보드 간 메시지 규격(UDP v4·SSE·POST·조명 HTTP)과 현장 구성 | 관리자 알림 전달 수단과 응답 절차(DEC-008) |
 | ② Wi-Fi 구간 운용 규칙과 기준값 정하는 법 | 영상 전송(MQTT `mqtt_cam`): 안전 판정 경로와 분리된 진단용 |
 | ③ 외부 실험(휴대폰 핫스팟) 주소 절차 | D의 신호등 LED 출력 |
 | ④ 메시지 위조 방지 **제안** (E-26) | 카메라 Pi FSM, C 판정 로직 자체 |
 | ⑤ 검증 계획 | |
 | ⑥ DEC-013 검사 회차 통신과 탐지 근거 사진 | |
+| ⑦ RGB 통신·선택 정책안 (부록 A, 기록) | |
 
-## 1. 기준 프로토콜 v3 요약
+## 1. 기준 프로토콜 v4 요약
 
-| 항목 | v3 |
+| 항목 | v4 |
 | --- | --- |
-| 구성 | 카메라 Pi(A·B) ↔ 판정 Pi C는 UDP, C → 출력 Pi D는 HTTP SSE, D → C 위저드 버튼은 HTTP POST (§9) |
-| 전송 | A·B ↔ C는 UDP, JSON 1개 = 데이터그램 1개, **최대 640 B**(`Report` 약 300 B). v2 메시지는 `bad_version`으로 거부한다. Pi 4대를 같은 커밋으로 함께 업데이트한다(DEC-012) |
+| 구성 | 카메라 Pi(A·B) ↔ 판정 Pi C는 UDP, C → 출력 Pi D는 HTTP SSE, D → C 위저드 버튼은 HTTP POST (§9.1), C → 조명 Pi E는 HTTP (§9.6). 주소는 §2 |
+| 전송 | A·B ↔ C는 UDP, JSON 1개 = 데이터그램 1개, **최대 640 B**(`Report` 약 300 B). `v`가 4가 아닌 메시지는 `bad_version`으로 거부한다. UDP를 쓰는 A·B·C는 같은 커밋으로 함께 업데이트한다 |
 | 주기 | 노드 → C `Report` 200 ms, C → 노드 `Control` 200 ms. 판단이 안 바뀌어도 계속 보냄 (하트비트 겸용) |
-| `Report` | `v: 4`, `type: "report"`, `node`, `boot`, `seq`, `state`(노드 FSM), `safe`, `count`, `reason`, `evidence_age_ms`, `confirm_id`, `confirm`, `echo_seq`, `echo_hold_ms`, `car_present`, `exit_total`, `enter_total`, `crc`. 누적 인원은 부팅 이후 단조 증가한다 |
-| `Control` | `v: 4`, `type: "control"`, `node`, `boot`, `seq`, `confirm_id`, `active`, `crc`. **v4 (2026-12-02):** `active`(bool) = 카메라 추론을 돌릴지. C는 위저드 대기 화면 동안 `false`, 이용자가 화면을 누르면 `true`. 노드는 `false` 동안 추론을 쉬고 `INIT`/`standby`로 보고하며, C가 무응답이면 `true`로 본다. `confirm_id`는 `active=true`일 때만. v3 메시지는 `bad_version`으로 거부되므로 Pi 5대를 함께 업데이트한다 |
+| `Report` | `v: 4`, `type: "report"`, `node`, `boot`, `seq`, `state`(노드 FSM), `safe`, `count`, `reason`, `evidence_age_ms`, `confirm_id`, `confirm`, `echo_seq`, `echo_hold_ms`, `car_present`, `exit_total`, `enter_total`, `crc`. 마지막 세 필드는 RGB용 DEC-012 사이클 필드로, 현장 A·B는 `null`을 보낸다 (부록 A) |
+| `Control` | `v: 4`, `type: "control"`, `node`, `boot`, `seq`, `confirm_id`, `active`, `crc`. **v4 (2026-12-02):** `active`(bool) = 카메라 추론을 돌릴지. C는 위저드 대기 화면 동안 `false`, 이용자가 화면을 누르면 `true`. 노드는 `false` 동안 추론을 쉬고 `INIT`/`standby`로 보고하며, C가 무응답이면 `true`로 본다. `confirm_id`는 `active=true`일 때만. 선택 필드 `session`은 하차 장면 요약용이며 현장에서는 보내지 않는다(§9.5) |
 | 무결성 | `crc`는 마지막 필드다. `,"crc":` 직전까지의 바이트로 CRC32를 계산한다. 깨진 메시지는 JSON 해석 전에 거부한다 |
 | 중복·재시작 | 같은 `boot`에서는 더 큰 `seq`만 수용한다. `seq` 범위는 0~`2^53−1`이다. 노드별로 최근 이전 `boot` 8개를 기억해 거부한다 |
 | 시계 | 절대 시각은 보드끼리 비교하지 않는다. C는 `echo_seq`·`echo_hold_ms`로 RTT를 구한다. **근거 나이 = 노드가 보고한 `evidence_age_ms` + RTT + 수신 후 경과 시간**. 자동 재확인에서는 `CLEAR` 노드의 RTT와 근거 나이를 검사한다. 위저드에서는 현재 검사 번호의 `empty`를 수용할 때 검사한다 |
 | 자동 재확인 판정 | `config/hub_c.yaml` 기준. 사람 감지 → `OCCUPIED`가 우선하고, 무응답·오래된 근거·확인 실패는 `UNKNOWN`을 낸다. `node_timeout_ms: 500`, `max_evidence_age_ms: 1000`, `confirm_timeout_s: 3.0`. 현장 위저드의 설정과 판정은 §9.2 |
-| 검사 사이클 (DEC-012) | `CycleFSM` 사용 시 검사 진입 후 새 `confirm_id`로 얻은 `EMPTY`와 RGB 퇴장 인원 조건을 모두 충족해야 `CONFIRMED`로 간다. RGB의 `boot`가 바뀌면 카운터 기준선을 무효로 처리한다 |
+| 검사 사이클 (DEC-012) | 현장 미사용. RGB 퇴장 인원이 필요한 `CycleFSM`(`config/hub_c_cycle.yaml`) 기록은 부록 A |
 | 노드 쪽 무응답 | 마지막 유효 Control 수신 후 `link.node_timeout_ms`를 넘으면 `echo_seq`를 비우고 작업 스레드에 요청을 주지 않는다(로컬 500 ms, 현장 2500 ms). 작업 스레드가 이를 관찰하면 카운터를 초기화한다. 같은 `(boot, confirm_id)`로 복구하면 원래 요청 시각을 쓴다 |
 | 사람 검출 유실 | 하트비트는 매번 최신 상태를 보낸다. `OCCUPIED`가 유지되는 동안 다음 보고에도 실린다. 노드에서 확정한 `occupied` 검사 응답은 같은 요청에 대해 유지된다. 판단이 만료되면 송신 단계에서 `fault`로 보고할 수 있다 |
+| C·D 생존 감시 | C는 상태가 안 바뀌어도 200 ms마다 SSE를 보낸다. D의 화면(JS)과 출력기(Python)는 각각 1초 동안 못 받으면 빨강(확인 불가)으로 바꾼다. 키오스크 실행기(`deploy/pi_d/app_kiosk.py`)는 화면 JS의 `beat`가 끊기면 대체 경고 화면을 띄우고 다시 불러온다 ([UI_SCREEN.md](UI_SCREEN.md)) |
 
-## 2. RGB 통신과 이전 정책안 (종료, 기록)
+**근거 실험.** UDP 채택(TCP·MQTT는 단절 복구 직후 옛날 메시지가 몰려 옴, MQTT는 브로커가 단일 고장점): EXP-012. 보드 시계를 ±10,000초 어긋나게 해도 판정이 같음: EXP-010. 실기 UDP·SSE 수신: EXP-013~016과 §6.2.
 
-> **2026-12-07: RGB Pi를 뺐다.** 12/05 현장 시험 뒤 팀 결정이다(하차 인원을 셀 필요가 없음). 현장 구성은 A·B·C·D 4대이고, 현장 C 설정(`config/field/hub_c.yaml`)의 검사 노드는 A·B뿐이다. 이 절(§2.1~2.2)과 §6.1·6.3의 RGB 항목은 이전 검토 기록으로 둔다.
+## 2. 현장 구성 (2026-12-08)
 
-이전 현장 설정의 RGB는 외부·출입문 쪽에서 사람을 감지하며, A·B와 함께 위저드 검사에 필수로 참여했다. 차량 존재와 퇴장·재진입 카운터는 DEC-012 구성(`config/node_rgb.yaml`, `config/hub_c_cycle.yaml`)에 있다. §2.1~2.2의 선택 정책은 이전 검토안이다.
+> 12/05 현장 시험 뒤 팀 결정으로 RGB Pi를 뺐고(하차 인원을 셀 필요가 없음), 그 보드(rpi-lhs5979)를 조명 Pi E로 다시 쓴다(12/07). 현장 C 설정(`config/field/hub_c.yaml`)의 검사 노드는 A·B뿐이다. RGB 통신과 선택 정책안은 부록 A에 기록으로 둔다.
 
-### 2.1 메시지와 설정
+| Pi | 호스트 | IP (실기) | 역할 | 통신 |
+| --- | --- | --- | --- | --- |
+| A | rpi-syw3480 | 192.168.20.22 | 측면 NoIR 카메라, 실시간 YOLO | UDP 5006 ↔ C |
+| B | rpi-lyb3550 | 192.168.20.10 | 측면 NoIR 카메라, 실시간 YOLO | UDP 5007 ↔ C |
+| C | rpi-oeh4409 | 192.168.20.42 | 판정·위저드 | UDP 5005, HTTP 8080 (SSE·POST·탐지 근거 사진) |
+| D | rpi-jws9934 | 192.168.20.23 | 화면·음성·신호등 출력, 터치 입력 전달 (판정 안 함) | HTTP → C 8080 |
+| E | rpi-lhs5979 | 192.168.20.30 | 적외선 조명 릴레이 (GPIO26) | HTTP 8090 ← C |
 
-- RGB는 `node: "RGB"`로 v3 `Report`를 보낸다. 팀 `main`에 `config/node_rgb.yaml`과 RGB가 등록된 `config/hub_c_cycle.yaml`이 있다.
-- 아래는 실기 주소와 노드별 `role`·`required` **제안**을 넣은 예시다. `main`은 `hub.nodes`에 등록된 노드를 모두 필수로 취급한다.
+- IP는 공유기 실기 배정값이다. 핫스팟 등 망이 바뀌면 §4 절차로 다시 적는다. D·E는 UDP를 쓰지 않는다.
+- 모두 Wi-Fi다. Wi-Fi 운용 제안은 §3, 실측은 §6.2를 본다.
 
-```yaml
-hub:
-  bind: 0.0.0.0:5005
-  nodes:
-    - { name: A,   address: 192.168.20.22:5006, role: primary }                    # required는 항상 true
-    - { name: B,   address: 192.168.20.10:5007, role: primary }
-    - { name: RGB, address: 192.168.20.30:5008, role: auxiliary, required: true }  # 기본 true
-```
-
-- **설정 검사(제안):** `role: primary`인 노드에 `required: false`를 쓰면 시작할 때 오류로 멈춘다. `required: false`는 `auxiliary`에만 허용한다.
-
-### 2.2 판정 규칙
-
-| # | 규칙 | 이유 |
-| --- | --- | --- |
-| G1 | RGB가 사람을 보면(`count > 0`, `state == OCCUPIED`, 또는 재확인에 `occupied`) **혼자서도** C 판정은 `OCCUPIED`. 지금 코드의 사람 판정 조건과 같다 | "막는 건 빠르게" 원칙 |
-| G2 | `EMPTY`는 primary(A·B)가 재확인에서 모두 `empty`라고 답해야 한다 | A·B 내부 근거가 필요하다 |
-| G3 | `required: true`(**기본값 제안**)이면 RGB를 A·B와 똑같이 취급한다: 무응답·`FAULT`·`INIT`·`stale`·`no_rtt` 시 `UNKNOWN`, 자기 FSM이 확인 중이면 `CHECKING`, 재확인에도 RGB의 `empty`가 필요하다 | 필수 노드로 설정한 경우 모두 확인한다 |
-| G4 | `required: false`이면, **RGB가 살아 있는 동안에는 G3과 똑같이 막는다** (`OCCUPIED`, 자기 FSM 확인 중 → `CHECKING`). 다만 RGB가 무응답·`FAULT`·`stale`·`no_rtt`일 때, 그리고 재확인에 답하지 못할 때 `EMPTY`를 막지 않는다. 이때 화면에 **"외부 확인 불가"** 를 함께 띄우고 로그에 남긴다 | Wi-Fi 노드라 끊김이 잦을 때 빈 차를 계속 막는 문제(가용성) 대응 |
-| G4a | **단, RGB가 마지막으로 보낸 유효 상태가 `CLEAR`가 아니었으면**(사람을 봤거나 확인 중이었는데 끊김) `required: false`여도 `UNKNOWN(RGB_lost_while_<상태>)`으로 막는다. RGB가 돌아와 `CLEAR`를 다시 보내야 풀린다 | 사람을 본 직후 끊기면, 끊김을 핑계로 `EMPTY`가 되는 구멍을 막는다 (비대칭 판단 원칙) |
-| G5 | `required: false`로 바꾸려면 **두 가지 근거가 모두 필요하다**: ① 사각지대 시험(E-22)에서 A·B만으로 앞좌석까지 덮는다는 기록 ② 차량 밖 사람 확인을 다른 수단(입고실의 기존 광전센서·매트 등, 요구사항 "범위"의 제외 항목)이 맡는다는 확인. 근거 없이 바꾸지 않는다 | 가용성 때문에 안전을 몰래 낮추지 않기 위해 |
-
-- **구현 메모:** `hub/aggregator.py`의 `Aggregator.step()`은 자동 재확인에서 모든 등록 노드의 답을 요구한다. 현장 위저드도 `hub/wizard.py`의 `Inspection.step()`에서 등록 노드 전체를 검사한다. G4·G4a의 선택 노드 분기는 제안이다.
-- 화면 표시(이전 제안): 노드별 상태를 따로 보여 준다(예: "RGB: 연결 끊김").
 
 ## 3. Wi-Fi 운용 규칙 (제안)
 
@@ -102,7 +86,7 @@ hub:
 | # | 규칙 |
 | --- | --- |
 | W1 | **Wi-Fi로 연결한 Pi의 절전을 끈다(제안).** 재부팅 후에도 유지하려면 `sudo nmcli connection modify <Wi-Fi 연결 이름> 802-11-wireless.powersave 2`를 적용하고 재부팅한다. `iw dev wlan0 get power_save`로 `off`를 확인한다. 12월 1일 지연에 절전이 얼마나 영향을 줬는지는 M1에서 확인한다 |
-| W2 | **판정 메시지는 v3 상한(640 B) 안에서, 가능한 한 지금 크기(약 300 B)를 유지한다.** `comm_data`에서 Wi-Fi 꼬리 지연은 1 KB부터 커졌다. 필드를 추가할 때는 크기를 같이 확인한다 |
+| W2 | **판정 메시지는 v4 상한(640 B) 안에서, 가능한 한 지금 크기(약 300 B)를 유지한다.** `comm_data`에서 Wi-Fi 꼬리 지연은 1 KB부터 커졌다. 필드를 추가할 때는 크기를 같이 확인한다 |
 | W3 | **연속 유실 기준:** 연속 `k`개가 유실되면 다음 정상 패킷까지 기본 공백은 (`k` + 1) × 200 ms다. 2개 유실이면 지터 없이 600 ms다. 이 공백에 실측 수신 지터와 판정 틱을 반영해 한도를 정한다. C의 `hub.node_timeout_ms`와 모든 노드의 `link.node_timeout_ms`를 맞춘다. 노드가 먼저 무응답을 보면 작업 스레드에 요청을 주지 않는다 |
 | W3a | **근거 나이 한도 점검:** `max_evidence_age_ms`(1000)는 정상 상태에서 생기는 최대 근거 나이보다 커야 한다. 정상 최대 = 노드가 보낼 때의 근거 나이 + 왕복 p99(`R`) + C가 받은 뒤 다음 판정까지 최대 200 ms. 노드 쪽 근거 나이는 보통 `max_frame_age_ms`(500) 안이지만, 하트비트가 같은 판단을 다시 보낼 때는 `max_decision_age_ms`(600) + 하트비트 주기까지 늘어 **최악 약 800 ms**다 (팀 EXPERIMENTS E-10). 계산: 보통 500 + 75 + 200 = 775, **최악 800 + 75 + 200 = 1075 > 1000.** 즉 지금 값으로도 Wi-Fi p99 지연이 겹치면 정상 상태에서 가끔 `*_stale`이 날 수 있다 → M1에서 `*_stale` 발생 빈도를 함께 보고, 잦으면 `R`을 줄이거나(W1·W5) 조원과 한도를 다시 정한다. **W3으로 `node_timeout_ms`를 늘려도 이 계산은 그대로**다 (끊긴 동안은 근거 나이가 아니라 무응답으로 먼저 막힌다) |
 | W3b | **요구사항과 숫자 맞추기:** 요구사항 R2의 허용 나이(제안 1.5초)와 코드의 `max_evidence_age_ms`(1.0초)가 다르다. 코드 값이 더 엄격하므로 요구사항 문서를 코드 값으로 고치거나, 확정 시 둘을 같이 바꾼다 (조원 합의) |
@@ -120,13 +104,13 @@ hub:
 1. **핫스팟 Wi-Fi를 모든 Pi에 미리 등록한다.** 현장에서는 Pi에 접속할 방법이 없으므로 반드시 출발 전에 한다:
    `sudo nmcli connection add type wifi con-name hotspot ssid "<핫스팟 이름>" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "<비밀번호>" connection.autoconnect-priority 10` (비밀번호는 각자 입력. 우선순위를 학교 Wi-Fi보다 높게 해 핫스팟이 켜져 있으면 그쪽에 붙게 한다)
 2. 이 연결에도 W1(절전 끔)을 적용한다.
-3. **같은 휴대폰으로 학교에서 리허설한다:** Pi 4대 + 노트북을 핫스팟에 붙이고 ① 5대 동시 접속이 되는지(기종마다 최대 접속 수가 다름) ② Pi끼리 `ping`이 되는지 ③ 실제 `psafe` C·노드를 띄워 보고가 오가는지(UDP) 확인한다. **일부 핫스팟은 기기끼리 통신을 막는다(격리).** 막히면 그 휴대폰으로는 진행할 수 없으므로 다른 기종을 쓴다.
+3. **같은 휴대폰으로 학교에서 리허설한다:** Pi 5대(A·B·C·D·E) + 노트북을 핫스팟에 붙이고 ① 6대 동시 접속이 되는지(기종마다 최대 접속 수가 다름) ② Pi끼리 `ping`이 되는지 ③ 실제 `psafe` C·노드를 띄워 보고가 오가는지(UDP) 확인한다. **일부 핫스팟은 기기끼리 통신을 막는다(격리).** 막히면 그 휴대폰으로는 진행할 수 없으므로 다른 기종을 쓴다.
 4. 모든 설정 파일의 `bind`를 `0.0.0.0:<포트>`로 둔다 (PC 시험용 `127.0.0.1`이면 다른 Pi의 메시지를 받지 못한다).
 
 ### 4.2 현장에서
 1. 모든 Pi와 노트북을 핫스팟에 붙인다.
 2. **IP 찾기:** 휴대폰 "연결된 기기" 목록에 IP가 보이면 그대로 쓴다. 보이지 않으면(일부 기종은 이름만 보임) 노트북에서 `ping <호스트 이름>.local` 또는 노트북의 `arp -a`로 찾고, SSH로 접속해 `hostname`으로 어느 Pi인지 확인한다.
-3. C의 `hub.nodes` 주소와 A·B의 `link.hub` 주소를 새 IP로 고치고 실행한다. 바꾼 IP와 시각을 실험 기록에 남긴다.
+3. C의 `hub.nodes`·`hub.light.url` 주소와 A·B의 `link.hub`·`evidence.url` 주소, D의 `PSAFE_SCREEN_URL`을 새 IP로 고치고 실행한다. 바꾼 IP와 시각을 실험 기록에 남긴다.
 4. **시작 확인:** C 로그에서 노드마다 처음 한 번 `restart`(첫 부팅으로 받아들임) 뒤 `ok`가 계속 늘고, `*_timeout`·`*_no_rtt`가 0인지 확인한다. 노드 로그에서도 C가 살아 있는지 확인한다(양방향).
 5. 핫스팟을 껐다 켜면 IP가 바뀔 수 있다. 그러면 2~4를 다시 한다. IP가 바뀌면 C는 그 노드를 무응답으로 보고 막는 쪽으로 간다 (안전하지만 실험이 멈춤).
 
@@ -145,21 +129,12 @@ hub:
 
 ## 6. 검증 계획
 
-### 6.1 이전 선택 정책안의 자동 테스트 — **보류**
+### 6.1 제안 항목의 자동 테스트 — **보류**
 
-> 아래 목록은 §2~3·5의 제안에 대한 시험 항목이다. PR #33 위저드 테스트는 `tests/hub/test_hub_wizard.py` 및 [SCENARIOS.md §2~4](SCENARIOS.md#2-메인-시나리오-반드시-통과)를 본다.
+> 아래 목록은 §3·5의 제안에 대한 시험 항목이다. RGB 선택 정책안의 T1~T9는 부록 A로 옮겼다. PR #33 위저드 테스트는 `tests/hub/test_hub_wizard.py` 및 [SCENARIOS.md §2~4](SCENARIOS.md#2-메인-시나리오-반드시-통과)를 본다.
 
 | ID | 시험 | 기대 결과 |
 | --- | --- | --- |
-| T1 | RGB만 `OCCUPIED` (또는 재확인 `occupied`) | C `OCCUPIED` (G1) |
-| T2 | A·B `CLEAR`·재확인 `empty`, RGB `CLEAR`, `required: true` | RGB도 재확인 `empty`일 때만 `EMPTY` (G3) |
-| T3 | T2에서 RGB 무응답, `required: true` | `UNKNOWN(RGB_timeout)`, `EMPTY` 0회 |
-| T4 | T2에서 RGB가 `CLEAR` 상태로 무응답, `required: false` | `EMPTY` 가능 + "외부 확인 불가" (G4) |
-| T5 | RGB만 `CLEAR`, A·B 무응답 | `EMPTY` 0회 (G2) |
-| T6 | `required: false`, RGB가 `OCCUPIED`를 보낸 직후 무응답 | `UNKNOWN(RGB_lost_while_occupied)`, `EMPTY` 0회 (G4a) |
-| T7 | `required: false`, RGB가 살아 있고 `VERIFYING` | `CHECKING`, `EMPTY` 0회 (G4) |
-| T8 | `required: false`, RGB `FAULT`·`stale`·`no_rtt` (마지막 유효 상태 `CLEAR`) | `EMPTY` 가능 + "외부 확인 불가" (G4) |
-| T9 | `role: primary`에 `required: false` 설정 | 시작 시 설정 오류 (2.1) |
 | T10 | (S1) A의 IP에서 `node: "B"` 송신, 설정에 없는 IP에서 송신, 노드에 다른 IP의 `Control` | 모두 무시, `unknown_addr` 증가 |
 | T11 | 무응답 기준 경계: 공백 `node_timeout` 직전·직후, C와 노드 기준이 다를 때 | 직전 정상, 직후 `UNKNOWN`. 기준 불일치는 시작 시 경고 (W3) |
 
@@ -226,16 +201,15 @@ hub:
 
 ### 6.3 고장 주입 (실제 Pi)
 
-아래는 자동 재확인과 이전 선택 정책안의 시험 기록 양식이다. 현장 위저드 고장 시험은 [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스)를 본다.
+아래는 자동 재확인과 현장 구성의 고장 시험 기록 양식이다. RGB 항목(이전 F1·F2)은 부록 A로 옮겼다. 현장 위저드 고장 시험은 [SCENARIOS.md §4](SCENARIOS.md#4-엣지-케이스)를 본다.
 
 | ID | 고장 | 기대 결과 |
 | --- | --- | --- |
-| F1 | RGB 프로세스 강제 종료 | `required: true`: `node_timeout` 안에 `UNKNOWN(RGB_timeout)`. `false`: 마지막 상태가 `CLEAR`면 "외부 확인 불가", 아니면 `UNKNOWN` (G4a) |
-| F2 | RGB Wi-Fi 끊기 3초 후 복구 | F1과 같고, 복구 후 자동 `EMPTY` 없이 재확인부터 |
 | F3 | C Wi-Fi 끊기 3초 | C는 노드 무응답 시 `UNKNOWN`으로 간다. D는 C 상태를 1초 동안 못 받으면 빨강으로 바꾼다. 노드 복구 뒤 새 재확인을 거친다 |
 | F4 | C 프로세스 강제 종료 / D 출력 프로세스 강제 종료 | C 종료는 D의 1초 무수신 감시가 잡는다. D 출력 프로세스가 죽으면 키오스크 실행기가 감지해 LED 빨강 유지를 시도한다 |
 | F5 | 핫스팟에서 IP 바뀜 | 그 노드 무응답 → `UNKNOWN`. 4.2 절차로 회복 |
 | F6 | 다른 장치가 `node: "A"`로 송신 | S1 적용 전: 받아들여짐(현재 위험으로 기록). 적용 후: 무시 |
+| F7 | 조명 Pi E 전원 끄기 / 조명 서버 종료 | 터치 후 10초(`hub.light.confirm_timeout_s`) 안에 켜짐 확인이 없어 분석 없이 `STANDBY` + 점검 배너 (`light_failed`). 켠 채 C가 죽으면 E가 30초 뒤 스스로 끈다 (§9.6) |
 
 ## 7. 코드 변경 목록 (제안)
 
@@ -243,11 +217,9 @@ hub:
 
 | 파일 (팀 레포) | 변경 | 근거 |
 | --- | --- | --- |
-| C 설정 (`config/hub_c*.yaml`) | (RGB 제외로 종료) 현장 C는 A·B만. 사이클용 RGB 등록은 `config/hub_c_cycle.yaml`에 기록으로 남음 | 2.1 |
-| `src/psafe/hub/config.py`, `src/psafe/node/config.py` | 제안 위치. C에서 `role`·`required`를 읽고 primary의 `required: false`를 거부하는 방안과 C·노드 간 `node_timeout_ms` 불일치 경고를 검토한다. 현재는 각 보드에서 자기 설정값을 검사한다 | 2.1, W3 |
-| `src/psafe/hub/aggregator.py` | `required: false` 분기, 노드별 마지막 유효 상태 기억(G4a), "외부 확인 불가" 표시 정보 | G4, G4a |
+| `src/psafe/hub/config.py`, `src/psafe/node/config.py` | 제안 위치. C·노드 간 `node_timeout_ms` 불일치 경고를 검토한다. 현재는 각 보드에서 자기 설정값을 검사한다 | W3 |
 | `src/psafe/hub/runner.py`, `src/psafe/node/link.py` | (S1 채택 시) 보낸 IP 확인 | 5절 |
-| `tests/hub/` | T1~T11 | 6.1 |
+| `tests/hub/` | T10~T11 | 6.1 |
 | 판정 메시지 측정 도구 | 개인 저장소에 보고별 기록기·요약 스크립트 있음. 팀 레포 반영 여부는 협의 | M1 |
 
 ## 8. 미결 사항
@@ -256,7 +228,8 @@ hub:
 | --- | --- | --- |
 | Wi-Fi·판정 기준 (W1·W3·W4, M1) | 절전 켬 단기 실측에서 유실 0과 지연에 따른 차단을 관찰 | 절전 끔 장시간 시험, R2 오발생 건수, 현장 위저드 잠정값 재산정(§9.2), 요구사항과 설정값 정합(W3b) |
 | 유선·핫스팟 (W5, M2) | 실내 A·B·C 무선 구성 | C 유선 전환의 효과와 배치 가능 여부, D 고정 설치 연결 방식, 핫스팟 기종과 리허설 |
-| RGB | **종료 (2026-12-07):** 12/05 현장 시험 뒤 RGB Pi를 뺐다. DEC-012 실기에서는 `INSPECTING` 진입과 순퇴장 1회 집계를 관찰했으며 `CONFIRMED` 도달 기록은 없다 | — |
+| RGB | **종료 (2026-12-07):** 12/05 현장 시험 뒤 RGB Pi를 뺐다. 이력은 부록 A | — |
+| 조명 Pi E (§9.6) | 켬 확인 뒤 분석, 10초 무응답 시 대기 + 점검 배너, 30초 자동 꺼짐 구현 | 현장에서 켬 응답 시간 실측, F7 고장 시험 |
 | 장애·부하 (M3·M4) | 카메라 `FAULT` 수신 후 C 차단, C 재기동 후 D 재연결을 관찰 | 카메라 자동 재시도 정책, MQTT 부하 비교, 단절 중 사람 진입·복구 후 새 재확인 검증 |
 | 메시지 위조 대응 (5절) | S1·S3 제안 | S1 적용 여부와 이후 인증 방식 협의 |
 
@@ -333,11 +306,11 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 | 상태 | 항목 | 검토 내용 |
 |---|---|---|
-| 제안(미구현) | 대기 중 추론 정지·저주기 하트비트 | 카메라·모델은 켜 두고 추론과 보고 주기를 낮추는 방안. 대기 무응답 기준과 검사 시작 시 활성 전환을 검토한다 |
+| 구현됨(추론 정지, 2026-12-02) | 대기 중 추론 정지 | v4 `Control.active=false`로 `STANDBY` 동안 노드 추론을 쉬고, 터치하면 `true`로 깨운다(§1). 보고 주기는 200 ms 그대로다(생존 감시 겸용) |
 | 제안(미구현) | 요청 식별·접근 제어 | 서버 기동·회차·개별 요청 식별과 관리자 초기화 인증을 검토한다. 탐지 근거 사진(§9.3)의 업로드·조회도 포함한다 |
 | 구현됨 | 탐지 근거 사진 | §9.3 |
 
-### 9.5 v2 하차 장면 요약 (recap)
+### 9.5 v2 하차 장면 요약 (recap, 현장 미사용·기록)
 
 **노드 쪽 제거 (2026-12-07 팀 결정: 판정은 실시간 YOLO만).** 측면 노드의 녹화·사후 분석·업로드 코드(`psafe_v2`의 `recording/`·`analysis/`·`recap_client.py`)를 지웠다. 아래 C 쪽 수신 경로(`hub/recap.py`, `/api/recap`, `Control.session`, `wizard.recap`)는 코드에 남아 있으나 현장 설정에서 꺼져 있고(`hub.recap.enabled: false`) 보내는 노드가 없다. 아래 표는 C 쪽 규격 기록으로 둔다.
 
@@ -378,7 +351,63 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 설정은 C의 `hub.light.url: http://<조명 Pi IP>:8090` (`url: null`이면 조명 장치 없음: 예전처럼 진입 0.5초 뒤 바로 분석). C는 요청을 하트비트와 별도 스레드에서 보내므로 조명 Pi가 느려도 판정·화면이 멈추지 않는다.
 
-## 부록. 변경 내역
+## 부록 A. RGB 통신과 선택 정책안 (종료, 기록)
+
+> 2026-12-07 RGB Pi 제외로 종료했다. 아래는 DEC-012(검사 사이클)와 RGB 필수·선택 참여를 검토하던 때의 기록이다. 차량 존재와 퇴장·재진입 카운터는 `config/node_rgb.yaml`, `config/hub_c_cycle.yaml`에 남아 있다. 12/01 실기에서 `INSPECTING` 진입과 퇴장 1회 집계를 관찰했으며 `CONFIRMED` 도달 기록은 없다.
+
+### A.1 메시지와 설정
+
+- RGB는 `node: "RGB"`로 v3 `Report`를 보낸다. 팀 `main`에 `config/node_rgb.yaml`과 RGB가 등록된 `config/hub_c_cycle.yaml`이 있다.
+- 아래는 실기 주소와 노드별 `role`·`required` **제안**을 넣은 예시다. `main`은 `hub.nodes`에 등록된 노드를 모두 필수로 취급한다.
+
+```yaml
+hub:
+  bind: 0.0.0.0:5005
+  nodes:
+    - { name: A,   address: 192.168.20.22:5006, role: primary }                    # required는 항상 true
+    - { name: B,   address: 192.168.20.10:5007, role: primary }
+    - { name: RGB, address: 192.168.20.30:5008, role: auxiliary, required: true }  # 기본 true
+```
+
+- **설정 검사(제안):** `role: primary`인 노드에 `required: false`를 쓰면 시작할 때 오류로 멈춘다. `required: false`는 `auxiliary`에만 허용한다.
+
+### A.2 판정 규칙
+
+| # | 규칙 | 이유 |
+| --- | --- | --- |
+| G1 | RGB가 사람을 보면(`count > 0`, `state == OCCUPIED`, 또는 재확인에 `occupied`) **혼자서도** C 판정은 `OCCUPIED`. 지금 코드의 사람 판정 조건과 같다 | "막는 건 빠르게" 원칙 |
+| G2 | `EMPTY`는 primary(A·B)가 재확인에서 모두 `empty`라고 답해야 한다 | A·B 내부 근거가 필요하다 |
+| G3 | `required: true`(**기본값 제안**)이면 RGB를 A·B와 똑같이 취급한다: 무응답·`FAULT`·`INIT`·`stale`·`no_rtt` 시 `UNKNOWN`, 자기 FSM이 확인 중이면 `CHECKING`, 재확인에도 RGB의 `empty`가 필요하다 | 필수 노드로 설정한 경우 모두 확인한다 |
+| G4 | `required: false`이면, **RGB가 살아 있는 동안에는 G3과 똑같이 막는다** (`OCCUPIED`, 자기 FSM 확인 중 → `CHECKING`). 다만 RGB가 무응답·`FAULT`·`stale`·`no_rtt`일 때, 그리고 재확인에 답하지 못할 때 `EMPTY`를 막지 않는다. 이때 화면에 **"외부 확인 불가"** 를 함께 띄우고 로그에 남긴다 | Wi-Fi 노드라 끊김이 잦을 때 빈 차를 계속 막는 문제(가용성) 대응 |
+| G4a | **단, RGB가 마지막으로 보낸 유효 상태가 `CLEAR`가 아니었으면**(사람을 봤거나 확인 중이었는데 끊김) `required: false`여도 `UNKNOWN(RGB_lost_while_<상태>)`으로 막는다. RGB가 돌아와 `CLEAR`를 다시 보내야 풀린다 | 사람을 본 직후 끊기면, 끊김을 핑계로 `EMPTY`가 되는 구멍을 막는다 (비대칭 판단 원칙) |
+| G5 | `required: false`로 바꾸려면 **두 가지 근거가 모두 필요하다**: ① 사각지대 시험(E-22)에서 A·B만으로 앞좌석까지 덮는다는 기록 ② 차량 밖 사람 확인을 다른 수단(입고실의 기존 광전센서·매트 등, 요구사항 "범위"의 제외 항목)이 맡는다는 확인. 근거 없이 바꾸지 않는다 | 가용성 때문에 안전을 몰래 낮추지 않기 위해 |
+
+- **구현 메모:** `hub/aggregator.py`의 `Aggregator.step()`은 자동 재확인에서 모든 등록 노드의 답을 요구한다. 현장 위저드도 `hub/wizard.py`의 `Inspection.step()`에서 등록 노드 전체를 검사한다. G4·G4a의 선택 노드 분기는 제안이다.
+- 화면 표시(이전 제안): 노드별 상태를 따로 보여 준다(예: "RGB: 연결 끊김").
+
+### A.3 RGB 시험 항목 (이전 §6.1 T1~T9, §6.3 F1~F2)
+
+| ID | 시험 | 기대 결과 |
+| --- | --- | --- |
+| T1 | RGB만 `OCCUPIED` (또는 재확인 `occupied`) | C `OCCUPIED` (G1) |
+| T2 | A·B `CLEAR`·재확인 `empty`, RGB `CLEAR`, `required: true` | RGB도 재확인 `empty`일 때만 `EMPTY` (G3) |
+| T3 | T2에서 RGB 무응답, `required: true` | `UNKNOWN(RGB_timeout)`, `EMPTY` 0회 |
+| T4 | T2에서 RGB가 `CLEAR` 상태로 무응답, `required: false` | `EMPTY` 가능 + "외부 확인 불가" (G4) |
+| T5 | RGB만 `CLEAR`, A·B 무응답 | `EMPTY` 0회 (G2) |
+| T6 | `required: false`, RGB가 `OCCUPIED`를 보낸 직후 무응답 | `UNKNOWN(RGB_lost_while_occupied)`, `EMPTY` 0회 (G4a) |
+| T7 | `required: false`, RGB가 살아 있고 `VERIFYING` | `CHECKING`, `EMPTY` 0회 (G4) |
+| T8 | `required: false`, RGB `FAULT`·`stale`·`no_rtt` (마지막 유효 상태 `CLEAR`) | `EMPTY` 가능 + "외부 확인 불가" (G4) |
+| T9 | `role: primary`에 `required: false` 설정 | 시작 시 설정 오류 (A.1) |
+| F1 | RGB 프로세스 강제 종료 | `required: true`: `node_timeout` 안에 `UNKNOWN(RGB_timeout)`. `false`: 마지막 상태가 `CLEAR`면 "외부 확인 불가", 아니면 `UNKNOWN` (G4a) |
+| F2 | RGB Wi-Fi 끊기 3초 후 복구 | F1과 같고, 복구 후 자동 `EMPTY` 없이 재확인부터 |
+
+## 부록 B. 변경 내역
+
+### r9 → r10 (2026-12-08)
+
+- 기준을 프로토콜 v4(`PROTOCOL_VERSION = 4`)로 바로잡았다. 제목·§0·§1·W2의 v3 표기를 고쳤다.
+- §2를 현장 구성표(A·B·C·D·E 주소·포트·통신)로 바꾸고, RGB 통신·선택 정책안과 T1~T9·F1~F2는 부록 A로 옮겼다.
+- §1에 C·D 생존 감시 행과 근거 실험(EXP-010·012~016) 안내를 넣었다. §6.3에 조명 Pi 고장 F7, §8에 조명 행을 더했다. §9.4의 대기 중 추론 정지는 v4 `active`로 구현됐음을 반영했다. §4.2 3번에 조명·근거 사진·D 주소를 더했다.
 
 ### r9 이후 (2026-12-07)
 
