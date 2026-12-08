@@ -33,7 +33,7 @@
   python -m psafe --config config/field/hub_c.yaml     # Pi C
   python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080  # Pi D
   ```
-  현장에서는 위를 한 번에 하는 `deploy/run.sh <a|b|c|d|e>`를 쓴다(코드 받기 → 카메라 설정의 C 주소 채우기 → 가상환경 찾기 → 실행). 보드마다 한 번 `deploy/run.sh <역할> --install`로 별칭을 등록하면 이후에는 `psafe`만 친다. C 주소는 `PSAFE_C_IP`(기본 192.168.20.42), 가상환경은 `PSAFE_VENV`로 바꾼다.
+  현장에서는 위를 한 번에 하는 `deploy/run.sh <a|b|c|d|e>`를 쓴다(코드 받기 → 카메라 설정의 C 주소 채우기 → 가상환경 찾기 → 실행). 보드마다 한 번 `deploy/run.sh <역할> --install`로 별칭을 등록하면 이후에는 `psafe`만 친다. C 주소는 `PSAFE_C_IP`(기본 192.168.20.42). 가상환경은 모든 보드가 `~/psafe-venv`(`deploy/setup_venv.sh <역할>`로 만듦, 다른 곳이면 `PSAFE_VENV`).
 - 카메라 Pi ↔ C는 UDP로 보고와 제어 메시지(JSON, **프로토콜 v4, 최대 640 B**)를 주고받습니다. 이전 버전 메시지는 `bad_version`으로 거부되므로 UDP를 쓰는 A·B·C는 같은 커밋으로 업데이트합니다(§6.4). 주소·포트는 [COMM_PROTOCOL.md §2](COMM_PROTOCOL.md#2-현장-구성-2026-12-08)에 있습니다.
 - C → D는 HTTP(SSE)로 "보여 줄 상태"를 보냅니다(§5, [UI_SCREEN.md](UI_SCREEN.md)).
 - C → E는 HTTP(`POST /light`)로 조명 켬·끔을 보내고, 켜졌다는 응답을 받은 뒤 분석을 시작합니다. 10초 안에 응답이 없으면 분석하지 않고 대기 화면에 점검 배너를 띄웁니다([COMM_PROTOCOL.md §9.6](COMM_PROTOCOL.md#96-c--조명-pie-적외선-조명-http-2026-12-07)). 저장소의 `config/field/hub_c.yaml`은 `hub.light.url: null`이라 현장에서 E 주소를 넣어야 합니다.
@@ -217,13 +217,31 @@ tests/            자동 테스트 (common · node · hub · ui · tools)
 
 | 보드 | 실제로 쓰는 코드 | 설치 | 실행 |
 |---|---|---|---|
-| Pi A · B | `common` + `node` | `pip install -e ".[node]"` | `python -m psafe --config config/field/node_a.yaml` (A 예시. B는 `node_b.yaml`) |
-| Pi C | `common` + `hub` + `ui` | `pip install -e ".[hub]"` | `python -m psafe --config config/field/hub_c.yaml` |
-| Pi D | `common` + `ui` | `pip install -e ".[ui]"` | `python3 deploy/pi_d/app_kiosk.py --server http://<C>:8080` (화면 + 음성·신호등 출력 프로그램을 함께 띄움) |
-| Pi E | `light` | 설치 없음 (`python3-gpiozero`·`python3-lgpio`는 apt, [조명 Pi 안내](../deploy/pi_light/README.md)) | `deploy/run.sh e` 또는 `psafe-light` 서비스 |
-| 개발 PC · CI | 전부 | `pip install -e ".[dev,node,hub,ui]"` | 테스트 · 시뮬레이션 |
+| Pi A · B | `common` + `node` | `deploy/setup_venv.sh a` (B는 `b`): `~/psafe-venv` + `requirements/node.txt` | `deploy/run.sh a` (`b`) |
+| Pi C | `common` + `hub` + `ui` | `deploy/setup_venv.sh c`: `~/psafe-venv`, pip 설치 없음 | `deploy/run.sh c` |
+| Pi D | `common` + `ui` | `deploy/setup_venv.sh d`: `~/psafe-venv`, pip 설치 없음 (PyQt5·gpiozero는 apt) | `deploy/run.sh d` (화면 + 음성·신호등 출력 프로그램을 함께 띄움) |
+| Pi E | `light` | `deploy/setup_venv.sh e`: `~/psafe-venv`, pip 설치 없음 (gpiozero·lgpio는 apt, [조명 Pi 안내](../deploy/pi_light/README.md)) | `deploy/run.sh e` |
+| 개발 PC · CI | 전부 | `pip install -e ".[dev,node,hub,ui]"` (같은 고정 버전) | 테스트 · 시뮬레이션 |
 
-설치 그룹별 라이브러리:
+**라이브러리 버전은 고정한다 (2026-12-08).** 예전에는 버전을 적지 않아 설치한 날의 최신판이 깔렸고, 그 결과 5대가 numpy 3종(2.2.4·2.5.5·1.26.4), OpenCV 2종(5.1.0.95·4.11.0.86), 가상환경 이름 5종이었다.
+지금은 `requirements/base.txt`(모든 보드)·`requirements/node.txt`(A·B)에 정확한 버전을 적고, `pyproject.toml`도 같은 값이다.
+모든 보드가 `/usr/bin/python3`(3.13)로 만든 `~/psafe-venv`(`--system-site-packages`) 하나를 쓴다. `deploy/run.sh`는 실행 전에
+`[env] python 3.13.5 | numpy 2.2.4 | ... -> OK` 한 줄을 찍고, 다르면 무엇이 다른지 경고한다(`python -m psafe.tools.envcheck`).
+psafe는 pip로 설치하지 않는다(`run.sh`가 `PYTHONPATH=src`). 예전 editable 설치가 다른 저장소·포크를 가리키던 일이 있었다.
+
+| 라이브러리 | 버전 | 설치 | 보드 |
+|---|---|---|---|
+| Python | 3.13.5 | OS (Debian 13 trixie) | 전부 |
+| numpy | 2.2.4 | apt `python3-numpy` (pip로 바꾸지 않음: picamera2·simplejpeg가 이 판으로 빌드됨) | 전부 |
+| PyYAML | 6.0.2 | apt `python3-yaml` | 전부 |
+| onnxruntime | 1.32.0 | pip | A·B |
+| opencv-python-headless | 4.11.0.86 | pip (OpenCV 패키지는 이것 하나만) | A·B |
+| flatbuffers · protobuf | 25.12.19 · 7.36.2 | pip (onnxruntime 의존) | A·B |
+| picamera2 · libcamera · simplejpeg | 0.3.39 · 0.8.0 · 1.8.1 | apt | A·B |
+| gpiozero · lgpio | 2.0.1 · 0.2.2 | apt | D·E |
+| PyQt5 · QtWebEngine | 5.15.11 · 5.15.7 | apt | D |
+
+설치 그룹별 라이브러리 (개발 PC의 `pip install -e ".[그룹]"`):
 
 | 그룹 | 라이브러리 | 이유 |
 |---|---|---|

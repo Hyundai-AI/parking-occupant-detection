@@ -123,3 +123,80 @@ def test_run_sh_refuses_second_copy_while_service_runs(fake):
     r, _ = fake(None, None, "", script=RUN, args=["c", "--no-pull"])
     assert r.returncode == 1 and "이미 자동 실행(psafe-auto)" in r.stdout
     assert "sudo systemctl stop psafe-auto" in r.stdout
+
+
+# ---- deploy/setup_venv.sh (가상환경 통일, 2026-12-08) ------------------------------
+
+import importlib.metadata as _md  # noqa: E402
+import sys  # noqa: E402
+
+SETUP = REPO / "deploy" / "setup_venv.sh"
+
+
+def _fake_home(tmp_path):
+    home = tmp_path / "home"
+    for v in ("coral-env", "eg", "psafe-venv", "MockOndeviceProject/.venv", "project_1/repo/.venv"):
+        (home / v).mkdir(parents=True)
+        (home / v / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (home / "MockOndeviceProject" / "main.py").write_text("x = 1\n")      # 프로젝트 파일은 지우지 않는다
+    (home / ".bashrc").write_text("source ~/coral-env/bin/activate\nexport PSAFE_VENV=/home/linux/eg\n")
+    return home
+
+
+def _run_setup(fake, home, args, extra_env=None):
+    env = {**os.environ, "HOME": str(home), "PATH": f"{fake.bin}:{os.environ['PATH']}",
+           "PSAFE_SYSTEM_PYTHON": sys.executable, **(extra_env or {})}
+    return subprocess.run(["bash", str(SETUP), *args], capture_output=True, text=True, env=env, timeout=180)
+
+
+@pytest.mark.skipif(sys.version_info[:2] != (3, 13), reason="setup_venv.sh는 Python 3.13을 요구한다")
+def test_setup_dry_run_lists_every_venv_and_changes_nothing(fake, tmp_path):
+    home = _fake_home(tmp_path)
+    r = _run_setup(fake, home, ["b", "--dry-run"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    for v in ("coral-env", "eg", "psafe-venv", "MockOndeviceProject/.venv", "project_1/repo/.venv"):
+        assert f"{home}/{v} " in r.stdout, v
+    assert "영구 삭제할 가상환경 5개" in r.stdout and "opencv-python-headless==4.11.0.86" in r.stdout
+    assert all((home / v).is_dir() for v in ("coral-env", "eg"))           # 그대로
+    assert "coral-env" in (home / ".bashrc").read_text() and "setup_venv" not in (home / ".bashrc").read_text()
+
+
+def test_setup_rejects_bad_role_and_options(fake, tmp_path):
+    assert _run_setup(fake, tmp_path, []).returncode == 2
+    assert _run_setup(fake, tmp_path, ["x"]).returncode == 2
+    assert _run_setup(fake, tmp_path, ["c", "--force"]).returncode == 2
+
+
+@pytest.mark.skipif(sys.version_info[:2] != (3, 13), reason="setup_venv.sh는 Python 3.13을 요구한다")
+def test_setup_answer_no_keeps_everything(fake, tmp_path):
+    home = _fake_home(tmp_path)
+    env = {**os.environ, "HOME": str(home), "PATH": f"{fake.bin}:{os.environ['PATH']}",
+           "PSAFE_SYSTEM_PYTHON": sys.executable}
+    r = subprocess.run(["bash", str(SETUP), "c"], input="n\n", capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 1 and "취소" in r.stdout
+    assert (home / "eg").is_dir() and not (home / "psafe-venv" / "bin").exists()
+
+
+@pytest.mark.skipif(sys.version_info[:2] != (3, 13) or sys.prefix != sys.base_prefix,
+                    reason="Python 3.13 시스템 파이썬에서만 (가상환경 안에서 돌리면 시스템 패키지가 다르게 보인다)")
+def test_setup_full_run_role_c(fake, tmp_path):
+    """C 역할(pip 설치 없음): 가상환경 5개를 지우고 ~/psafe-venv를 만들고, .bashrc를 고치고, 버전 확인까지."""
+    home = _fake_home(tmp_path)
+    for tool in ("sudo", "pkill"):
+        _exe(fake.bin / tool, "exit 0\n")
+    _exe(fake.bin / "systemctl", "exit 3\n")                                  # psafe-auto 없음
+    req = tmp_path / "req"
+    req.mkdir()
+    pins = "".join(f"{n}=={_md.version(n)}\n" for n in ("numpy", "PyYAML"))  # 이 시험 기계의 시스템 판
+    (req / "base.txt").write_text(pins)
+    r = _run_setup(fake, home, ["c", "--yes"], {"PSAFE_REQ_DIR": str(req)})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not any((home / v).exists() for v in ("coral-env", "eg", "MockOndeviceProject/.venv",
+                                                  "project_1/repo/.venv"))
+    assert (home / "MockOndeviceProject" / "main.py").is_file()              # 가상환경만 지운다
+    assert (home / "psafe-venv" / "bin" / "python").exists()
+    assert "include-system-site-packages = true" in (home / "psafe-venv" / "pyvenv.cfg").read_text()
+    bashrc = (home / ".bashrc").read_text()
+    assert "# [setup_venv 2026-12-08] source ~/coral-env/bin/activate" in bashrc
+    assert f"export PSAFE_VENV={home}/psafe-venv" in bashrc
+    assert "[env] python 3.13" in r.stdout and "-> OK" in r.stdout

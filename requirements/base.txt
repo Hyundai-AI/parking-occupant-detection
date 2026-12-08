@@ -1,0 +1,9 @@
+# 모든 보드 공통 (A·B·C·D·E). 버전을 바꾸면 모든 Pi를 같은 버전으로 다시 맞춘다 (deploy/setup_venv.sh).
+#
+# 이 두 개는 OS(Debian 13 trixie, Raspberry Pi OS)의 apt 패키지를 그대로 쓴다. 가상환경을
+# --system-site-packages로 만들면 pip는 이미 설치된 것으로 보고 따로 설치하지 않는다.
+#   python3-numpy 1:2.2.4+ds-1, python3-yaml 6.0.2-1+b2  (2026-12-08 5대 실측)
+# numpy를 pip로 따로 올리거나 내리지 않는다: picamera2·simplejpeg(apt)가 이 numpy로 빌드되어 있다.
+# (numpy 1.26.x는 Python 3.13을 지원하지 않는다. 2.5.x 등 pip 판은 시스템 판과 섞이면 보드마다 달라진다)
+numpy==2.2.4
+PyYAML==6.0.2
