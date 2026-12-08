@@ -18,10 +18,10 @@ from tests.ui.test_wizard_screen import msg, needs_node, run_js
 # ---- contract ------------------------------------------------------------------
 
 def test_exit_count_round_trips_and_defaults_to_unknown():
-    m = replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 3, 0, 2, "exit_check", ("exited", "home"),
-                                                                    exit_count=2))
+    m = replace(msg("yellow", "CHECKING", "WARNING"), wizard=WizardMsg("WARNING", 3, 0, 2, "person_A", ("exited",),
+                                                                         exit_count=2))
     assert from_json(to_json(m)).wizard.exit_count == 2
-    o = json.loads(to_json(msg("yellow", "CHECKING", "Q1")))
+    o = json.loads(to_json(msg("yellow", "CHECKING", "WARNING")))
     del o["wizard"]["exit_count"]                                     # 예전 C: 필드 없음 -> 모름
     assert from_json(json.dumps(o)).wizard.exit_count is None
     with pytest.raises(ContractError):

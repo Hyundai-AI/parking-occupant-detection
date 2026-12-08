@@ -6,13 +6,14 @@
 // 스스로 정하는 것은 안전 쪽 하나뿐이다 (규칙 2·3·6·7):
 //   - 첫 메시지 전 / 1초 넘게 새 메시지 없음 / 버전 불일치 / 규격 위반 -> 빨간 "확인할 수 없습니다"
 //   - 같은 연결 안에서 seq가 줄면 버린다. 다시 연결되면 seq를 잊는다 (C가 재시작하면 0부터).
-// SOS는 막는 쪽으로만 동작한다 (§5).
+// SOS('관리자 호출')는 막는 쪽으로만 동작한다 (§5). 버튼은 어느 화면에서든 맨 위에 보이고, 누르면 확인 창 없이 바로 보낸다 (2026-12-08).
 // 터치 위저드(msg.wizard, docs/SCENARIOS.md): 화면은 C가 보낸 wizard.actions의 버튼만 그리고, 누르면
 // 그때 화면에 있던 wizard.token과 함께 POST /api/wizard/<action>로 보낸다. 단계를 바꾸는 것은 C뿐이다:
 // 화면은 응답을 보고 스스로 단계를 바꾸지 않고, 바뀐 상태가 /api/events로 돌아와야 다시 그린다.
-// 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면(아무 곳이나 눌러 시작), ANALYZING = 로고 + 로딩,
-// INBOUND(번호 입력) = 차량 번호 키패드, 그 밖 = 상태 카드 + 버튼. STANDBY 인사 화면(reason welcome)도 아무 곳이나 누르면 분석을 시작한다.
-// 문구는 모두 C의 display 블록 그대로다 (버튼 위 안내 문구와 키패드만 화면에 둔다).
+// 화면 배치는 단계로 고른다: STANDBY = 로고 대기 화면 + 캐릭터(아무 곳이나 눌러 시작), STANDBY 인사 화면(reason welcome) = 안내 문구 +
+// 큰 'AI 분석 시작' 버튼(아무 곳이나 눌러도 시작), ANALYZING = 로고 + 로딩 + 캐릭터, SAFE = 왼쪽 결과(캐릭터) · 오른쪽 큰 '차량 번호 입력' 버튼 (좌우 분할),
+// WARNING = "경고!" 경고 카드 + 감지 사진 + '하차했습니다', INBOUND(번호 입력) = 차량 번호 키패드, 입고 진행 안내 = 상태 카드 + 캐릭터,
+// 그 밖 = 상태 카드 + 버튼. 문구는 모두 C의 display 블록 그대로다 (버튼 위 안내 문구·버튼 문구·키패드만 화면에 둔다). 제목이 "경고!"로 시작하면 그 낱말만 크게 떼어 그린다.
 
 (function () {
   "use strict";
@@ -25,9 +26,9 @@
   const KINDS = ["EMPTY", "OCCUPIED", "CHECKING", "UNKNOWN"];
   const ROLES = ["interior", "exterior"];
   const SEVERITY = { off: 0, green: 0, yellow: 1, red: 2 };
-  const WIZARD_STEPS = ["STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
+  const WIZARD_STEPS = ["STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING",
                         "ALERT", "MANAGER"];
-  const WIZARD_ACTIONS = ["start", "analyze", "exited", "home", "proceed", "inbound", "sos", "admin_reset"];
+  const WIZARD_ACTIONS = ["start", "analyze", "exited", "proceed", "inbound", "sos", "admin_reset"];
   const WIZARD_GREEN = ["SAFE", "INBOUND"];
   const WIZARD_OFF = ["STANDBY"];
   // STANDBY 안의 인사 화면 (터치 1 뒤, C의 wizard.reason = "welcome"). 단계는 STANDBY 그대로다
@@ -36,16 +37,15 @@
   const RECAP_PREFIX = "/api/recap/";                // contract.py RECAP_PREFIX와 같다
 
   // 위저드 버튼 문구 (어떤 버튼을 그릴지는 C가 wizard.actions로 정한다). 고령자도 읽기 쉽게 짧고 크게 (DEC-006)
-  // inbound(입고)는 번호 키패드가 따로 그린다 (INBOUND 화면)
+  // inbound(입고)는 번호 키패드가 따로 그린다 (INBOUND 화면). icon: 버튼 글자 앞(위)에 그리는 아이콘 (index.html의 symbol)
   const WIZARD_LABELS = {
     start: { text: "시작하기", cls: "btn-go" },
-    analyze: { text: "AI 분석 시작", cls: "btn-go" },
-    proceed: { text: "차량 번호 입력", cls: "btn-go" },
-    exited: { text: "하차했습니다", cls: "btn-go" },
-    home: { text: "첫 화면으로", cls: "btn-gray" },
+    analyze: { text: "AI 분석 시작", cls: "btn-go", icon: "i-scan" },
+    proceed: { text: "차량 번호 입력", cls: "btn-go", icon: "i-car" },
+    exited: { text: "하차했습니다", cls: "btn-go", icon: "i-idle" },
   };
   const WIZARD_LABEL_BY_STEP = {};
-  // 버튼 위 안내 (제목이 이미 질문인 단계는 비운다)
+  // 버튼 위 안내 (인사 화면에서만)
   const GREETING_PROMPT = "화면을 터치하면 잔류인원 감지 AI 분석을 시작합니다";
 
   // 요청 행동 표시 문구 (UI_SCREEN §3.1 display.action 표). 행동을 "할지"는 C가 정하고, 화면은 그림만 고른다.
@@ -158,13 +158,13 @@
       .then((r) => ({ ok: r.sent, accepted: r.ok, reason: r.reason }));
   }
 
-  // 그릴 버튼 목록 [{ action, text, cls }]. 안전 쪽 빨간 표시(fault: 연결 끊김 등)일 때는 버튼을 그리지 않는다 (I7)
+  // 그릴 버튼 목록 [{ action, text, cls, icon }]. 안전 쪽 빨간 표시(fault: 연결 끊김 등)일 때는 버튼을 그리지 않는다 (I7)
   function wizardButtons(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return [];
     const w = cur.msg.wizard;
     const over = WIZARD_LABEL_BY_STEP[w.step] || {};
     return w.actions.filter((a) => WIZARD_LABELS[a]).map((a) => ({
-      action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls,
+      action: a, text: over[a] || WIZARD_LABELS[a].text, cls: WIZARD_LABELS[a].cls, icon: WIZARD_LABELS[a].icon || null,
     }));
   }
 
@@ -204,7 +204,8 @@
     return action && w.actions.includes(action) ? { action: action, token: w.token } : null;
   }
 
-  // 화면 배치: "idle"(로고 대기) | "welcome"(안내 문구 + 분석 시작 버튼만 가운데) | "loading"(분석 중) |
+  // 화면 배치: "idle"(로고 대기) | "welcome"(큰 분석 시작 버튼 하나) | "loading"(분석 중) |
+  //           "safe"(사람 없음: 결과와 차량 번호 입력 버튼 좌우 분할) | "warning"(사람 감지 경고 + 하차했습니다) |
   //           "inbound"(차량 번호 입력) | "card"(그 밖, 연결 끊김 등 빨간 표시 포함)
   function layoutOf(cur) {
     const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
@@ -212,8 +213,25 @@
     if (isGreeting(w)) return "welcome";
     if (w.step === "STANDBY") return "idle";
     if (w.step === "ANALYZING") return "loading";
+    if (w.step === "SAFE") return "safe";
+    if (w.step === "WARNING") return "warning";
     if (w.step === "INBOUND" && w.actions.includes("inbound")) return "inbound";
     return "card";
+  }
+
+  // 상태 카드에 세우는 캐릭터 그림 (web/screen/assets, 현대 AI Insight Campus 캐릭터). 없으면 null = 큰 아이콘을 그린다.
+  // 대기 로고 화면(오른쪽 아래 두 캐릭터)과 분석 중(노트북 캐릭터)은 index.html에 고정으로 둔다
+  function mascotOf(cur) {
+    const w = cur && cur.kind === "message" ? cur.msg.wizard : null;
+    if (!w) return null;
+    if (w.step === "SAFE") return "assets/mascot_wave.png";                                   // 사람 없음: 손 흔들기
+    return null;
+  }
+
+  // 제목이 "경고!"로 시작하면 그 낱말을 따로 크게 그린다 (사람 감지 경고 화면). { kicker, title }
+  function splitKicker(title) {
+    const m = /^(경고!)\s*(.*)$/.exec(title || "");
+    return m && m[2] ? { kicker: m[1], title: m[2] } : { kicker: "", title: title || "" };
   }
 
   // ---- 차량 번호 키패드 (INBOUND) -------------------------------------------------
@@ -242,19 +260,19 @@
       : { ok: true, pill: "TOWER SYSTEM READY", text: "정상 가동 중" };
   }
 
-  // 적외선 조명(조명 Pi)이 켜지지 않아 분석하지 못하고 대기로 돌아왔을 때 (C의 wizard.reason = "light_failed", 2026-12-07).
-  // 대기 화면에 점검 배너를 띄운다. 다음 터치(start)나 관리자 초기화로 reason이 바뀌면 사라진다
-  const LIGHT_FAILED_TEXT = "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!";
-  function lightFailed(w) { return !!w && w.step === "STANDBY" && w.reason === "light_failed"; }
-
   function wizardPrompt(cur) {
     if (!cur || cur.kind !== "message" || !cur.msg.wizard) return "";
     return isGreeting(cur.msg.wizard) ? GREETING_PROMPT : "";
   }
 
+  // 적외선 조명(조명 Pi)이 켜지지 않아 분석하지 못하고 대기로 돌아왔을 때 (C의 wizard.reason = "light_failed", 2026-12-07).
+  // 대기 화면에 점검 배너를 띄운다. 다음 터치(start)나 관리자 초기화로 reason이 바뀌면 사라진다
+  const LIGHT_FAILED_TEXT = "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!";
+  function lightFailed(w) { return !!w && w.step === "STANDBY" && w.reason === "light_failed"; }
+
 
   // RGB 하차 인원 (C의 hub/exit_count.py, 표시 전용). 모르면(null·없음) 아무것도 쓰지 않는다: "모름"은 0명이 아니다
-  const EXIT_COUNT_STEPS = ["SAFE", "WARNING", "Q1", "ALERT", "MANAGER"];   // + STANDBY 인사 화면
+  const EXIT_COUNT_STEPS = ["SAFE", "WARNING", "ALERT", "MANAGER"];   // + STANDBY 인사 화면
   function exitCountText(w) {
     if (!w || !(EXIT_COUNT_STEPS.includes(w.step) || isGreeting(w)) || !Number.isInteger(w.exit_count) || w.exit_count < 0) return "";
     const text = `출입문 하차 감지 ${w.exit_count}명 (참고)`;   // "확인"은 판정처럼 읽힌다: 참고 정보임을 밝힌다
@@ -265,8 +283,8 @@
     return text;
   }
 
-  // 탐지 근거 사진: 사람 감지 경고·하차 확인·관리자 호출 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
-  const EVIDENCE_STEPS = ["WARNING", "Q1", "ALERT"];   // 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다
+  // 탐지 근거 사진: 사람 감지 경고·관리자 호출 화면에서만 그린다. 주소는 validate가 이미 C의 /api/evidence/로 제한했다
+  const EVIDENCE_STEPS = ["WARNING", "ALERT"];   // 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다
   function wizardEvidence(w) {
     if (!w || !EVIDENCE_STEPS.includes(w.step) || !Array.isArray(w.evidence)) return [];
     return w.evidence.filter((u) => typeof u === "string" && u.startsWith(EVIDENCE_PREFIX));
@@ -284,17 +302,9 @@
     return cids.size ? { cid: [...cids].join(","), nodes } : null;
   }
 
-  // SOS 결과 창("관리자 확인 상태로 바꿨습니다")은 관리자 호출중(ALERT) 화면 동안만 띄운다.
-  // C는 manager 음성이 끝날 때까지 ALERT를 유지하므로, ALERT를 본 뒤 다른 단계가 오면(= 음성이 끝남) 닫는다.
-  // saw: 창을 연 뒤 ALERT를 본 적이 있는가 (창을 연 직후에는 아직 이전 단계 메시지가 올 수 있다)
-  function sosResultTrack(saw, step) {
-    if (step === "ALERT") return { saw: true, close: false };
-    return { saw: saw, close: saw };
-  }
-
   const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, tapAction,
-                validPlate, plateKeyAllowed, PLATE_LETTERS, sosResultTrack,
-                layoutOf, idleHealth, wizardPrompt, lightFailed, LIGHT_FAILED_TEXT, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+                validPlate, plateKeyAllowed, PLATE_LETTERS,
+                layoutOf, splitKicker, mascotOf, idleHealth, wizardPrompt, lightFailed, LIGHT_FAILED_TEXT, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -306,7 +316,7 @@
   const params = new URLSearchParams(location.search);
   const DEMO = params.has("demo");
   const DEBUG = params.has("debug");
-  let sosWatch = null;                                // SOS 결과 창 추적: null(안 함) | false(ALERT 기다림) | true(ALERT 봄)
+  let sosPending = false;                             // 관리자 호출 요청을 보내는 중 (연타 방지)
   const modalTimers = {};                            // 모달 자동 닫힘 (첫 그리기에서 closeModal을 불러도 되게 맨 앞에 둔다)
   const now = () => performance.now();
   const rx = createReceiver(now);
@@ -355,11 +365,6 @@
 
   function render() {
     const cur = rx.current();
-    if (sosWatch !== null) {                      // SOS 결과 창: 관리자 호출중 화면(음성)이 끝나면 닫는다
-      const step = cur.kind === "message" && cur.msg.wizard ? cur.msg.wizard.step : null;
-      const t = sosResultTrack(sosWatch, step);
-      if (t.close) { closeModal("modal-sos-result"); sosWatch = null; } else { sosWatch = t.saw; }
-    }
     let color, icon, tag, title, message, action;
     if (cur.kind === "fault") {
       const f = LOCAL_FAULTS[cur.reason] || LOCAL_FAULTS.bad_message;
@@ -373,10 +378,13 @@
     const key = [color, tag, title, message, action].join("|");
     if (key !== lastKey) {
       lastKey = key;
-      $("root").className = "lv-" + color;
-      setIcon("status-icon", icon);
+      $("root").className = "lv-" + color;            // 배치 클래스(lay-*)는 renderLayout이 다시 붙인다
+      const k = splitKicker(title);
+      setIcon("status-icon", k.kicker ? "i-warning" : icon);
+      setIcon("status-mascot-badge", icon);
       $("status-tag").textContent = tag;
-      $("status-title").textContent = title;
+      $("status-kicker").textContent = k.kicker;
+      $("status-title").textContent = k.title;
       $("status-message").textContent = message;
       const a = action ? ACTION_LOOKS[action] : null;
       $("card-action").hidden = !a;
@@ -414,7 +422,14 @@
     $("idle-view").hidden = layout !== "idle";
     $("card-loading").hidden = layout !== "loading";
     $("card-status").hidden = layout === "loading" || layout === "inbound" || layout === "welcome";
-    $("root").classList.toggle("lay-welcome", layout === "welcome");   // 상태 카드 없이 안내 문구·버튼을 가운데로
+    $("root").classList.toggle("lay-welcome", layout === "welcome");   // 상태 카드 없이 안내 문구와 큰 분석 시작 버튼만 가운데로
+    const mascot = layout === "card" || layout === "safe" ? mascotOf(cur) : null;
+    $("status-mascot").hidden = !mascot;
+    $("card-status").classList.toggle("has-mascot", !!mascot);       // 캐릭터가 있으면 큰 아이콘 대신 캐릭터 + 작은 아이콘 배지
+    if (mascot && $("status-mascot-img").getAttribute("src") !== mascot) $("status-mascot-img").setAttribute("src", mascot);
+    $("root").classList.toggle("lay-safe", layout === "safe");         // 결과(왼쪽)와 차량 번호 입력 버튼(오른쪽) 좌우 분할
+    $("root").classList.toggle("lay-warning", layout === "warning");   // 경고 카드 + 사진, 아래 큰 하차했습니다
+    if (layout === "warning") $("card-action").hidden = true;          // 요청 사항 카드(문구 중복)는 두지 않는다
     if (layout === "loading") {
       $("card-action").hidden = true;
       $("loading-title").textContent = title;
@@ -526,7 +541,7 @@
       evidKey = evid;
       renderEvidence(photos);
     }
-        const prompt = wizardPrompt(cur);
+    const prompt = wizardPrompt(cur);
     const key = w ? [w.step, w.token, w.actions.join(","), wizardInfoText(w), prompt, buttons.map((b) => b.text).join(",")].join("|") : "none";
     if (key === wizKey) return;
     wizKey = key;
@@ -541,7 +556,18 @@
       const el = document.createElement("button");
       el.type = "button";
       el.className = "btn btn-wiz " + b.cls;
-      el.textContent = b.text;
+      if (b.icon) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "ic-wiz");
+        svg.setAttribute("aria-hidden", "true");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", "#" + b.icon);
+        svg.appendChild(use);
+        el.appendChild(svg);
+      }
+      const label = document.createElement("span");
+      label.textContent = b.text;
+      el.appendChild(label);
       el.disabled = wizPending;
       el.addEventListener("click", () => pressWizard(b.action, w.token));
       row.appendChild(el);
@@ -681,7 +707,7 @@
   const SAMPLES = ["starting", "idle", "confirmed", "checking", "occupied", "unknown", "rgb_lost"];
   const WIZARD_SAMPLES = { a: "wizard_standby", q: "wizard_welcome", w: "wizard_analyzing", g: "wizard_welcome_gap",
                            e: "wizard_safe", r: "wizard_inbound", f: "wizard_inbound_go", t: "wizard_warning",
-                           s: "wizard_q1", u: "wizard_alert", o: "wizard_manager" };
+                           u: "wizard_alert", o: "wizard_manager" };
   let demoMsg = null, demoSeq = 0, demoTimer = null;
   async function startDemo() {
     $("demo-bar").hidden = false;
@@ -724,37 +750,35 @@
   $("btn-help").addEventListener("click", () => openModal("modal-help", 30000));
   $("btn-help-close").addEventListener("click", () => closeModal("modal-help"));
 
-  // ---- SOS (UI_SCREEN §5). 호출에 성공했다는 응답이 없으면 "호출했다"고 표시하지 않는다 ----
-  $("btn-sos").addEventListener("click", () => { closeModal("modal-help"); openModal("modal-sos", 15000); });
-  $("btn-sos-no").addEventListener("click", () => closeModal("modal-sos"));
-  $("btn-sos-result-close").addEventListener("click", () => { closeModal("modal-sos-result"); sosWatch = null; });
-  $("btn-sos-yes").addEventListener("click", async () => {
-    closeModal("modal-sos");
-    let ok = false, reason = "";
-    if (DEMO) {
-      reason = "demo";
-    } else {
+  // ---- 관리자 호출 (UI_SCREEN §5) ----
+  // 어느 화면에서든 맨 위에 보이는 버튼 (대기 로고 화면·사진 배너·도움말 위에도, style.css .btn-sos).
+  // 누르면 확인 창 없이 바로 POST /api/sos를 보낸다 (2026-12-08). 접수되면 C가 "관리자 호출중" 화면(ALERT)으로 바꾸므로
+  // 화면은 따로 알리지 않는다. 보내지 못하면(연결 끊김·시간 초과) 그 사실과 다른 연락 방법을 띄운다
+  $("btn-sos-result-close").addEventListener("click", () => closeModal("modal-sos-result"));
+  $("btn-sos").addEventListener("click", async (e) => {
+    e.stopPropagation();                               // 대기 화면의 '아무 곳이나 눌러 시작'으로 번지지 않게
+    if (sosPending) return;
+    closeModal("modal-help");
+    closeModal("modal-evidence");
+    let ok = false, reason = "demo";
+    if (!DEMO) {
+      sosPending = true;
+      $("btn-sos").disabled = true;
       const r = await requestSos(fetch.bind(window), SOS_TIMEOUT_MS);
+      sosPending = false;
+      $("btn-sos").disabled = false;
       ok = r.ok; reason = r.reason;
     }
-    showSosResult(ok, reason);
+    if (typeof console !== "undefined") console.info(`[screen] sos -> ${ok ? "accepted" : reason}`);
+    if (!ok) showSosFailure(reason);
   });
 
-  function showSosResult(ok, reason) {
-    $("sos-result-icon").classList.toggle("ic-red", !ok);
-    if (ok) {
-      // 관리자에게 실제로 알리는 기능은 아직 없다 (DEC-008 미정). "호출했다"고 쓰지 않는다
-      $("sos-result-title").textContent = "관리자 확인 상태로 바꿨습니다";
-      $("sos-result-text").textContent = "비상 인터폰 또는 관리실로 연락해 주시고, 차량 근처에서 기다려 주세요.";
-    } else {
-      $("sos-result-title").textContent = reason === "demo" ? "시연 모드입니다" : "지금은 화면으로 호출할 수 없습니다";
-      $("sos-result-text").textContent = reason === "demo"
-        ? "실제로 호출하지 않았습니다."
-        : "비상 인터폰 또는 관리실 전화를 이용해 주세요.";
-    }
-    // 성공: 관리자 호출중(ALERT) 화면이 끝날 때 닫는다 (render의 sosWatch). 20초는 C가 응답하지 않을 때의 대비
-    sosWatch = ok ? false : null;
-    openModal("modal-sos-result", ok ? 20000 : 10000);
+  function showSosFailure(reason) {
+    $("sos-result-title").textContent = reason === "demo" ? "시연 모드입니다" : "지금은 화면으로 호출할 수 없습니다";
+    $("sos-result-text").textContent = reason === "demo"
+      ? "실제로 호출하지 않았습니다."
+      : "비상 인터폰 또는 관리실 전화를 이용해 주세요.";
+    openModal("modal-sos-result", 10000);
   }
 
   // ---- 시계 · 주기 -----------------------------------------------------------

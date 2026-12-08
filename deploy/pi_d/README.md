@@ -4,7 +4,7 @@
 
 | 상태 | 현장 위저드 기능 |
 |---|---|
-| 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 분석 시작 터치, Q1 응답(하차했습니다·첫 화면으로), 차량 번호 입력(`proceed`·`inbound`)을 전달합니다. 관리자 초기화(`admin_reset`)는 화면이 아니라 관리 도구 `deploy/run.sh reset`으로 보냅니다. 결과는 C의 SSE로 갱신합니다. |
+| 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 분석 시작 터치, 경고 화면의 하차했습니다(`exited`), 차량 번호 입력(`proceed`·`inbound`)을 전달합니다. 관리자 초기화(`admin_reset`)는 화면이 아니라 관리 도구 `deploy/run.sh reset`으로 보냅니다. 결과는 C의 SSE로 갱신합니다. |
 | 구현됨(PR #33) | `requestSos()`는 `POST /api/sos`를 보냅니다. 위저드 활성 시 `ui/state_server.py`의 `do_POST()`에서 접수하고 `hub/wizard.py`의 `WizardFSM.handle()`이 관리자 호출 상태로 전환합니다. 위저드 비활성 시 HTTP 501입니다. |
 | 구현 전 | 실제 관리자 통지·수신 확인 및 관리자 초기화 인증은 후속 항목입니다. |
 | 범위 밖(팀 결정) | 차량 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지는 판정 범위 밖입니다(DEC-013·014). |
@@ -32,7 +32,7 @@
 
 | 색 | BCM (기본) | 헤더 핀 번호 | 켜지는 때 |
 |---|---|---|---|
-| 빨강 | GPIO17 | 11 | 위저드 사람 감지·관리자 호출(`WARNING`·`Q1`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
+| 빨강 | GPIO17 | 11 | 위저드 사람 감지·관리자 호출(`WARNING`·`ALERT`·`MANAGER`), 시작 중·연결 끊김·종료 |
 | 노랑 | GPIO27 | 13 | 위저드 분석 중(`ANALYZING`) |
 | 초록 | GPIO22 | 15 | 위저드 `SAFE`(허가 없음)·`INBOUND`(번호 입력 뒤 모의 허가) |
 | GND | — | 9 또는 14 | |

@@ -49,7 +49,7 @@ def test_store_clears_when_active_changes():
     s.put(CID, "A", 0, JPG)
     s.set_active(CID)                                         # 같은 번호: 유지
     assert s.listing() == (CID, ("A/0",))
-    s.set_active(None)                                        # Q1·통과: 지운다 (E14)
+    s.set_active(None)                                        # 통과·대기: 지운다 (E14)
     assert s.listing() == (None, ())
     s.set_active(CID)
     assert s.get(CID, "A", 0) is None                         # 다시 같은 번호가 와도 이전 사진은 없다
@@ -88,7 +88,7 @@ def test_evidence_id_follows_wizard_steps():
     _answer(w, "occupied", 1.5)
     assert (w.current, w.evidence_id) == (S.WARNING, CID)     # 결과를 낸 분석 유지
     w.step(_live(), {}, 4.6)
-    assert (w.current, w.evidence_id) == (S.Q1, CID)          # 하차 확인에서도 같은 사진
+    assert (w.current, w.evidence_id) == (S.WARNING, CID)     # 경고 화면은 버튼을 누를 때까지 같은 사진
     w.handle("sos", None, 4.65)
     assert (w.current, w.evidence_id) == (S.ALERT, CID)       # 감지 뒤 SOS: 관리자 호출 화면에도 같은 사진
     w.handle("admin_reset", None, 4.75)
@@ -129,7 +129,7 @@ def test_photo_stays_through_alert_not_manager():
     w.handle("analyze", w.token, 1.0)
     _answer(w, "occupied", 1.5)                               # 분석 0.4초를 채운 뒤
     w.step(_live(), {}, 4.6)
-    assert w.current == S.Q1
+    assert w.current == S.WARNING
     w.handle("exited", w.token, 4.7)
     assert w.evidence_id == CID + 1
     _answer(w, "occupied", 5.2)
@@ -205,7 +205,7 @@ class Bench:
         return self.ctl["A"].confirm_id
 
 
-def test_hub_attaches_photos_and_clears_on_first_screen():
+def test_hub_attaches_photos_and_clears_on_reset():
     b = Bench()
     cid = b.detect_occupied()
     assert b.hub.evidence.put(cid, "B", 0, JPG) == "ok"       # 사진이 Report보다 먼저 와도 받는다 (ANALYZING)
@@ -215,8 +215,8 @@ def test_hub_attaches_photos_and_clears_on_first_screen():
     assert b.tick().wizard.evidence == ("B/0", "B/1")
     for _ in range(16):
         v = b.tick()
-    assert (v.wizard.step, v.wizard.evidence) == (S.Q1, ("B/0", "B/1"))   # 하차 확인에서도 사진 유지
-    b.hub.wizard.handle("home", None, b.clock.now())           # 하차 확인의 [첫 화면으로]
+    assert (v.wizard.step, v.wizard.evidence) == (S.WARNING, ("B/0", "B/1"))   # 경고 화면 동안 사진 유지
+    b.hub.wizard.handle("admin_reset", None, b.clock.now())    # 대기로 (관리 도구. 무조작 시간 초과와 같다)
     v = b.tick()
     assert (v.wizard.step, v.wizard.evidence_id, v.wizard.evidence) == (S.STANDBY, None, ())
     assert b.hub.evidence.get(cid, "B", 0) is None            # 메모리에서 지워짐 (E14)

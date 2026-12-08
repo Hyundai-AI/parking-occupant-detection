@@ -8,20 +8,22 @@
             ├─ 조명 Pi가 light_timeout_s(10초) 안에 켜졌다고 답하지 않음 ──► STANDBY (reason light_failed:
             │     D 대기 화면에 "적외선 조명이 켜지지 않아 시스템 점검이 필요합니다!" 배너, 분석하지 않음)
             ├─ 카메라 A·B 모두 3초 동안 미검출 ──► SAFE "사람이 감지되지 않았습니다!" (초록, 조명 끔)
-            │     SAFE ──notice_s──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
-            ├─ 한 대라도 감지 (1차) ──► WARNING 하차 확인 경고 + 감지 사진 (빨강) ──notice_s──► Q1 "사람이 전부 하차했나요?"
-            │     Q1 ──exited(하차했습니다)──► ANALYZING (2차)        Q1 ──home(첫 화면으로)──► STANDBY
+            │     SAFE ──proceed(차량 번호 입력)──► INBOUND 차량 번호 입력 ──inbound(번호)──► 입고 진행 안내 (허가) ──notice_s──► STANDBY
+            │     (SAFE는 저절로 넘어가지 않는다: 이용자가 버튼을 눌러야 INBOUND, 2026-12-08)
+            ├─ 한 대라도 감지 (1차) ──► WARNING "경고! 차량 내에 사람이 탐지되었습니다!" + 감지 사진 (빨강)
+            │     WARNING ──exited(하차했습니다)──► ANALYZING (2차)
+            │     (예전의 하차 확인 질문 화면 Q1과 '첫 화면으로' 버튼은 없앴다: WARNING 한 화면에서 버튼을 받는다, 2026-12-08)
             ├─ 한 대라도 미검출이고 나머지가 fault·무응답 ──► SAFE (confirmed_without_<노드>, 2026-12-05)
             ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► SAFE (confirmed_without_<노드>, 2026-12-05 팀 결정, 시연용)
             └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
     2차 분석에서 사람이 없거나 확인 불가면 SAFE. 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
-    화면의 SOS 버튼(sos)은 STANDBY를 뺀 어느 단계에서든 ALERT로 간다 (허가 없음). admin_reset(관리 도구)은 어디서든 STANDBY로.
-    무조작 시간 초과: STANDBY 인사 화면 · Q1 (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
+    화면의 '관리자 호출' 버튼(sos)은 대기 로고 화면을 포함해 어느 단계에서든 바로 ALERT로 간다 (허가 없음, 2026-12-08: 안전 버튼은 늘 보이고 늘 동작). admin_reset(관리 도구)은 어디서든 STANDBY로.
+    무조작 시간 초과: STANDBY 인사 화면 · SAFE · WARNING (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
     관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
 
 노드 기동 (nodes_active): STANDBY 로고 화면(reason standby)에서만 False. 터치 1(인사 화면)로 깨어나 인사 화면을 읽는 동안 준비된다.
 적외선 조명 (light_on, 2026-12-07): ANALYZING에서만 켠다. 분석 결과(SAFE · WARNING · ALERT)가 나오거나 SOS·초기화로
-ANALYZING을 떠나는 순간 끈다 (2차 분석은 Q1 '하차했습니다'로 ANALYZING에 다시 들어갈 때 다시 켠다).
+ANALYZING을 떠나는 순간 끈다 (2차 분석은 WARNING '하차했습니다'로 ANALYZING에 다시 들어갈 때 다시 켠다).
 C의 Hub가 값이 바뀔 때 조명 Pi에 HTTP로 보내고 (hub/light.py), 조명 Pi가 켜졌다고 답하면 light_confirmed()를 부른다.
 그때부터 light_settle_s를 센 뒤 노드에 분석(confirm_id)을 보낸다. 조명 장치가 없으면(light_timeout_s=None)
 기다리지 않고 ANALYZING에 들어간 때부터 light_settle_s를 센다 (예전 동작).
@@ -171,9 +173,8 @@ class Inspection:
 class WizardAction(str, Enum):
     START = "start"                  # STANDBY 로고: 화면 터치 1 -> STANDBY 인사 (reason welcome)
     ANALYZE = "analyze"              # STANDBY 인사: 화면 터치 2 -> ANALYZING
-    EXITED = "exited"                # Q1: "하차했습니다" -> ANALYZING (2차)
-    HOME = "home"                    # Q1: "첫 화면으로" -> STANDBY
-    PROCEED = "proceed"              # SAFE: "차량 번호 입력" -> INBOUND (자동 전환을 기다리지 않고 바로)
+    EXITED = "exited"                # WARNING: "하차했습니다" -> ANALYZING (2차)
+    PROCEED = "proceed"              # SAFE: "차량 번호 입력" -> INBOUND (SAFE는 저절로 넘어가지 않는다)
     INBOUND = "inbound"              # INBOUND: 차량 번호 입력 완료 (plate 필요) -> 입고 진행 안내 (허가)
     SOS = "sos"
     ADMIN_RESET = "admin_reset"
@@ -186,8 +187,7 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
     _S.ANALYZING: frozenset(),
     _S.SAFE: frozenset({_A.PROCEED}),
     _S.INBOUND: frozenset({_A.INBOUND}),
-    _S.WARNING: frozenset(),
-    _S.Q1: frozenset({_A.EXITED, _A.HOME}),
+    _S.WARNING: frozenset({_A.EXITED}),
     _S.ALERT: frozenset(),
     _S.MANAGER: frozenset(),
 }
@@ -196,10 +196,9 @@ _ALLOWED: dict[WizardStep, frozenset[WizardAction]] = {
 _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
     _S.STANDBY: (_A.START,),                     # 화면은 이 버튼 말고 빈 곳을 눌러도 start를 보낸다 (인사 화면은 _buttons)
     _S.ANALYZING: (),
-    _S.SAFE: (_A.PROCEED,),                      # 누르지 않아도 safe 음성이 끝나면(notice_s 이상) INBOUND
+    _S.SAFE: (_A.PROCEED,),                      # 눌러야만 INBOUND (무조작 input_timeout_s면 STANDBY)
     _S.INBOUND: (_A.INBOUND,),                   # 화면은 번호 키패드를 그리고, 입력이 끝나면 번호와 함께 보낸다
-    _S.WARNING: (),
-    _S.Q1: (_A.EXITED, _A.HOME),
+    _S.WARNING: (_A.EXITED,),
     _S.ALERT: (),
     _S.MANAGER: (),
 }
@@ -207,7 +206,7 @@ assert set(_ALLOWED) == set(_BUTTONS) == set(WizardStep)
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
 # 이용자 입력이 없으면 대기로 돌아가는 단계 (input_timeout_s). INBOUND 번호 입력은 inbound_timeout_s
-_INPUT_TIMEOUT = frozenset({_S.Q1})          # STANDBY 인사 화면도 (_expire)
+_INPUT_TIMEOUT = frozenset({_S.SAFE, _S.WARNING})   # STANDBY 인사 화면도 (_expire)
 # STANDBY 안의 인사 화면 (터치 1 뒤, 노드 기동). 단계는 STANDBY 그대로이고 reason으로 나눈다
 GREETING = "welcome"
 # 적외선 조명(조명 Pi)을 켜 두는 단계: 분석 중에만. 결과가 나오면 끈다 (2026-12-07 팀 결정)
@@ -220,7 +219,7 @@ INBOUND_GO_HOLD = "inbound_go"
 ADMIN_CALL_STEPS = frozenset({_S.ALERT, _S.MANAGER})
 # 감지 사진을 보여 주는 단계 (마지막 분석이 사람 감지로 끝났을 때만)
 # 관리자 호출 완료(MANAGER)에는 사진을 두지 않는다 (2026-12-05 팀 검토)
-EVIDENCE_STEPS = frozenset({_S.WARNING, _S.Q1, _S.ALERT})
+EVIDENCE_STEPS = frozenset({_S.WARNING, _S.ALERT})
 # 차량 번호: 숫자 2~3자리 + 한글 1자 + 숫자 4자리 (예: 12가3456, 123가4567)
 _PLATE_RE = re.compile(r"[0-9]{2,3}[가-힣][0-9]{4}")
 
@@ -302,7 +301,7 @@ class WizardFSM:
     @property
     def evidence_id(self) -> int | None:
         """탐지 근거 사진을 받고 보여 줄 분석 번호 (hub/evidence.py). ANALYZING이면 진행 중인 분석,
-        WARNING·Q1·ALERT이고 마지막 분석이 사람 감지(OCCUPIED)로 끝났으면 그 분석. 그 밖은 None -> 사진을 지운다."""
+        WARNING·ALERT이고 마지막 분석이 사람 감지(OCCUPIED)로 끝났으면 그 분석. 그 밖은 None -> 사진을 지운다."""
         if self._inspection is not None:
             return self._inspection.confirm_id
         if self.current in EVIDENCE_STEPS and self._outcome is not None and self._outcome.kind == VerdictKind.OCCUPIED:
@@ -324,9 +323,7 @@ class WizardFSM:
         if token is not None and (type(token) is not int or token != self.token):   # JSON false == 0 방지
             return False
 
-        if action == _A.SOS:                                       # 화면 위 SOS: 대기 화면 말고 어디서든 관리자 호출
-            if self.current == _S.STANDBY and not self.greeting:
-                return False                                       # 대기 로고 화면에는 SOS 버튼이 없다
+        if action == _A.SOS:                                       # 화면 위 '관리자 호출': 어느 화면에서든 바로 (대기 로고 화면 포함)
             if self.current not in (_S.ALERT, _S.MANAGER):         # 이미 호출 중이면 그대로 (화면에 "받음")
                 self._go(_S.ALERT, now, "sos", keep_outcome=True)  # 허가 없음 (I8, DEC-008). 감지 사진은 유지
             return True
@@ -347,8 +344,6 @@ class WizardFSM:
             self._start_inspection(now)
         elif action == _A.EXITED:
             self._start_inspection(now)
-        elif action == _A.HOME:
-            self._reset(now)
         elif action == _A.PROCEED:
             self._go(_S.INBOUND, now, "plate_input")
         elif action == _A.INBOUND:
@@ -386,10 +381,6 @@ class WizardFSM:
         hold = self.voice_hold_s.get(step, 0.0)                   # 자동 전환은 그 단계의 음성이 끝난 뒤에
         if (step in _INPUT_TIMEOUT or self.greeting) and elapsed >= cfg.input_timeout_s:
             self._reset(now)                                      # 무조작 -> 대기 (관리자 대기로 가지 않는다)
-        elif step == _S.SAFE and elapsed >= max(cfg.notice_s, hold):
-            self._go(_S.INBOUND, now, "plate_input")
-        elif step == _S.WARNING and elapsed >= max(cfg.notice_s, hold):
-            self._go(_S.Q1, now, "exit_check", keep_outcome=True)  # 감지 결과·사진은 Q1에서도 보여 준다
         elif step == _S.INBOUND:
             # 번호 입력 안내 음성은 INBOUND에 들어갈 때, 입고 진행 음성은 번호를 입력했을 때 (끝날 때까지 기다림)
             limit = (max(cfg.notice_s, self.voice_hold_s.get(INBOUND_GO_HOLD, 0.0)) if self._reason == "inbound_go"
@@ -445,7 +436,7 @@ class WizardFSM:
             self._go(_S.WARNING, now, outcome.reason, keep_outcome=True)
 
     def _reset(self, now: float, reason: str = "standby") -> None:
-        """처음으로 (대기 화면). 입고 안내 완료, 호출 완료, 첫 화면으로, 무조작, admin_reset, 조명 확인 실패(light_failed)."""
+        """처음으로 (대기 화면). 입고 안내 완료, 호출 완료, 무조작, admin_reset, 조명 확인 실패(light_failed)."""
         self.failures = 0
         self._plate = None
         self._inspection = None
@@ -469,7 +460,7 @@ class WizardFSM:
         step, out = self.current, self._outcome
         if step in (_S.SAFE, _S.INBOUND):
             kind, reason = VerdictKind.EMPTY, "confirmed"
-        elif step in (_S.WARNING, _S.Q1) and out is not None:   # 분석 결과에 고정 (I6)
+        elif step == _S.WARNING and out is not None:            # 분석 결과에 고정 (I6)
             kind, reason = out.kind, out.reason
         elif step in (_S.ALERT, _S.MANAGER):
             # 감지로 끝났으면 OCCUPIED를 유지해 가장 확실한 정보를 보여 준다. 그 밖(SOS)은 UNKNOWN
@@ -477,7 +468,7 @@ class WizardFSM:
             reason = self._reason
         else:                                                     # 대기·인사·분석 중
             kind, reason = VerdictKind.CHECKING, self._reason
-        show_nodes = step in (_S.WARNING, _S.Q1, _S.ALERT, _S.MANAGER) and out is not None
+        show_nodes = step in (_S.WARNING, _S.ALERT, _S.MANAGER) and out is not None
         info = WizardInfo(
             step=step,
             token=self.token,

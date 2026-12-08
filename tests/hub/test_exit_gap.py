@@ -17,8 +17,8 @@ NODE = shutil.which("node")
 
 
 def _verdict(recap, exit_count):
-    w = WizardInfo(WizardStep.Q1, 1, False, 0, 3, "q1", recap=recap, exit_count=exit_count)
-    return Verdict(VerdictKind.CHECKING, "q1", (), None, 0.0, wizard=w)
+    w = WizardInfo(WizardStep.WARNING, 1, False, 0, 3, "person_A", recap=recap, exit_count=exit_count)
+    return Verdict(VerdictKind.CHECKING, "person_A", (), None, 0.0, wizard=w)
 
 
 @pytest.mark.parametrize("recap, exit_count, gap", [

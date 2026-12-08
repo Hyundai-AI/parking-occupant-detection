@@ -269,7 +269,9 @@ def test_m1_happy_path_standby_welcome_analyze_safe_inbound():
     w.wait(0.6, **ALL_EMPTY)
     assert (w.step, w.v.kind, w.fsm.light_on) == (S.SAFE, K.EMPTY, False)
     assert not w.v.wizard.permit and not w.v.safe                    # SAFE는 허가가 아니다
-    w.wait(3.0)
+    w.wait(10.0)
+    assert w.step == S.SAFE                                          # 저절로 번호 입력으로 넘어가지 않는다 (2026-12-08)
+    assert w.press("proceed")                                        # [차량 번호 입력]
     assert (w.step, w.v.wizard.reason, w.v.wizard.actions) == (S.INBOUND, "plate_input", ("inbound",))
     assert not w.v.safe
     assert not w.press("inbound", plate="12가34")                    # 형식이 틀린 번호는 받지 않는다
@@ -330,14 +332,15 @@ def test_analysis_fault_also_waits_full_three_seconds():
     assert w.t - start >= 3.0 - 1e-9 and w.step == S.SAFE                # 확인 불가는 통과 (2026-12-05)
 
 
-def test_m3_warning_then_q1_exited_then_pass():
+def test_m3_warning_exited_then_pass():
+    # 경고 화면 하나에서 [하차했습니다]를 받는다 (예전 하차 확인 질문 Q1을 합침, 2026-12-08)
     w = W()
     w.analyze(A="occupied", B="empty", RGB="empty")
     assert (w.step, w.v.wizard.failures, w.fsm.light_on) == (S.WARNING, 1, False)   # 결과가 나오면 조명 끔 (12/07)
-    assert w.v.wizard.actions == () and w.fsm.evidence_id == CID        # 감지 사진 (배너)
-    w.wait(3.0)
-    assert (w.step, w.v.kind, w.v.reason, w.v.wizard.reason) == (S.Q1, K.OCCUPIED, "person_A", "exit_check")
-    assert w.v.wizard.actions == ("exited", "home") and w.fsm.evidence_id == CID
+    assert w.v.wizard.actions == ("exited",) and w.fsm.evidence_id == CID         # 감지 사진 (배너) + 버튼 바로
+    w.wait(10.0)
+    assert (w.step, w.v.kind, w.v.reason, w.v.wizard.reason) == (S.WARNING, K.OCCUPIED, "person_A", "person_A")
+    assert w.v.wizard.actions == ("exited",) and w.fsm.evidence_id == CID         # 저절로 넘어가지 않는다
     w.analyze("exited", **ALL_EMPTY)
     assert (w.step, w.v.wizard.failures) == (S.SAFE, 0)
     assert w.fsm.evidence_id is None
@@ -371,21 +374,22 @@ def test_one_camera_fault_others_empty_is_safe_not_unknown():
     assert w.step == S.WARNING
 
 
-def test_first_screen_button_goes_to_standby():
+def test_warning_has_no_first_screen_button():
+    # '첫 화면으로' 버튼은 없앴다 (2026-12-08): 경고 화면에서 대기로 가는 길은 무조작 시간 초과 · 관리 도구뿐
     w = W()
     w.analyze(A="occupied", B="empty", RGB="empty")
-    w.wait(3.0)
-    assert w.step == S.Q1
-    assert w.press("home")
-    assert (w.step, w.v.wizard.failures, w.fsm.light_on, w.fsm.evidence_id) == (S.STANDBY, 0, False, None)
+    assert w.step == S.WARNING
+    assert not w.press("home")
+    assert w.step == S.WARNING
 
 
-@pytest.mark.parametrize("where", ["welcome", "q1"])
+@pytest.mark.parametrize("where", ["welcome", "safe", "warning"])
 def test_m7_input_timeout_returns_to_standby(where):
     w = W()
-    if where == "q1":
+    if where == "warning":
         w.analyze(A="occupied", B="empty", RGB="empty")
-        w.wait(3.0)
+    if where == "safe":
+        w.analyze(**ALL_EMPTY)
     step = w.step
     w.wait(29.6)
     assert w.step == step
@@ -396,7 +400,7 @@ def test_m7_input_timeout_returns_to_standby(where):
 def test_inbound_timeout_returns_to_standby_without_permit():
     w = W()
     w.analyze(**ALL_EMPTY)
-    w.wait(3.0)
+    assert w.press("proceed")
     assert w.step == S.INBOUND
     w.wait(59.6)
     assert w.step == S.INBOUND and not w.v.safe
@@ -437,11 +441,9 @@ def _to(step):
     if step in (S.SAFE, S.INBOUND):
         w.analyze(**ALL_EMPTY)
         if step == S.INBOUND:
-            w.wait(3.0)
+            w.press("proceed")
         return w
     w.analyze(A="occupied", B="empty", RGB="empty")
-    if step in (S.Q1, S.ALERT, S.MANAGER):
-        w.wait(3.0)
     if step in (S.ALERT, S.MANAGER):
         w.analyze("exited", A="occupied", B="empty", RGB="empty")
     if step == S.MANAGER:
@@ -450,7 +452,7 @@ def _to(step):
     return w
 
 
-@pytest.mark.parametrize("step", [GREETING, *[s for s in S if s != S.STANDBY]])
+@pytest.mark.parametrize("step", [GREETING, *S])
 def test_i8_sos_goes_to_alert_from_every_step_and_never_permits(step):
     w = _to(step)
     assert w.fsm.handle("sos", None, w.t)
@@ -461,10 +463,13 @@ def test_i8_sos_goes_to_alert_from_every_step_and_never_permits(step):
         assert w.v.wizard.reason == "sos"
 
 
-def test_sos_rejected_on_standby_and_keeps_detection_photo():
+def test_sos_works_on_standby_logo_and_keeps_detection_photo():
+    # '관리자 호출' 버튼은 어느 화면에서든 보이고 바로 동작한다 (2026-12-08: 대기 로고 화면 포함)
     w = W(standby=True)
-    assert not w.fsm.handle("sos", None, w.t)
-    w = _to(S.Q1)
+    assert w.fsm.handle("sos", None, w.t)
+    w.tick()
+    assert (w.step, w.v.wizard.reason, w.v.safe) == (S.ALERT, "sos", False)
+    w = _to(S.WARNING)
     w.fsm.handle("sos", None, w.t)
     w.tick()
     assert (w.step, w.v.kind, w.fsm.evidence_id) == (S.ALERT, K.OCCUPIED, CID)   # 감지 뒤 SOS: 사진 유지
@@ -498,8 +503,8 @@ def test_i1_permit_only_after_plate(step):
     assert (w.v.kind == K.EMPTY) == green
 
 
-@pytest.mark.parametrize("step", [S.WARNING, S.Q1, S.ALERT, S.MANAGER])
-@pytest.mark.parametrize("action", ["start", "analyze", "inbound"])
+@pytest.mark.parametrize("step", [S.WARNING, S.ALERT, S.MANAGER])
+@pytest.mark.parametrize("action", ["start", "analyze", "inbound", "proceed", "home"])
 def test_i2_no_bypass_from_warning_steps(step, action):
     w = _to(step)
     assert not w.press(action, plate="12가3456")
@@ -551,9 +556,9 @@ def test_nodes_light_and_photos_follow_step(step):
     w = _to(step)
     assert w.fsm.nodes_active == (step != S.STANDBY)
     assert w.fsm.light_on == (step in LIGHT_ON)
-    occupied = step in (S.WARNING, S.Q1, S.ALERT)                  # 호출 완료(MANAGER)는 사진 없음
+    occupied = step in (S.WARNING, S.ALERT)                        # 호출 완료(MANAGER)는 사진 없음
     assert (w.fsm.evidence_id is not None) == (occupied or step == S.ANALYZING)
-    assert set(EVIDENCE_STEPS) == {S.WARNING, S.Q1, S.ALERT}                   # 호출 완료에는 사진 없음
+    assert set(EVIDENCE_STEPS) == {S.WARNING, S.ALERT}                         # 호출 완료에는 사진 없음
 
 
 @pytest.mark.parametrize("step", list(S))
@@ -695,23 +700,20 @@ def test_light_settle_cancelled_by_sos_and_home():
 
 
 def test_auto_advance_waits_until_step_voice_ends():
-    # 음성이 notice_s보다 길면 그 길이만큼 (SAFE 3.6초, WARNING 6.9초). 짧으면 notice_s 그대로
+    # SAFE·WARNING은 음성이 끝나도 저절로 넘어가지 않는다 (2026-12-08: 버튼으로만, 무조작 30초면 대기)
     w = W()
     w.fsm.voice_hold_s = {S.SAFE: 3.6, S.WARNING: 6.9, S.MANAGER: 5.9, S.ALERT: 1.0}
     w.analyze(**ALL_EMPTY)
     assert w.step == S.SAFE
-    w.wait(3.4)
+    w.wait(8.0)
     assert w.step == S.SAFE
-    w.wait(0.4)
-    assert w.step == S.INBOUND
     w = W()
     w.fsm.voice_hold_s = {S.WARNING: 6.9}
     w.analyze(A="empty", B="occupied", RGB="empty")
     assert w.step == S.WARNING
-    w.wait(6.6)
+    w.wait(8.0)
     assert w.step == S.WARNING
-    w.wait(0.4)
-    assert w.step == S.Q1
+    # ALERT·MANAGER는 그대로 자동 전환 (음성이 더 길면 음성 길이)
     w = W()
     w.fsm.voice_hold_s = {S.MANAGER: 5.9, S.ALERT: 1.0}
     assert w.press("sos") and w.step == S.ALERT
@@ -737,7 +739,7 @@ def test_inbound_go_waits_for_its_voice():
     w = W()
     w.fsm.voice_hold_s = {INBOUND_GO_HOLD: 4.0}
     w.analyze(**ALL_EMPTY)
-    w.wait(3.2)
+    assert w.press("proceed")
     assert w.step == S.INBOUND
     assert w.press("inbound", plate="12가3456")
     w.wait(3.6)

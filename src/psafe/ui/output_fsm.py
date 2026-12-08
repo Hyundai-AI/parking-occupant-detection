@@ -18,8 +18,7 @@
     ANALYZING          잔류인원 감지 AI 분석중입니다         WARNING   yellow  X          analysis
     SAFE               사람이 감지되지 않았습니다!           IDLE      green   X          safe
     INBOUND            차량 번호 입력 -> 입고 진행 안내      IDLE      green   O(입력 뒤) inbound_car_num -> inbound
-    WARNING            하차를 확인해주십시오                BLOCKED   red     X          warning
-    Q1                 사람이 전부 하차했나요?               BLOCKED   red     X          q1
+    WARNING            경고! 차량 내에 사람이 탐지되었습니다!   BLOCKED   red     X          warning
     ALERT              관리자 호출중입니다 (시연용)          BLOCKED   red     X          manager
     MANAGER            관리자 호출 완료                    BLOCKED   red     X          -
 
@@ -62,7 +61,6 @@ class OutState(str, Enum):
     SAFE = "SAFE"
     INBOUND = "INBOUND"
     WARNING = "WARNING"
-    Q1 = "Q1"
     ALERT = "ALERT"
     MANAGER = "MANAGER"
 
@@ -85,7 +83,6 @@ SEVERITY: dict[OutState, int] = {
     OutState.SAFE: 0,
     OutState.INBOUND: 0,
     OutState.WARNING: 3,
-    OutState.Q1: 3,
     OutState.ALERT: 3,
     OutState.MANAGER: 3,
 }
@@ -123,10 +120,11 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.ANALYZING: Look("WARNING", "잔류인원 감지 AI 분석중입니다.", "잠시만 기다려주십시오.", voice="analysis"),
     OutState.SAFE: Look("IDLE", "사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!", voice="safe"),
     OutState.INBOUND: Look("IDLE", "차량 번호를 입력해 주세요", "입력하면 입고를 진행합니다.", voice="inbound_car_num"),
-    OutState.WARNING: Look("BLOCKED", "하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
+    # 사람 감지 경고 + [하차했습니다] 한 화면 (예전 하차 확인 질문 Q1을 합침, 2026-12-08). 화면은 제목 앞 "경고!"를 크게 그린다.
+    # "2회"는 현장 max_retries(2)와 같아야 한다 (2차 분석에서도 감지되면 관리자 호출)
+    OutState.WARNING: Look("BLOCKED", "경고! 차량 내에 사람이 탐지되었습니다!",
+                           "2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.",
                            action="check_inside", voice="warning"),
-    OutState.Q1: Look("BLOCKED", "사람이 전부 하차했나요?", "모든 인원이 하차했을 시 버튼을 눌러주세요.",
-                      action="check_inside", voice="q1"),
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
     # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
     OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
@@ -138,7 +136,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다). 이름 -> make_voice 문구
 ANNOUNCE_VOICES = ("window_down", "window_up_exit")
 
-WIZARD_OUT_STATES = frozenset({"STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1",
+WIZARD_OUT_STATES = frozenset({"STANDBY", "ANALYZING", "SAFE", "INBOUND", "WARNING",
                                "ALERT", "MANAGER"})
 _WIZARD_STATES = {s: OutState(s) for s in WIZARD_OUT_STATES}
 

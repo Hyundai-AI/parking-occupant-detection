@@ -41,9 +41,10 @@ def test_empty_car_reaches_safe_then_inbound_permit(fw):
     assert v.wizard.step == S.ANALYZING                                  # 조명 안정 0.5초 + 3초 분석
     v = run(fw, 1.0)
     assert v.wizard.step == S.SAFE and not v.safe                        # 초록이지만 허가는 번호 입력 뒤
-    v = run(fw, 2.8)
-    assert v.wizard.step == S.SAFE                                       # safe.wav(3.6초)가 끝날 때까지
-    v = run(fw, 1.0)
+    v = run(fw, 6.0)
+    assert v.wizard.step == S.SAFE                                       # 저절로 넘어가지 않는다 (2026-12-08)
+    press(fw, "proceed")                                                 # [차량 번호 입력]
+    v = run(fw, 0.2)
     assert v.wizard.step == S.INBOUND
     ticket = fw.hub.queue_action("inbound", fw.hub.wizard.token, "12가3456")
     v = run(fw, 0.2)
@@ -86,8 +87,7 @@ def test_second_detection_calls_admin_demo(fw):
     press(fw, "analyze")
     assert run(fw, 3.0).wizard.step == S.ANALYZING                       # 사람을 봐도 3초 분석을 다 채운다
     assert run(fw, 1.0).wizard.step == S.WARNING
-    assert run(fw, 4.6).wizard.step == S.WARNING                         # warning.wav(5.6초)가 끝날 때까지
-    assert run(fw, 1.0).wizard.step == S.Q1
+    assert run(fw, 6.0).wizard.step == S.WARNING                         # 저절로 넘어가지 않는다 (버튼으로만)
     press(fw, "exited")
     assert run(fw, 3.0).wizard.step == S.ANALYZING                       # 2차 분석도 3초를 채운 뒤
     assert run(fw, 1.0).wizard.step == S.ALERT

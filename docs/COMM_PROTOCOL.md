@@ -270,7 +270,7 @@
 |---|---|
 | 항상 | `Report`·`Control`은 200 ms 주기다. 노드 추론은 위저드 `STANDBY`의 로고 화면(`reason` `standby`) 동안 `Control.active=false`로 쉬고(§1 v4), 첫 터치(인사 안내)부터 계속 돈다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
 | 검사 중 | A·B의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다. 저장한 `empty`는 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 `empty`가 아닌 답을 보내면 버린다. 저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않는다(`occupied`로는 바뀐다). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다(`occupied`·`fault`는 받는다). 남은 한계: `node_timeout_ms`(현장 2.5초)보다 짧은 끊김 동안에는 C가 마지막 `empty`를 그대로 보므로, 그 사이 다른 노드가 모두 답하면 통과할 수 있다. 근본 완화는 Wi-Fi 절전을 끈 뒤 `node_timeout_ms`를 줄이는 것이다 |
-| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 뒤 `notice_s`(3초)와 `safe` 음성 길이 중 긴 시간이 지나면 `INBOUND`로 가고, 거기서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’는 새 번호로 다시 분석한다. 확인 불가(fault·무응답·시간 초과)는 시연용 임시 처리로 `SAFE`가 된다(`confirmed_without_<노드>`, [FSM_FLOW.md](FSM_FLOW.md), DECISIONS DEC-014). 원칙은 차단이며 운영 전에 되돌린다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
+| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`)에서 [차량 번호 입력]을 누르면 `INBOUND`로 가고(2026-12-08부터 저절로 넘어가지 않음), 거기서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. 경고(`WARNING`)의 ‘하차했습니다’는 새 번호로 다시 분석한다. 확인 불가(fault·무응답·시간 초과)는 시연용 임시 처리로 `SAFE`가 된다(`confirmed_without_<노드>`, [FSM_FLOW.md](FSM_FLOW.md), DECISIONS DEC-014). 원칙은 차단이며 운영 전에 되돌린다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지. 실시간 보고는 `SAFE`·`INBOUND`의 분석 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 분석·전환 기준은 [SCENARIOS.md §1](SCENARIOS.md#1-흐름)을 본다.
@@ -284,7 +284,7 @@
    └─ 업로드 스레드 ── POST http://<C>:8080/api/evidence/<confirm_id>/<node>/<i> ──► C ui/state_server.py
                                                                                      └─ hub/evidence.py EvidenceStore.put
 C heartbeat: Hub.tick() → WizardFSM.evidence_id로 보관함 갱신(바뀌면 삭제) → wizard.evidence에 주소 목록
-D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img>)
+D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·ALERT에서만 <img>)
 ```
 
 | 경로 | 요청 | 응답 |
@@ -297,7 +297,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 | 노드: 언제 | 같은 `confirm_id`에 한 번. 그 프레임에 고른 박스가 없으면 같은 번호 동안 다음 프레임에서 다시 시도한다. `fault`·`empty`·`pending`에는 보내지 않는다 |
 | 노드: 무엇 | FSM의 사람 판단과 같은 기준(person, `person_conf_low` 이상, ROI에 닿음)으로 신뢰도 높은 순 최대 `max_crops`(3)장. 박스 크기의 10% 여백, 긴 변 320 px, JPEG 품질 70 |
 | 노드: 실패 | 큐(8장)가 차면 버린다. 연결 실패·시간 초과(2초)·409는 세기만 하고 다시 보내지 않는다. 판정 루프는 네트워크를 기다리지 않는다 |
-| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `ANALYZING`은 진행 중 분석, 사람 감지로 끝난 뒤의 `WARNING`·`Q1`·`ALERT`는 그 분석, 그 밖(`STANDBY`·`SAFE`·`INBOUND`·`MANAGER`, 분석 없이 관리자 호출 버튼으로 간 `ALERT`)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
+| C: 보관 | `WizardFSM.evidence_id` 하나의 사진만 메모리에 둔다. `ANALYZING`은 진행 중 분석, 사람 감지로 끝난 뒤의 `WARNING`·`ALERT`는 그 분석, 그 밖(`STANDBY`·`SAFE`·`INBOUND`·`MANAGER`, 분석 없이 관리자 호출 버튼으로 간 `ALERT`)은 없음. 업로드가 끊겨 본문이 선언한 길이보다 짧으면 `400 bad_length`로 버린다. 번호가 바뀌면 이전 사진을 모두 지운다. 파일로 저장하지 않는다 |
 | 상태 JSON | `wizard.evidence`: `/api/evidence/...` 주소 목록(없으면 `[]`). C·D 양쪽 규격 검사가 다른 주소를 거부한다([UI_SCREEN.md](UI_SCREEN.md)) |
 | 설정 | 노드 `evidence.url: http://<C IP>:8080/api/evidence`(`config/field/node_*.yaml`). 항목을 빼면 사진을 보내지 않는다. C는 위저드가 켜져 있으면 자동으로 받는다 |
 | 접근 제어 | 없음. 같은 LAN의 누구나 올리고 볼 수 있다(지금 검사 번호를 알아야 함). §9.4 요청 식별·접근 제어와 함께 다룬다 |
@@ -337,7 +337,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 | 순서 | 동작 |
 |---|---|
-| 1 | D 터치 2(인사 화면) 또는 Q1 '하차했습니다' → C가 ANALYZING에 들어가며 `POST /light {"on":true}`를 보낸다. 요청 1번은 `hub.light.request_timeout_s`(2초)까지 답을 기다리고, 실패·시간 초과면 `hub.light.retry_s`(0.5초) 뒤 다시 보낸다 |
+| 1 | D 터치 2(인사 화면) 또는 경고 화면 '하차했습니다' → C가 ANALYZING에 들어가며 `POST /light {"on":true}`를 보낸다. 요청 1번은 `hub.light.request_timeout_s`(2초)까지 답을 기다리고, 실패·시간 초과면 `hub.light.retry_s`(0.5초) 뒤 다시 보낸다 |
 | 2 | 조명 Pi가 GPIO(릴레이)를 켜고 200 `{"on":true}`로 답한다. 답의 `on`이 요청과 같아야 확인으로 친다 |
 | 3 | C는 확인을 받은 때부터 `wizard.light_settle_s`(0.5초)를 기다린 뒤 A·B에 `confirm_id`를 보낸다 (분석 3초) |
 | 4 | 결과(SAFE·WARNING·ALERT)가 나오거나 SOS·초기화로 ANALYZING을 떠나는 순간 `POST /light {"on":false}`. 꺼졌다는 답이 올 때까지 최대 5번 보낸다 |

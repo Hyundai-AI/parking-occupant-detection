@@ -44,8 +44,8 @@ class WizardStep(str, Enum):
     ANALYZING = "ANALYZING"            # "잔류인원 감지 AI 분석중입니다" (노랑, 조명 켬). 카메라 A·B가 analysis_s(3초) 동안 판정
     SAFE = "SAFE"                      # 모든 카메라 미검출 -> "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!" (초록, 조명 끔)
     INBOUND = "INBOUND"                # 차량 번호 입력 -> 입력 완료 시 운행 허가 (초록)
-    WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> 하차 확인 경고 + 감지 사진 (빨강)
-    Q1 = "Q1"                          # "사람이 전부 하차했나요?" [하차했습니다 / 첫 화면으로] (빨강)
+    WARNING = "WARNING"                # 1차 분석에서 사람 감지 -> "경고! 차량 내에 사람이 탐지되었습니다!" + 감지 사진
+                                       # [하차했습니다] (빨강). 예전 Q1(하차 확인 질문)을 합쳤다 (2026-12-08)
     ALERT = "ALERT"                    # 2차 분석에서도 감지(또는 SOS) -> "관리자 호출중입니다" (빨강, 시연용)
     MANAGER = "MANAGER"                # 관리자 호출 완료 화면 (빨강, 조명 끔) -> 잠시 뒤 대기
 
@@ -60,7 +60,7 @@ class WizardInfo:
     failures: int                      # 이번 세션에서 사람 감지로 끝난 분석 횟수 (SAFE·리셋에서 0. 확인 불가는 시연용으로 SAFE)
     max_retries: int                   # failures가 이 값에 닿으면 ALERT (현장 2 = 1차 경고 뒤 재분석 1회)
     reason: str                        # 예: standby, welcome, analyzing, confirmed, plate_input, inbound_go, person_A,
-                                       #     confirm_timeout, exit_check, retries_exhausted, sos, manager
+                                       #     confirm_timeout, retries_exhausted, sos, manager
     occupied_nodes: tuple[str, ...] = ()   # 이번 검사에서 'occupied'로 답한 노드
     unknown_nodes: tuple[str, ...] = ()    # 이번 검사에서 fault이거나 시간 안에 답하지 않은 노드
     actions: tuple[str, ...] = ()          # 화면에 그릴 버튼 (순서대로). sos는 화면에 늘 있으므로 넣지 않는다

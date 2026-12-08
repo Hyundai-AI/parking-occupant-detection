@@ -7,7 +7,7 @@
 
 ## 최종 흐름 (1204 최종 state)
 
-현장 설정 `config/field/hub_c.yaml`은 터치 위저드(`hub/wizard.py` `WizardFSM`)를 켠다. 단계는 8개다.
+현장 설정 `config/field/hub_c.yaml`은 터치 위저드(`hub/wizard.py` `WizardFSM`)를 켠다. 단계는 7개다 (2026-12-08: 하차 확인 질문 `Q1`을 `WARNING`에 합침).
 
 ![멈춰 시스템의 동작 방식](../picture/final_state_flow.png)
 
@@ -15,16 +15,15 @@
 |---|---|---|---|---|
 | `STANDBY` | 로고 대기 화면. 터치 1 뒤에는 같은 단계에서 인사 안내 ("안녕하세요. 멈춰 솔루션입니다") | 끔 | 터치 1 뒤 `welcome` | 터치 2 → `ANALYZING` · 인사 안내 무조작 30초 → 로고 화면 |
 | `ANALYZING` | 잔류인원 감지 AI 분석중입니다 | 노랑 | `analysis` | 최소 3초 뒤 결과, 답이 덜 모이면 최대 8초 (조명 Pi 조명 켜짐 응답이 10초 없으면 분석 없이 `STANDBY` + 점검 배너) |
-| `SAFE` | 사람이 감지되지 않았습니다! 승강기 이용이 가능합니다! | 초록 | `safe` (1차·2차 같은 음성) | `INBOUND` |
+| `SAFE` | 왼쪽: 사람이 감지되지 않았습니다! 승강기 이용이 가능합니다! · 오른쪽: 큰 [차량 번호 입력] | 초록 | `safe` (1차·2차 같은 음성) | [차량 번호 입력] → `INBOUND` (저절로 넘어가지 않음, 30초 무조작 → `STANDBY`) |
 | `INBOUND` | 차량 번호 입력 → {번호} 입고를 진행합니다 | 초록 (번호 입력 뒤에만 허가) | `inbound_car_num` → `inbound` | `STANDBY` |
-| `WARNING` | 하차를 확인해주십시오 + 감지 사진 | 빨강 | `warning` | 3초와 음성 길이 중 긴 시간(약 5.6초) → `Q1` |
-| `Q1` | 사람이 전부 하차했나요? [하차했습니다 / 첫 화면으로] | 빨강 | `q1` | 하차했습니다 → 2차 `ANALYZING` |
+| `WARNING` | **경고!** 차량 내에 사람이 탐지되었습니다! / 2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요. + 감지 사진 + [하차했습니다] | 빨강 | `warning` | 하차했습니다 → 2차 `ANALYZING` (30초 무조작 → `STANDBY`) |
 | `ALERT` | 관리자 호출중입니다. 차량 근처에 대기해주세요 | 빨강 | `manager` (경고음 + "관리자 호출하겠습니다") | 5초와 음성 길이 중 긴 시간(약 5.4초) → `MANAGER` |
 | `MANAGER` | 관리자 호출 완료 | 빨강 | 없음 (화면만 바뀜) | 5초 → `STANDBY` |
 
 - **인사 안내는 별도 단계가 아니다.** STANDBY 안에서 `reason`으로 나눈다: `standby` = 로고 화면(노드 휴면), `welcome` = 인사 안내(노드 기동). 노드는 터치 1에 깨어나 인사를 읽는 동안 준비된다.
 - **검사 1회 = 3초.** 터치 2(또는 "하차했습니다") 뒤 조명 안정 0.5초(`light_settle_s`)를 기다리고, 그때부터 3초(`analysis_s`)를 다 채운 뒤 결과를 낸다. 3초 안에 한 번이라도 사람을 보면 검출이다. 응답하지 않는 카메라가 있으면 `confirm_timeout_s`(현장 8초)까지 기다린다.
-- **관리자 호출은 시연용이다.** 실제 알림·기록이 없고 C 로그에도 남기지 않는다(DEC-014). 화면 위 **"관리자 호출" 버튼**(내부 이름 `sos`)은 대기 로고 화면을 뺀 어느 단계에서든 `ALERT`로 간다.
+- **관리자 호출은 시연용이다.** 실제 알림·기록이 없고 C 로그에도 남기지 않는다(DEC-014). 화면 위 **"관리자 호출" 버튼**(내부 이름 `sos`)은 안전 버튼이라 대기 로고 화면을 포함한 어느 화면에서든 맨 위에 보이고, 누르면 확인 창 없이 바로 `ALERT`로 간다(2026-12-08).
 - **허가**(`signal.permit`)는 `INBOUND`에서 차량 번호를 입력한 뒤(`reason` `inbound_go`)에만 참이다. 대기 화면 복귀는 입고 허용이 아니다. 처음으로 돌아가면 검사 차수와 결과를 지운다.
 - 적외선 조명(`light_on`)은 `ANALYZING`에서만 켠다(2026-12-07). C가 조명 Pi에 HTTP로 켬을 보내고, 켜졌다는 응답을 받은 뒤 0.5초 뒤 분석을 시작한다. 결과가 나오면 끈다. 10초 안에 응답이 없으면 분석하지 않고 `STANDBY`(`light_failed`, D 대기 화면 점검 배너)로 돌아간다. 장치 연동은 `hub/light.py`, 규격은 COMM_PROTOCOL §9.6.
 
@@ -87,7 +86,7 @@
 | ⑤ | 화면 수신 | D (화면 실행기가 띄운 웹 화면) | `web/screen/app.js` `createReceiver` | 연결 중 · 정상 · 끊김 · 버전 불일치 · 잘못된 메시지 | 받은 그대로 그림. 1초 무수신·규격 위반이면 빨강 |
 | ⑥ | 출력 프로그램 수신 | D (Python) | `ui/receiver.py:14` `StateReceiver`, `ui/sinks.py:11` `VoiceSink` | 같음 + 음성 seq | 1초 초과 무수신 또는 규격 오류면 빨강 + `link_lost` 음성 요청 1회 |
 | ⑦ | 신호등 | D | **GPIO LED** `ui/gpio_led.py` `LedSink` (+ `deploy/pi_d/output_runner.py` `RedHold`) | 빨강 · 노랑 · 초록 | 내부 감시가 500 ms 초과 무갱신을 확인하면 빨강. 출력 자식이 종료되면 실행기가 감지하고 빨강 유지를 시도한다 |
-| W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · ANALYZING · SAFE · INBOUND · WARNING · Q1 · ALERT · MANAGER | 현장 흐름. 위 "최종 흐름" |
+| W | 터치 위저드 | C | `hub/wizard.py` `WizardFSM` | STANDBY · ANALYZING · SAFE · INBOUND · WARNING · ALERT · MANAGER | 현장 흐름. 위 "최종 흐름" |
 | ⑧ | 화면 멈춤 감시 | D | `deploy/pi_d/app_kiosk.py:172` `_watchdog`, `web/screen/app.js:322` `beat` | 정상 / 대체 빨간 화면 | 화면 JS가 얼거나 그리기를 멈추면 빨강 + 다시 불러오기 |
 
 RGB 추적기(`node/exit_tracker.py`)는 부팅 이후 누적 퇴장·재진입 카운터를 보고한다. 위저드를 끈 DEC-012 사이클(`config/hub_c_cycle.yaml`)이 이 값을 쓴다. 현장 구성에는 RGB Pi가 없다(2026-12-07 제외).

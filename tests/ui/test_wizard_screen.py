@@ -41,12 +41,12 @@ def test_wizard_block_round_trips():
                 wizard=WizardMsg("INBOUND", 9, 0, 2, "inbound_go", (), ("B",), (), plate="12가3456"))
     back = from_json(to_json(m))
     assert back.wizard == m.wizard and back.wizard.plate == "12가3456"
-    plain = json.loads(to_json(msg("yellow", "CHECKING", "Q1")))
+    plain = json.loads(to_json(msg("yellow", "CHECKING", "WARNING")))
     assert "plate" not in plain["wizard"]                                     # 번호는 입고 진행 안내 때만
 
 
 def test_old_message_without_wizard_still_valid():
-    o = json.loads(to_json(msg("yellow", "CHECKING", "Q1")))
+    o = json.loads(to_json(msg("yellow", "CHECKING", "WARNING")))
     del o["wizard"]
     assert from_json(json.dumps(o)).wizard is None
 
@@ -57,7 +57,8 @@ def test_old_message_without_wizard_still_valid():
     ("green", "EMPTY", "SAFE", True),           # 허가는 INBOUND(번호 입력 뒤)에서만
     ("yellow", "CHECKING", "NOPE", False),      # 모르는 단계
     ("yellow", "CHECKING", "PASS_Q2", False),   # 예전 흐름의 단계는 이제 없다
-    ("off", "CHECKING", "Q1", False),           # 신호등 끔은 대기·인사 화면에서만
+    ("off", "CHECKING", "WARNING", False),      # 신호등 끔은 대기·인사 화면에서만
+    ("red", "OCCUPIED", "Q1", False),           # 하차 확인 질문 단계는 없앴다 (2026-12-08)
     ("off", "CHECKING", "ANALYZING", False),
 ])
 def test_contract_rejects_wizard_rule_violations(light, kind, step, permit):
@@ -66,7 +67,7 @@ def test_contract_rejects_wizard_rule_violations(light, kind, step, permit):
 
 
 def test_contract_plate_only_on_inbound():
-    m = msg("yellow", "CHECKING", "Q1")
+    m = msg("yellow", "CHECKING", "WARNING")
     with pytest.raises(ContractError, match="plate"):
         replace(m, wizard=replace(m.wizard, plate="12가3456"))
 
@@ -79,7 +80,7 @@ def test_light_off_only_on_standby_welcome_and_never_without_wizard():
 
 def test_contract_rejects_unknown_action():
     with pytest.raises(ContractError, match="actions"):
-        replace(msg("yellow", "CHECKING", "Q1"), wizard=WizardMsg("Q1", 1, 0, 2, "exit_check", ("q1_yes",)))
+        replace(msg("yellow", "CHECKING", "WARNING"), wizard=WizardMsg("WARNING", 1, 0, 2, "person_A", ("home",)))
 
 
 # ---- 출력 FSM -------------------------------------------------------------------
@@ -90,7 +91,6 @@ EXPECTED = {   # 위저드 단계 -> (판정 종류, 화면 색, 운행 허가)
     WizardStep.SAFE: (VerdictKind.EMPTY, "green", False),
     WizardStep.INBOUND: (VerdictKind.EMPTY, "green", True),          # info(permit=True): 번호 입력 뒤
     WizardStep.WARNING: (VerdictKind.OCCUPIED, "red", False),
-    WizardStep.Q1: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.ALERT: (VerdictKind.OCCUPIED, "red", False),
     WizardStep.MANAGER: (VerdictKind.OCCUPIED, "red", False),
 }
@@ -157,7 +157,7 @@ def run_js(body: str):
 @needs_node
 def test_js_validates_wizard_samples_and_rejects_tampering():
     files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (SCREEN / "samples").glob("wizard_*.json")}
-    assert len(files) == 11                      # wizard_welcome_gap: 측면 > 하차 경고 예시
+    assert len(files) == 10                      # wizard_welcome_gap: 측면 > 하차 경고 예시 (wizard_q1은 없앴다)
     out = run_js(f"""
       const files = {json.dumps(files)};
       out.ok = Object.values(files).map((m) => S.validate(m));
@@ -167,23 +167,28 @@ def test_js_validates_wizard_samples_and_rejects_tampering():
       out.green_welcome = S.validate(w);
       const safe = JSON.parse(JSON.stringify(files.wizard_safe)); safe.signal.permit = true;
       out.permit_safe = S.validate(safe);
-      const bad = JSON.parse(JSON.stringify(files.wizard_q1)); bad.wizard.actions = ["launch"];
+      const bad = JSON.parse(JSON.stringify(files.wizard_warning)); bad.wizard.actions = ["launch"];
       out.bad_action = S.validate(bad);
-      const plate = JSON.parse(JSON.stringify(files.wizard_q1)); plate.wizard.plate = "12가3456";
-      out.plate_q1 = S.validate(plate);
+      const home = JSON.parse(JSON.stringify(files.wizard_warning)); home.wizard.actions = ["exited", "home"];
+      out.home_action = S.validate(home);                                    // '첫 화면으로'는 없앴다
+      const q1 = JSON.parse(JSON.stringify(files.wizard_warning)); q1.wizard.step = "Q1";
+      out.q1_step = S.validate(q1);
+      const plate = JSON.parse(JSON.stringify(files.wizard_warning)); plate.wizard.plate = "12가3456";
+      out.plate_warning = S.validate(plate);
     """)
     assert out["ok"] == [None] * len(files)
-    assert out["green_welcome"] and out["permit_safe"] and out["bad_action"] and out["plate_q1"] == "wizard.plate"
+    assert out["green_welcome"] and out["permit_safe"] and out["bad_action"] and out["plate_warning"] == "wizard.plate"
+    assert out["home_action"] == "wizard.actions" and out["q1_step"] == "wizard.step"
 
 
 @needs_node
 def test_js_buttons_follow_actions_and_hide_on_fault():
-    q1 = json.loads((SCREEN / "samples/wizard_q1.json").read_text(encoding="utf-8"))
+    warn = json.loads((SCREEN / "samples/wizard_warning.json").read_text(encoding="utf-8"))
     out = run_js(f"""
-      out.q1 = S.wizardButtons({{ kind: "message", msg: {json.dumps(q1)} }}).map((b) => [b.action, b.text]);
+      out.warn = S.wizardButtons({{ kind: "message", msg: {json.dumps(warn)} }}).map((b) => [b.action, b.text, b.icon]);
       out.fault = S.wizardButtons({{ kind: "fault", reason: "link_lost" }});
     """)
-    assert out["q1"] == [["exited", "하차했습니다"], ["home", "첫 화면으로"]]
+    assert out["warn"] == [["exited", "하차했습니다", "i-idle"]]                # 경고 화면의 버튼은 하나 (첫 화면으로 없음)
     assert out["fault"] == []                                                    # 연결이 끊기면 버튼 없음 (I7)
 
 
@@ -196,7 +201,7 @@ def test_js_evidence_only_from_c_and_only_on_detection_screens():
       out.valid = S.validate(warn);
       out.warn = S.wizardEvidence(warn.wizard);
       const on = (step) => S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ step }}));
-      out.q1 = on("Q1"); out.alert = on("ALERT"); out.manager = on("MANAGER");
+      out.alert = on("ALERT"); out.manager = on("MANAGER");
       out.safe = on("SAFE");
       out.old = S.wizardEvidence(Object.assign({{}}, warn.wizard, {{ evidence: undefined }}));
       const evil = JSON.parse(JSON.stringify(warn)); evil.wizard.evidence = ["http://evil.example/x.jpg"];
@@ -204,7 +209,7 @@ def test_js_evidence_only_from_c_and_only_on_detection_screens():
     """)
     two = ["/api/evidence/70/A/0", "/api/evidence/70/A/1"]
     assert out["valid"] is None
-    assert out["warn"] == out["q1"] == out["alert"] == two                       # 경고·하차 확인·호출중 화면
+    assert out["warn"] == out["alert"] == two                                    # 경고·호출중 화면
     assert out["safe"] == out["old"] == out["manager"] == []                     # 통과·예전 C·호출 완료: 사진 없음
     assert out["evil"] == "wizard.evidence"                                      # C 밖 주소는 메시지 자체를 거부
 
@@ -320,8 +325,8 @@ def test_texts_follow_ui_spec():
     d = t(WizardStep.SAFE, VerdictKind.EMPTY, "confirmed")
     assert (d.title, d.message) == ("사람이 감지되지 않았습니다!", "승강기 이용이 가능합니다!")
     d = t(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B", failures=1)
-    assert (d.title, d.message) == ("하차를 확인해주십시오.", "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.")
-    assert t(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check").title == "사람이 전부 하차했나요?"
+    assert (d.title, d.message) == ("경고! 차량 내에 사람이 탐지되었습니다!",
+                                    "2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.")
     d = t(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", failures=2)
     assert (d.title, d.message) == ("관리자 호출중입니다.", "차량 근처에 대기해주세요.")
     assert t(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager").title == "관리자 호출 완료"
@@ -337,7 +342,6 @@ def test_voices_per_step():
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input") == "inbound_car_num"
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456") == "inbound"   # 입고 진행
     assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
-    assert v(WizardStep.Q1, VerdictKind.OCCUPIED, "exit_check") == "q1"
     assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "manager"   # 관리자 음성은 호출중에서
     assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") is None
     assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None
@@ -367,6 +371,9 @@ def test_js_layouts_tap_actions_prompts_and_buttons():
       out.tap = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.tapAction(m(v))]));
       out.layout = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.layoutOf(m(v))]));
       out.prompt = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.wizardPrompt(m(v))]));
+      out.mascot = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.mascotOf(m(v))]));
+      out.fault_mascot = S.mascotOf({{ kind: "fault", reason: "link_lost" }});
+      out.kicker = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.splitKicker(v.display.title)]));
       out.buttons = Object.fromEntries(Object.entries(F).map(([k, v]) => [k, S.wizardButtons(m(v)).map((b) => b.text)]));
       out.fault_tap = S.tapAction({{ kind: "fault", reason: "link_lost" }});
       out.fault_layout = S.layoutOf({{ kind: "fault", reason: "link_lost" }});
@@ -379,11 +386,23 @@ def test_js_layouts_tap_actions_prompts_and_buttons():
     L = out["layout"]
     assert (L["wizard_standby"], L["wizard_analyzing"], L["wizard_inbound"]) == ("idle", "loading", "inbound")
     assert L["wizard_welcome"] == L["wizard_welcome_gap"] == "welcome"                   # 인사 카드 없이 버튼만 가운데
-    assert L["wizard_inbound_go"] == L["wizard_q1"] == out["fault_layout"] == "card"
-    assert out["prompt"]["wizard_welcome"].startswith("화면을 터치하면") and out["prompt"]["wizard_q1"] == ""
-    assert out["buttons"]["wizard_welcome"] == ["AI 분석 시작"]
+    assert (L["wizard_safe"], L["wizard_warning"]) == ("safe", "warning")                 # 좌우 분할 · 경고 화면
+    assert L["wizard_inbound_go"] == L["wizard_alert"] == out["fault_layout"] == "card"
+    assert out["prompt"]["wizard_welcome"].startswith("화면을 터치하면") and out["prompt"]["wizard_warning"] == ""
+    assert out["buttons"]["wizard_welcome"] == ["AI 분석 시작"]                          # 안내 문구 + 큰 버튼 하나
+    # 상태 카드 캐릭터: 사람 없음 = 손 흔들기, 입고 진행 = 우주인. 경고·호출·연결 끊김에는 두지 않는다
+    assert out["mascot"]["wizard_safe"] == "assets/mascot_wave.png"
+    assert all(v is None for k, v in out["mascot"].items() if k != "wizard_safe")   # 입고 진행 안내도 예전 그대로 (아이콘)
+    assert out["fault_mascot"] is None
+    for name in ("mascot_wave", "mascot_laptop", "mascot_hello"):
+        assert (SCREEN / "assets" / f"{name}.png").is_file()                     # 화면이 부르는 그림이 저장소에 있다
+    assert out["buttons"]["wizard_safe"] == ["차량 번호 입력"]
+    assert out["buttons"]["wizard_warning"] == ["하차했습니다"]
     assert out["buttons"]["wizard_inbound"] == []                    # 입고 버튼은 키패드가 그린다
-    assert out["buttons"]["wizard_warning"] == out["buttons"]["wizard_alert"] == out["buttons"]["wizard_manager"] == []
+    assert out["buttons"]["wizard_alert"] == out["buttons"]["wizard_manager"] == []
+    # 제목이 "경고!"로 시작할 때만 그 낱말을 떼어 크게 그린다
+    assert out["kicker"]["wizard_warning"] == {"kicker": "경고!", "title": "차량 내에 사람이 탐지되었습니다!"}
+    assert out["kicker"]["wizard_safe"] == {"kicker": "", "title": "사람이 감지되지 않았습니다!"}
 
 
 def test_voiceless_wizard_steps_stop_previous_voice():
@@ -404,18 +423,17 @@ def test_voiceless_wizard_steps_stop_previous_voice():
                    ("analysis", 7), ("safe", 8), ("inbound_car_num", 9), ("inbound", 10), ("inbound", 10), (None, 11)]
 
 
-@needs_node
-def test_js_sos_result_closes_when_alert_ends():
-    # SOS 결과 창은 관리자 호출중(ALERT, manager 음성 동안) 화면에서만. 창을 연 직후 이전 단계 메시지는 무시
-    out = run_js("""
-      let saw = false; out.seq = [];
-      for (const step of ["Q1", "ALERT", "ALERT", "MANAGER"]) {
-        const t = S.sosResultTrack(saw, step); saw = t.saw; out.seq.push(t.close);
-      }
-      out.nomsg = S.sosResultTrack(false, null).close;
-    """)
-    assert out["seq"] == [False, False, False, True]
-    assert out["nomsg"] is False
+def test_sos_button_is_immediate_and_always_on_top():
+    # 관리자 호출은 안전 버튼: 확인 창 없이 바로 보내고(2026-12-08), 대기 화면·창 위에 보인다
+    html = (SCREEN / "index.html").read_text(encoding="utf-8")
+    css = (SCREEN / "style.css").read_text(encoding="utf-8")
+    assert 'id="modal-sos"' not in html and "btn-sos-yes" not in html                # 확인 창 없음
+    assert 'id="btn-sos"' in html and html.index('id="btn-sos"') < html.index('id="idle-view"')
+    sos = re.search(r"\.btn-sos \{([^}]*)\}", css).group(1)
+    z = int(re.search(r"z-index:\s*(\d+)", sos).group(1))
+    zof = lambda sel: int(re.search(re.escape(sel) + r" \{[^}]*z-index:\s*(\d+)", css).group(1))
+    assert "position: relative" in sos and zof(".idle-view") < zof(".modal") < z < zof(".frozen")
+    assert "requestSos(fetch.bind(window), SOS_TIMEOUT_MS)" in APP_JS and "openModal(\"modal-sos\"" not in APP_JS
 
 
 @needs_node

@@ -51,8 +51,8 @@ def test_default_run_does_not_overwrite_recorded_wizard_voices(tmp_path, monkeyp
     assert make_voice.main() == 0
     assert set(made) == set(make_voice.VOICE_TEXTS)
     made.clear()
-    monkeypatch.setattr("sys.argv", ["make_voice", "--engine", "fake", "--out", str(tmp_path), "--only", "q1"])
-    assert make_voice.main() == 0 and made == ["q1"]
+    monkeypatch.setattr("sys.argv", ["make_voice", "--engine", "fake", "--out", str(tmp_path), "--only", "warning"])
+    assert make_voice.main() == 0 and made == ["warning"]
 
 
 def test_make_voice_writes_playable_files(tmp_path, monkeypatch, capsys):
