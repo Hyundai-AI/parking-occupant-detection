@@ -4,10 +4,10 @@
 
 | 상태 | 현장 위저드 기능 |
 |---|---|
-| 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 Q1·Q2 응답, 재검사·취소, 관리자 초기화 입력을 전달합니다. 결과는 C의 SSE로 갱신합니다. |
+| 구현됨(PR #33) | C가 제공한 화면의 `web/screen/app.js` `renderWizard()`·`requestWizard()`가 분석 시작 터치, Q1 응답(하차했습니다·첫 화면으로), 차량 번호 입력(`proceed`·`inbound`)을 전달합니다. 관리자 초기화(`admin_reset`)는 화면이 아니라 관리 도구 `deploy/run.sh reset`으로 보냅니다. 결과는 C의 SSE로 갱신합니다. |
 | 구현됨(PR #33) | `requestSos()`는 `POST /api/sos`를 보냅니다. 위저드 활성 시 `ui/state_server.py`의 `do_POST()`에서 접수하고 `hub/wizard.py`의 `WizardFSM.handle()`이 관리자 호출 상태로 전환합니다. 위저드 비활성 시 HTTP 501입니다. |
 | 구현 전 | 실제 관리자 통지·수신 확인 및 관리자 초기화 인증은 후속 항목입니다. |
-| 범위 밖(팀 결정) | Q2 수락 시 근거 재검증과 Q2 대기·허가 중 재진입 감지는 판정 범위 밖입니다(DEC-013). |
+| 범위 밖(팀 결정) | 차량 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지는 판정 범위 밖입니다(DEC-013·014). |
 
 현장 위저드 흐름과 시험 기준은 [SCENARIOS.md](../../docs/SCENARIOS.md)를 봅니다.
 
@@ -63,7 +63,7 @@ python -m psafe --config config/field/hub_c.yaml
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t s y u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
+# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t s u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 
@@ -130,7 +130,7 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 
 ## 부팅 시 자동 실행
 
-`start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 12-01 실기 IP 계획의 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [실기 IP](../../docs/COMM_PROTOCOL.md#62-실측-실제-pi)
+`start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 실기 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [현장 구성·IP](../../docs/COMM_PROTOCOL.md#2-현장-구성-2026-12-08)
 
 Pi D의 저장소 루트에서 실행합니다.
 

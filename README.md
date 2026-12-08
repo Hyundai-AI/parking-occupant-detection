@@ -37,6 +37,8 @@
 | 🔒 **온디바이스 처리** | 모든 추론을 Raspberry Pi 안에서 처리하며, 차량 내부 영상을 외부 서버로 보내지 않습니다. |
 
 > 운행 제한은 모의 인터록 기준입니다.
+>
+> ⚠️ 안전 원칙은 "확인할 수 없으면 막는다"이지만, 지금 시연 코드는 카메라 고장·무응답·시간 초과(확인 불가)를 통과로 처리합니다(2026-12-05 팀 결정, 시연용). 실제 운영 전에는 차단으로 되돌려야 합니다. 자세한 내용은 [FSM_FLOW.md](./docs/FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)에 있습니다.
 
 ## 3. 시스템 아키텍처
 
@@ -120,13 +122,13 @@ Raspberry Pi 4 5대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 
 | 구분 | 구성 | 비고 |
 | --- | --- | --- |
-| Edge Device | Raspberry Pi 4 | 4대: 카메라 노드 2대(NoIR A·B) + 판정 1대(C) + 출력·입력 1대(D) |
+| Edge Device | Raspberry Pi 4 | 5대: 카메라 노드 2대(NoIR A·B) + 판정 1대(C) + 출력·입력 1대(D) + 조명 1대(E) |
 | Interior Camera | Raspberry Pi NoIR Camera | 2대, 차량 측면 |
-| Illumination | NIR LED | 카메라 가까이 오프셋 배치 (DEC-010) |
+| Illumination | NIR LED + 릴레이 | 카메라 가까이 오프셋 배치 (DEC-010). 조명 Pi E의 GPIO26 릴레이로 분석 중에만 켬 |
 | User Interface | 터치스크린, 스피커, 3색 LED | 외부 이용자 안내 |
-| Object Detection | YOLO26n (ONNX) | 입력 192×640, 창문 영역만 잘라 추론 |
+| Object Detection | YOLO26n (ONNX, COCO 사람 클래스, FP32) | 입력 192×640, 창문 영역만 잘라 추론 (`yoloModels/yolo26n_coco_192x640.onnx`) |
 | Synthetic Dataset | Blender | 합성 영상 및 학습 라벨 생성 |
-| Communication | 보드 간 결과 전송 및 통합 | 카메라 ↔ C UDP, C → D HTTP SSE, D → C 버튼 HTTP POST |
+| Communication | 보드 간 결과 전송 및 통합 | 카메라 ↔ C UDP, C → D HTTP SSE, D → C 버튼 HTTP POST, C → E 조명 HTTP ([COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md)) |
 
 ## 5. Team
 
@@ -139,9 +141,11 @@ Raspberry Pi 4 5대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 | 문서 | 내용 |
 | --- | --- |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 4대의 역할과 연결, 판단 원칙, 상태와 판정, 출력과 이용자 입력, 코드 폴더 구조와 배포 규칙 |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력과 이용자 입력, 코드 폴더 구조와 배포 규칙 |
 | [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 1204 최종 state 8단계 흐름, 위저드 아래의 상태 기계 사슬 |
 | [docs/SCENARIOS.md](./docs/SCENARIOS.md) | 시연 환경과 절차, 흐름, 메인 시나리오 |
+| [docs/COMM_PROTOCOL.md](./docs/COMM_PROTOCOL.md) | 보드 간 통신 규격: UDP v4 메시지, 현장 구성(IP·포트), 위저드 POST, 탐지 근거 사진, 조명 HTTP, 통신 실측 |
+| [docs/UI_SCREEN.md](./docs/UI_SCREEN.md) | C → D 화면 상태 JSON 규격, 단계별 화면·음성, 연결 끊김 처리 |
 | [docs/EXPERIMENTS.md](./docs/EXPERIMENTS.md) | 엣지 케이스와 실험 기록: Pi 4 추론 성능, 보드 간 통신(UDP 채택, Wi-Fi 지연) |
 | [docs/camera_study_2026-11-26/camera_study.md](./docs/camera_study_2026-11-26/camera_study.md) | 카메라 배치 측정 보고서: NoIR 카메라 위치·높이·각도별로 좌석이 얼마나 보이는지 비교 |
 

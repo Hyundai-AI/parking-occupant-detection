@@ -14,12 +14,12 @@
 | 단계 | 화면 | LED | 음성 | 다음 |
 |---|---|---|---|---|
 | `STANDBY` | 로고 대기 화면. 터치 1 뒤에는 같은 단계에서 인사 안내 ("안녕하세요. 멈춰 솔루션입니다") | 끔 | 터치 1 뒤 `welcome` | 터치 2 → `ANALYZING` · 인사 안내 무조작 30초 → 로고 화면 |
-| `ANALYZING` | 잔류인원 감지 AI 분석중입니다 | 노랑 | `analysis` | 3초 뒤 결과 (조명 Pi 조명 켜짐 응답이 10초 없으면 분석 없이 `STANDBY` + 점검 배너) |
+| `ANALYZING` | 잔류인원 감지 AI 분석중입니다 | 노랑 | `analysis` | 최소 3초 뒤 결과, 답이 덜 모이면 최대 8초 (조명 Pi 조명 켜짐 응답이 10초 없으면 분석 없이 `STANDBY` + 점검 배너) |
 | `SAFE` | 사람이 감지되지 않았습니다! 승강기 이용이 가능합니다! | 초록 | `safe` (1차·2차 같은 음성) | `INBOUND` |
 | `INBOUND` | 차량 번호 입력 → {번호} 입고를 진행합니다 | 초록 (번호 입력 뒤에만 허가) | `inbound_car_num` → `inbound` | `STANDBY` |
-| `WARNING` | 하차를 확인해주십시오 + 감지 사진 | 빨강 | `warning` | 3초 → `Q1` |
+| `WARNING` | 하차를 확인해주십시오 + 감지 사진 | 빨강 | `warning` | 3초와 음성 길이 중 긴 시간(약 5.6초) → `Q1` |
 | `Q1` | 사람이 전부 하차했나요? [하차했습니다 / 첫 화면으로] | 빨강 | `q1` | 하차했습니다 → 2차 `ANALYZING` |
-| `ALERT` | 관리자 호출중입니다. 차량 근처에 대기해주세요 | 빨강 | `manager` (경고음 + "관리자 호출하겠습니다") | 5초 → `MANAGER` |
+| `ALERT` | 관리자 호출중입니다. 차량 근처에 대기해주세요 | 빨강 | `manager` (경고음 + "관리자 호출하겠습니다") | 5초와 음성 길이 중 긴 시간(약 5.4초) → `MANAGER` |
 | `MANAGER` | 관리자 호출 완료 | 빨강 | 없음 (화면만 바뀜) | 5초 → `STANDBY` |
 
 - **인사 안내는 별도 단계가 아니다.** STANDBY 안에서 `reason`으로 나눈다: `standby` = 로고 화면(노드 휴면), `welcome` = 인사 안내(노드 기동). 노드는 터치 1에 깨어나 인사를 읽는 동안 준비된다.
@@ -44,7 +44,7 @@
 
 ## 위저드 아래의 상태 기계 사슬
 
-아래 §0~1은 위저드 아래에서 함께 도는 상태 기계(카메라 판단, 재확인 응답, 판정, 출력, D 안전장치)와 위저드를 끈 자동 모드(`config/hub_c.yaml`)를 다룬다. §5~6은 점검 이력과 후속 검증을 정리한다.
+아래 §0~1은 위저드 아래에서 함께 도는 상태 기계(카메라 판단, 재확인 응답, 판정, 출력, D 안전장치)와 위저드를 끈 자동 모드(`config/hub_c.yaml`)를 다룬다.
 
 ---
 
@@ -79,8 +79,8 @@
 | ① | 카메라 상태 검사 | A·B | `node/health.py:42` `HealthMonitor.check` | (정상 / 사유) + 멈춤 연속 수 | 너무 어두움·밝음·화면 정지·빈 프레임이면 고장 사유를 낸다 |
 | ② | **카메라 판단 FSM** | A·B | `node/fsm.py:33` `SafetyFSM` | INIT · OCCUPIED · VERIFYING · CLEAR · FAULT | 프레임마다 "내 카메라로는 사람이 있나" |
 | ②' | 재확인 응답 | A·B | `node/confirm.py:43` `ConfirmTracker` | (없음) · pending · empty · occupied · fault | C가 재확인을 요청하면 요청 뒤 찍은 프레임으로 재확인한다. 요청 뒤 판단한 프레임 없는 장애도 `fault`로 답한다 |
-| — | 판단 만료 | A·B | `node/pipeline.py:43` `expire_decision`, `:84` `expired_confirm` | — | 보고 직전에 판단이 600 ms보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
-| — | 수신 신선도 | A·B·C | `common/peer.py:45` `PeerTracker` | 응답 / 무응답 (500 ms) · boot·seq | 상대가 살아 있는지, 메시지가 순서대로인지. 재시작(boot 변경)도 여기서 구분 |
+| — | 판단 만료 | A·B | `node/pipeline.py:43` `expire_decision`, `:84` `expired_confirm` | — | 보고 직전에 판단이 `max_decision_age_ms`(기본 600 ms, 현장 1200 ms)보다 오래됐으면 FAULT로 바꿔 보낸다 (worker가 멈춘 경우) |
+| — | 수신 신선도 | A·B·C | `common/peer.py:45` `PeerTracker` | 응답 / 무응답 (기본 500 ms, 현장 2500 ms) · boot·seq | 상대가 살아 있는지, 메시지가 순서대로인지. 재시작(boot 변경)도 여기서 구분 |
 | ③ | **판정 (안전 코어)** | C | `hub/aggregator.py:47` `Aggregator`, `:75` `step` | EMPTY · OCCUPIED · CHECKING · UNKNOWN (+ 사유) · confirm_id | 카메라 보고를 모아 "지금 사람이 없는가" 최종 안전 판정. 재확인 번호 발급·폐기 |
 | ③' | **상위 사이클 FSM** (선택, DEC-012. RGB 필요 → 현장 미사용) | C | `hub/cycle.py:89` `CycleFSM.step` | STANDBY · INSPECTING · CONFIRMED | 검사 전·중·후의 선을 긋고, 진입 후 새로 발급된 `confirm_id`의 `EMPTY`와 RGB 순(net) 퇴장 인원(`exit_total - enter_total`)을 AND로 교차검증. `CONFIRMED` 뒤 재탑승(`enter_total` 증가) 시 재검사. 미달 시 `CHECKING`/`UNKNOWN`으로 강등(절대 상향 안 함) |
 | ④ | **출력 FSM** | C | `ui/output_fsm.py:167` `OutputFsm` | STARTING · IDLE · CONFIRMED · CHECKING · OCCUPIED · OCCUPIED_BLOCKED · UNKNOWN · SHUTDOWN | 판정(+ 사이클) → 화면 문구·색·요청 행동·음성·허가. `CycleFSM` 활성 시 `_seen_person` 추측을 쓰지 않음 |
