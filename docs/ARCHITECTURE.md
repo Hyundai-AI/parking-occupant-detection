@@ -236,7 +236,7 @@ psafe는 pip로 설치하지 않는다(`run.sh`가 `PYTHONPATH=src`). 예전 edi
 | PyYAML | 6.0.2 | apt `python3-yaml` | 전부 |
 | onnxruntime | 1.32.0 | pip | A·B |
 | opencv-python-headless | 4.11.0.86 | pip (OpenCV 패키지는 이것 하나만) | A·B |
-| flatbuffers · protobuf | 25.12.19 · 7.36.2 | pip (onnxruntime 의존) | A·B |
+| flatbuffers · protobuf · packaging | 25.12.19 · 7.36.2 · 25.0 | pip (onnxruntime 의존. packaging은 apt 판이 있으면 그것) | A·B |
 | picamera2 · libcamera · simplejpeg | 0.3.39 · 0.8.0 · 1.8.1 | apt | A·B |
 | gpiozero · lgpio | 2.0.1 · 0.2.2 | apt | D·E |
 | PyQt5 · QtWebEngine | 5.15.11 · 5.15.7 | apt | D |

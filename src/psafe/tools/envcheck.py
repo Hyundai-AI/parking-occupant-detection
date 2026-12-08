@@ -9,7 +9,8 @@
 
 함께 경고하는 것 (2026-12-08 5대 점검에서 실제로 나온 것):
     * OpenCV 패키지가 둘 이상 (opencv-python·opencv-python-headless·opencv-contrib-python은 cv2를 같이 쓴다)
-    * psafe가 pip로 설치되어 있음 (editable 설치가 다른 저장소·포크를 가리키고 있었다. run.sh는 src를 직접 쓰므로 필요 없다)
+    * psafe가 pip로 설치되어 있음 (editable 설치가 다른 저장소·포크를 가리키고 있었다. run.sh는 src를 직접 쓰므로 필요 없다).
+      이 저장소 src/ 안에 남은 설치 흔적(psafe.egg-info, 예전 `pip install -e .`)은 설치가 아니므로 세지 않는다
 """
 
 import argparse
@@ -48,9 +49,20 @@ def read_pins(files: tuple[str, ...], directory: Path | None = None) -> dict[str
 
 def _installed(name: str) -> str | None:
     try:
-        return md.version(name)
+        dist = md.distribution(name)
     except md.PackageNotFoundError:
         return None
+    if name == "psafe" and _inside_repo(dist):
+        return None                            # src/psafe.egg-info: 예전 editable 설치의 흔적일 뿐 (2026-12-08 C·E)
+    return dist.version
+
+
+def _inside_repo(dist: md.Distribution) -> bool:
+    path = getattr(dist, "_path", None)        # 설치 정보 폴더 (PathDistribution)
+    try:
+        return path is not None and Path(path).resolve().is_relative_to((REPO / "src").resolve())
+    except OSError:
+        return False
 
 
 @dataclass

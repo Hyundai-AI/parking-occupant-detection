@@ -8,7 +8,8 @@ from psafe.tools import bashrc_fix, envcheck
 
 REPO = Path(__file__).resolve().parents[2]
 NODE_PINS = {"numpy": "2.2.4", "PyYAML": "6.0.2", "onnxruntime": "1.32.0",
-             "opencv-python-headless": "4.11.0.86", "flatbuffers": "25.12.19", "protobuf": "7.36.2"}
+             "opencv-python-headless": "4.11.0.86", "flatbuffers": "25.12.19", "protobuf": "7.36.2",
+             "packaging": "25.0"}
 
 
 def test_repo_pins_are_the_agreed_versions():
@@ -23,7 +24,7 @@ def test_pyproject_pins_match_requirements():
         assert f'"{name}=={ver}"' in text, name
 
 
-@pytest.mark.parametrize("role, n", [("a", 6), ("b", 6), ("c", 2), ("d", 2), ("e", 2)])
+@pytest.mark.parametrize("role, n", [("a", 7), ("b", 7), ("c", 2), ("d", 2), ("e", 2)])
 def test_roles_check_their_files(role, n):
     r = envcheck.check(role, installed=lambda name: NODE_PINS.get(name), python=(3, 13, 5),
                        directory=REPO / "requirements")
@@ -82,3 +83,22 @@ def test_bashrc_comments_removed_venv_and_old_psafe_venv(tmp_path):
     assert lines[4] == "# source ~/old/bin/activate"
     assert lines[-1].startswith(f"export PSAFE_VENV={home}/psafe-venv")
     assert bashrc_fix.fix(new, f"{home}/psafe-venv", home) == new          # 두 번 실행해도 같다
+
+
+def test_leftover_egg_info_in_repo_src_is_not_an_install(tmp_path, monkeypatch):
+    # 2026-12-08 C·E: 예전 `pip install -e .`가 남긴 src/psafe.egg-info 때문에 "psafe가 pip로 설치됨"으로 오인
+    import importlib.metadata as md
+    import sys
+    fake_repo = tmp_path / "repo"
+    egg = fake_repo / "src" / "psafe.egg-info"
+    egg.mkdir(parents=True)
+    (egg / "PKG-INFO").write_text("Metadata-Version: 2.1\nName: psafe\nVersion: 0.1.0\n")
+    monkeypatch.setattr(envcheck, "REPO", fake_repo)
+    monkeypatch.setattr(sys, "path", [str(fake_repo / "src"), *sys.path])
+    assert md.version("psafe") == "0.1.0"                    # 메타데이터로는 보이지만
+    assert envcheck._installed("psafe") is None              # 저장소 안이라 설치로 세지 않는다
+    other = tmp_path / "site" / "psafe-0.1.0.dist-info"      # 다른 곳에 설치된 것은 그대로 경고
+    other.mkdir(parents=True)
+    (other / "METADATA").write_text("Metadata-Version: 2.1\nName: psafe\nVersion: 0.1.0\n")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "site"), *sys.path])
+    assert envcheck._installed("psafe") == "0.1.0"
