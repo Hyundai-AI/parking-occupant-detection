@@ -2,7 +2,7 @@
 #   ExitGuard 폴더에서 실행 (모델 경로가 상대 경로):  python -m psafe --config config/field/node_b.yaml
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
-#   link.hub   C_IP -> C의 IP (docs/COMM_PROTOCOL.md §6.2).  안 채우면 시작할 때 "must be an IP address"로 멈춘다
+#   link.hub   C_IP -> C의 IP (docs/COMM_PROTOCOL.md §2).  안 채우면 시작할 때 "must be an IP address"로 멈춘다
 #   evidence.url  C_IP -> C의 IP (안 채우면 시작할 때 "evidence.url: must be an IP"로 멈춘다)
 #   crop, roi  카메라를 설치한 뒤 화면을 보고 맞춘다
 #
@@ -44,7 +44,7 @@ fsm:
 
 health:
   freeze_frames: 15                # 프레임 간 평균 차이가 기준 미만인 비교가 15회 연속이면 frozen_frame.
-                                   # 같은 프레임이 15장 연속이어야 고장으로 본다. 추후 실제 출처(실측) 찾아 반드시 반영 (SCENARIOS §5)
+                                   # 같은 프레임이 15장 연속이어야 고장으로 본다. 추후 실제 출처(실측) 찾아 반드시 반영
 
 runner:
   mode: threaded
@@ -58,11 +58,11 @@ link:
   hub: C_IP:5005
   bind: 0.0.0.0:5007
   node_timeout_ms: 2500            # Control 무수신 2500 ms 초과 시 작업 스레드에 요청을 주지 않는다. 이를 관찰하면 카운터를 초기화한다.
-                                   # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영 (SCENARIOS §5)
+                                   # 현장 RTT 약 800 ms에서 500이면 10장을 다 세기 전에 계속 초기화됨. 추후 실제 출처(Control 도착 간격 p99) 찾아 반드시 반영
   # 같은 (boot, confirm_id)로 복구하면 원래 요청 시각을 쓴다.
   confirm_frames: 10
 
-# 탐지 근거 사진 (node/evidence.py, SCENARIOS E12·E14). 검사 답이 occupied면 감지 박스만 잘라 C로 보낸다.
+# 탐지 근거 사진 (node/evidence.py, docs/COMM_PROTOCOL.md §9.3). 검사 답이 occupied면 감지 박스만 잘라 C로 보낸다.
 # 업로드가 실패해도 판정에는 영향이 없다. 빼면 사진을 보내지 않는다 (화면은 카메라 이름만 표시).
 evidence:
   url: http://C_IP:8080/api/evidence   # C_IP -> C의 IP (link.hub와 같은 IP, 포트는 hub_c.yaml state_server bind)

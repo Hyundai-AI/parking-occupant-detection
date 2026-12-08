@@ -1,10 +1,10 @@
-# 실기: 판정 Pi C (카메라 A·B, 터치 위저드 docs/SCENARIOS.md). Pi 4대 구성 (A·B·C·D).
+# 실기: 판정 Pi C (카메라 A·B, 터치 위저드 docs/SCENARIOS.md). Pi 5대 구성 (카메라 A·B, 판정 C, 출력 D, 조명 E).
 # RGB(외부·출입문) Pi는 12/05 현장 시험 뒤 팀 결정으로 뺐다: 하차 인원을 셀 필요가 없다 (2026-12-07).
 #   python -m psafe --config config/field/hub_c.yaml
 #
-# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §6.2): A_IP, B_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
+# 채울 것 (IP 계획: docs/COMM_PROTOCOL.md §2): A_IP, B_IP -> 각 카메라 Pi의 IP. PC에서 고쳐 커밋, Pi는 git pull만.
 # 안 채우면 시작할 때 "must be an IP address"로 멈춘다.
-# 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다 (SCENARIOS §5).
+# 시간값은 현장 RTT 중앙값 약 800 ms에 맞춘 잠정값이다.
 # 추후 실제 출처(실측·문헌)를 찾아 수치를 반드시 반영할 것. Wi-Fi 절전을 끈 뒤 재측정해 줄인다.
 # 주의 (시연용 임시 처리): 이 위저드는 카메라 확인 불가를 SAFE로 통과시킨다 (hub/wizard.py, 설정으로 끌 수 없음).
 #   원칙은 '확인 불가 = 차단'. 현장 실측 테스트용이며 실제 운영 전 반드시 되돌린다 (docs/FSM_FLOW.md).

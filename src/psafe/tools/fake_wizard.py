@@ -12,12 +12,12 @@
 
     키   카메라가 보는 것                       분석(ANALYZING)을 시작하면
     1    모두 비어 있음                         3초 뒤 초록 SAFE -> 차량 번호 입력
-    2    B(실내)가 사람 1명                      노랑 WARNING + 사진 배너 -> Q1 (감지: B)
-    3    RGB(외부)가 사람 1명 (화면 앞 이용자 등)    노랑 WARNING (RGB roi에서 화면 앞 자리를 빼야 하는 이유)
+    2    B(실내)가 사람 1명                      빨강 WARNING + 사진 배너 -> Q1 (감지: B)
+    3    RGB(외부)가 사람 1명 (화면 앞 이용자 등)    빨강 WARNING (RGB roi에서 화면 앞 자리를 빼야 하는 이유)
     4    A 카메라 고장 (가림·암전)               3초 뒤 초록 SAFE (A를 빼고 B·RGB로 통과, 사유 confirmed_without_A)
     5    RGB 무응답 (Wi-Fi 끊김)                 8초 뒤 초록 SAFE (RGB 답을 제한 시간까지 기다린 뒤)
-    7    카메라 모두 고장                        3초 뒤 초록 SAFE (확인 불가는 통과, 2026-12-05 시연용)
     6    A가 느림 (10장 확인에 5초)               5초 뒤 초록 SAFE
+    7    카메라 모두 고장                        3초 뒤 초록 SAFE (확인 불가는 통과, 2026-12-05 시연용)
     w    현장 Wi-Fi 지연 켜기/끄기
     0    C 멈춤/재개 (판정이 멈춘 상황)           화면이 1초 뒤 스스로 빨강 "연결이 끊겼습니다"
     h 도움말 · q 종료
@@ -217,7 +217,7 @@ def main() -> int:
     print("=" * 76)
     print(" 터치 위저드 시연: 가짜 카메라 A·B·RGB + 실제 C 코드 (Hub · WizardFSM · 상태 서버)")
     print(f" 화면: http://127.0.0.1:{args.port}/    Wi-Fi: {'현장 지연' if fw.wifi else '지연 없음'}")
-    print(" 1 비어 있음  2 B 사람  3 RGB 사람  4 A 고장  5 RGB 무응답  6 A 느림  w Wi-Fi  0 C 멈춤  h  q")
+    print(" 1 비어 있음  2 B 사람  3 RGB 사람  4 A 고장  5 RGB 무응답  6 A 느림  7 모두 고장  w Wi-Fi  0 C 멈춤  h  q")
     print("=" * 76, flush=True)
 
     threading.Thread(target=fw.heartbeat, daemon=True).start()
