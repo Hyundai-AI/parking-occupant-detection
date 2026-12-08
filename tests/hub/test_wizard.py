@@ -375,7 +375,7 @@ def test_one_camera_fault_others_empty_is_safe_not_unknown():
 
 
 def test_warning_has_no_first_screen_button():
-    # '첫 화면으로' 버튼은 없앴다 (2026-12-08): 경고 화면에서 대기로 가는 길은 무조작 시간 초과 · 관리 도구뿐
+    # '첫 화면으로' 버튼은 없앴다 (2026-12-08): 경고 화면에서 대기로 가는 길은 관리 도구(admin_reset)뿐 (무조작 시간 초과도 없음, 2026-12-09)
     w = W()
     w.analyze(A="occupied", B="empty", RGB="empty")
     assert w.step == S.WARNING
@@ -383,11 +383,9 @@ def test_warning_has_no_first_screen_button():
     assert w.step == S.WARNING
 
 
-@pytest.mark.parametrize("where", ["welcome", "safe", "warning"])
+@pytest.mark.parametrize("where", ["welcome", "safe"])
 def test_m7_input_timeout_returns_to_standby(where):
     w = W()
-    if where == "warning":
-        w.analyze(A="occupied", B="empty", RGB="empty")
     if where == "safe":
         w.analyze(**ALL_EMPTY)
     step = w.step
@@ -395,6 +393,26 @@ def test_m7_input_timeout_returns_to_standby(where):
     assert w.step == step
     w.wait(0.6)
     assert w.step == S.STANDBY                                       # 관리자 대기로 가지 않는다
+
+
+def test_warning_never_times_out_to_standby():
+    # 사람이 감지된 경고 화면은 아무도 누르지 않아도 대기로 돌아가지 않는다 (2026-12-09)
+    w = W()
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    assert w.step == S.WARNING
+    token = w.fsm.token
+    w.wait(600.0)                                                    # 10분 무조작
+    assert w.step == S.WARNING and w.fsm.token == token and not w.v.safe
+
+
+@pytest.mark.parametrize("how", ["exited", "sos", "admin_reset"])
+def test_warning_leaves_only_by_input(how):
+    w = W()
+    w.analyze(A="occupied", B="empty", RGB="empty")
+    w.wait(120.0)
+    assert w.step == S.WARNING
+    assert w.press(how)
+    assert w.step == {"exited": S.ANALYZING, "sos": S.ALERT, "admin_reset": S.STANDBY}[how]
 
 
 def test_inbound_timeout_returns_to_standby_without_permit():
@@ -700,7 +718,7 @@ def test_light_settle_cancelled_by_sos_and_home():
 
 
 def test_auto_advance_waits_until_step_voice_ends():
-    # SAFE·WARNING은 음성이 끝나도 저절로 넘어가지 않는다 (2026-12-08: 버튼으로만, 무조작 30초면 대기)
+    # SAFE·WARNING은 음성이 끝나도 저절로 넘어가지 않는다 (2026-12-08: 버튼으로만. 무조작 30초면 SAFE만 대기, WARNING은 그대로 2026-12-09)
     w = W()
     w.fsm.voice_hold_s = {S.SAFE: 3.6, S.WARNING: 6.9, S.MANAGER: 5.9, S.ALERT: 1.0}
     w.analyze(**ALL_EMPTY)

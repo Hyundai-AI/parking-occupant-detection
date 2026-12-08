@@ -12,13 +12,16 @@
             │     (SAFE는 저절로 넘어가지 않는다: 이용자가 버튼을 눌러야 INBOUND, 2026-12-08)
             ├─ 한 대라도 감지 (1차) ──► WARNING "경고! 차량 내에 사람이 탐지되었습니다!" + 감지 사진 (빨강)
             │     WARNING ──exited(하차했습니다)──► ANALYZING (2차)
+            │     (WARNING은 무조작이어도 대기로 돌아가지 않는다: 사람이 감지된 채 화면이 사라지면 안 된다, 2026-12-09.
+            │      벗어나는 길은 [하차했습니다] · [관리자 호출](sos) · 관리 도구 초기화(admin_reset)뿐)
             │     (예전의 하차 확인 질문 화면 Q1과 '첫 화면으로' 버튼은 없앴다: WARNING 한 화면에서 버튼을 받는다, 2026-12-08)
             ├─ 한 대라도 미검출이고 나머지가 fault·무응답 ──► SAFE (confirmed_without_<노드>, 2026-12-05)
             ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► SAFE (confirmed_without_<노드>, 2026-12-05 팀 결정, 시연용)
             └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
     2차 분석에서 사람이 없거나 확인 불가면 SAFE. 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
     화면의 '관리자 호출' 버튼(sos)은 대기 로고 화면을 포함해 어느 단계에서든 바로 ALERT로 간다 (허가 없음, 2026-12-08: 안전 버튼은 늘 보이고 늘 동작). admin_reset(관리 도구)은 어디서든 STANDBY로.
-    무조작 시간 초과: STANDBY 인사 화면 · SAFE · WARNING (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
+    무조작 시간 초과: STANDBY 인사 화면 · SAFE (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
+    사람 감지 경고(WARNING)에는 무조작 시간 초과가 없다 (2026-12-09).
     관리자 호출은 시연용이다: 실제 알림·기록이 없고, C 로그에도 남기지 않는다 (ADMIN_CALL_STEPS, DEC-014).
 
 노드 기동 (nodes_active): STANDBY 로고 화면(reason standby)에서만 False. 터치 1(인사 화면)로 깨어나 인사 화면을 읽는 동안 준비된다.
@@ -205,8 +208,9 @@ _BUTTONS: dict[WizardStep, tuple[WizardAction, ...]] = {
 assert set(_ALLOWED) == set(_BUTTONS) == set(WizardStep)
 assert all(set(b) <= _ALLOWED[s] for s, b in _BUTTONS.items())
 
-# 이용자 입력이 없으면 대기로 돌아가는 단계 (input_timeout_s). INBOUND 번호 입력은 inbound_timeout_s
-_INPUT_TIMEOUT = frozenset({_S.SAFE, _S.WARNING})   # STANDBY 인사 화면도 (_expire)
+# 이용자 입력이 없으면 대기로 돌아가는 단계 (input_timeout_s). INBOUND 번호 입력은 inbound_timeout_s.
+# WARNING(사람 감지)은 넣지 않는다: 사람이 감지됐는데 아무도 누르지 않았다고 대기 화면으로 돌아가면 안 된다 (2026-12-09)
+_INPUT_TIMEOUT = frozenset({_S.SAFE})   # STANDBY 인사 화면도 (_expire)
 # STANDBY 안의 인사 화면 (터치 1 뒤, 노드 기동). 단계는 STANDBY 그대로이고 reason으로 나눈다
 GREETING = "welcome"
 # 적외선 조명(조명 Pi)을 켜 두는 단계: 분석 중에만. 결과가 나오면 끈다 (2026-12-07 팀 결정)

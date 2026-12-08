@@ -1,6 +1,8 @@
 """위저드 시연 도구 (psafe.tools.fake_wizard): 가짜 노드 + 실제 C 코드가 SCENARIOS 메인 흐름대로 가는지.
 가짜 시계로 돌린다 (HTTP 서버는 열지 않는다)."""
 
+import json
+
 import pytest
 
 from psafe.common.clock import FakeClock
@@ -94,6 +96,26 @@ def test_second_detection_calls_admin_demo(fw):
     assert run(fw, 4.4).wizard.step == S.ALERT                           # 관리자 음성 manager.wav(5.4초)
     assert run(fw, 1.4).wizard.step == S.MANAGER
     assert run(fw, 5.2).wizard.step == S.STANDBY                         # 완료 화면은 무음, manager_s 5초
+
+
+def test_warning_stays_without_input_through_real_hub(fw):
+    # 실제 Hub·WizardFSM·상태 서버: 사람이 감지된 경고 화면은 무조작 2분이 지나도 빨강 WARNING 그대로 (2026-12-09)
+    fw.on_key("2")
+    run(fw, 1.0)
+    press(fw, "start")
+    press(fw, "analyze")
+    assert run(fw, 4.0).wizard.step == S.WARNING
+    msg = json.loads(fw.server.latest())                                 # D 화면·출력 프로그램이 받는 상태 JSON
+    assert msg["wizard"]["step"] == "WARNING" and msg["voice"]["name"] == "warning"
+    voice_seq = msg["voice"]["seq"]
+    fw.on_key("1")                                                       # 사람이 사라져도 버튼 없이는 그대로
+    assert run(fw, 120.0).wizard.step == S.WARNING
+    msg = json.loads(fw.server.latest())
+    assert msg["wizard"]["step"] == "WARNING" and msg["display"]["color"] == "red" and not msg["signal"]["permit"]
+    assert msg["voice"]["seq"] == voice_seq                              # 경고 음성을 되풀이하지도 않는다
+    press(fw, "exited")
+    assert run(fw, 3.0).wizard.step == S.ANALYZING
+    assert run(fw, 1.0).wizard.step == S.SAFE                            # 하차 뒤 2차 분석에서 사람 없음
 
 
 def test_slow_node_still_passes_within_confirm_timeout(fw):
