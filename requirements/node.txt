@@ -12,3 +12,5 @@ opencv-python-headless==4.11.0.86
 # onnxruntime이 끌어오는 것 (2026-12-08 B 실측 버전으로 고정)
 flatbuffers==25.12.19
 protobuf==7.36.2
+# packaging: B는 apt python3-packaging 25.0, A는 apt 판이 없어 pip가 최신(26.4)을 받았다 -> 25.0으로 맞춘다
+packaging==25.0
