@@ -18,10 +18,10 @@
 <body>
 <div id="root" class="lv-red">
 
-  <!-- 상단: 도움말 / 제목 / SOS -->
+  <!-- 상단: 자주 묻는 질문(도움말) / 제목 / SOS -->
   <header class="top">
     <button id="btn-help" class="btn btn-ghost" type="button">
-      <svg class="ic"><use href="#i-help"/></svg><span>도움말</span>
+      <svg class="ic"><use href="#i-help"/></svg><span>자주 묻는 질문</span>
     </button>
     <div class="top-title">
       <div class="top-main">스마트 주차 타워 입고 전 안전 확인</div>
@@ -162,27 +162,67 @@
     </div>
   </div>
 
-  <!-- 도움말 -->
+  <!-- 도움말 = 자주 묻는 질문 (처음 이용하는 고령자 기준). 질문을 누르면 그 아래로 답이 펼쳐진다 (한 번에 하나).
+       창을 열 때 지금 화면 단계에 맞는 질문을 먼저 펼친다 (app.js FAQ_BY_STEP). 문구는 C의 화면 문구·버튼 이름과 맞춘다 -->
   <div id="modal-help" class="modal" hidden>
-    <div class="modal-box">
-      <div class="modal-head"><svg class="ic"><use href="#i-help"/></svg>이용 안내</div>
-      <div class="help-grid">
-        <!-- 터치 위저드 기준 (docs/SCENARIOS.md §1). 위저드를 끈 자동 모드 안내는 두지 않는다 -->
-        <div class="help-item hi-yellow">
-          <div class="help-h">노란 화면 · AI 분석</div>
-          <p>카메라가 3초 동안 차량 안을 확인합니다. 잠시 기다려 주세요.</p>
+    <div class="modal-box modal-faq">
+      <div class="modal-head faq-head">
+        <svg class="ic"><use href="#i-help"/></svg><span>자주 묻는 질문</span>
+        <span class="faq-hint">궁금한 질문을 눌러 보세요</span>
+        <button id="btn-help-close" class="btn btn-ghost faq-close" type="button">닫기</button>
+      </div>
+      <div id="faq-list" class="faq-list">
+        <div class="faq-item fq-blue" data-faq="start">
+          <button class="faq-q" type="button" id="faq-q-start" aria-expanded="false" aria-controls="faq-a-start">
+            <span class="faq-qt">처음이에요. 어떻게 이용하나요?</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-start" role="region" aria-labelledby="faq-q-start"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-car"/></svg>
+            <ol><li>차에서 <b>모든 분이 내립니다.</b></li>
+                <li>화면을 누르고 <b>'AI 분석 시작'</b>을 누릅니다.</li>
+                <li>초록 화면이 나오면 <b>'차량 번호 입력'</b>을 눌러 번호를 넣습니다.</li></ol>
+          </div></div>
         </div>
-        <div class="help-item hi-green">
-          <div class="help-h">초록 화면 · 사람 없음 / 입고</div>
-          <p>차량 번호를 입력하고 '입고'를 누르면 입고를 진행합니다.</p>
+        <div class="faq-item fq-yellow" data-faq="analyze">
+          <button class="faq-q" type="button" id="faq-q-analyze" aria-expanded="false" aria-controls="faq-a-analyze">
+            <span class="faq-qt">노란 화면은 무슨 뜻인가요?</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-analyze" role="region" aria-labelledby="faq-q-analyze"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-scan"/></svg>
+            <p><b>AI가 카메라로 차 안을 살펴보는 중</b>입니다. 몇 초면 끝납니다.<br>차에서 조금 떨어져 기다려 주세요.</p>
+          </div></div>
         </div>
-        <div class="help-item hi-red help-wide">
-          <div class="help-h">빨간 화면 · 관리자 호출</div>
-          <p>사람이 감지되면 사진을 보고 모두 내린 뒤 "하차했습니다"를 눌러 주세요. 다시 분석했는데도(2회째) 사람이 감지되면
-             관리자를 호출합니다. 차량 근처에서 기다려 주세요. 급하면 화면 위 '관리자 호출' 버튼을 눌러 주세요.</p>
+        <div class="faq-item fq-green" data-faq="safe">
+          <button class="faq-q" type="button" id="faq-q-safe" aria-expanded="false" aria-controls="faq-a-safe">
+            <span class="faq-qt">초록 화면은 무슨 뜻인가요?</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-safe" role="region" aria-labelledby="faq-q-safe"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-idle"/></svg>
+            <p><b>차 안에 사람이 없어 안전합니다.</b> '차량 번호 입력'을 눌러 번호를 넣으면 입고가 시작됩니다.<br>30초 동안 누르지 않으면 처음 화면으로 돌아갑니다.</p>
+          </div></div>
+        </div>
+        <div class="faq-item fq-red" data-faq="warning">
+          <button class="faq-q" type="button" id="faq-q-warning" aria-expanded="false" aria-controls="faq-a-warning">
+            <span class="faq-qt">빨간 '경고!' 화면은 무슨 뜻인가요?</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-warning" role="region" aria-labelledby="faq-q-warning"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-warning"/></svg>
+            <p><b>차 안에서 사람이 보였습니다.</b> 사진을 확인하고 모두 내린 뒤 '하차했습니다'를 누르면 한 번 더 확인합니다.<br>그때도 사람이 보이면 <b>관리자를 자동으로 부릅니다.</b> 차 근처에서 기다려 주세요.</p>
+          </div></div>
+        </div>
+        <div class="faq-item fq-red" data-faq="false">
+          <button class="faq-q" type="button" id="faq-q-false" aria-expanded="false" aria-controls="faq-a-false">
+            <span class="faq-qt">아무도 없는데 빨간 화면이 나와요.</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-false" role="region" aria-labelledby="faq-q-false"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-badge"/></svg>
+            <p>가방·옷·인형 같은 물건이 <b>사람처럼 보일 수 있습니다.</b> 사진에 표시된 자리의 물건을 치우고 '하차했습니다'를 눌러 주세요.</p>
+          </div></div>
+        </div>
+        <div class="faq-item fq-red" data-faq="sos">
+          <button class="faq-q" type="button" id="faq-q-sos" aria-expanded="false" aria-controls="faq-a-sos">
+            <span class="faq-qt">급할 때 관리자는 어떻게 부르나요?</span><span class="faq-chev" aria-hidden="true"></span></button>
+          <div class="faq-a" id="faq-a-sos" role="region" aria-labelledby="faq-q-sos"><div class="faq-a-in">
+            <svg class="ic"><use href="#i-phone"/></svg>
+            <p>화면 <b>오른쪽 위 빨간 '관리자 호출'</b> 버튼을 한 번 누르세요. 어느 화면에서든 바로 부릅니다.<br>화면이 멈췄다면 비상 인터폰이나 관리실 전화를 이용해 주세요.</p>
+          </div></div>
         </div>
       </div>
-      <button id="btn-help-close" class="btn btn-wide btn-blue" type="button">닫기</button>
     </div>
   </div>
 
