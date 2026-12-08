@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 def wizard_voices() -> list[tuple[str, str]]:
     """(위저드 단계, 음성 이름) 흐름 순서. 음성 없는 단계는 빠진다."""
-    order = ["ANALYZING", "SAFE", "INBOUND", "WARNING", "Q1", "ALERT", "MANAGER", "STANDBY"]
+    order = ["ANALYZING", "SAFE", "INBOUND", "WARNING", "ALERT", "MANAGER", "STANDBY"]
     assert set(order) == WIZARD_OUT_STATES
     out = [(s, DEFAULT_LOOKS[OutState(s)].voice) for s in order if DEFAULT_LOOKS[OutState(s)].voice]
     i = next(k for k, (s, _) in enumerate(out) if s == "INBOUND") + 1

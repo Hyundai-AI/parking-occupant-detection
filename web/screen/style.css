@@ -42,7 +42,9 @@ svg.ic-red { color: #ef4444; }
 }
 .btn:active { transform: scale(0.97); }
 .btn-ghost { background: #1f2937; border-color: #4b5563; }
-.btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); }
+/* 관리자 호출: 안전 버튼이라 어느 화면에서든 보여야 한다 (2026-12-08). 대기 화면(5)·창(10) 위, 멈춤 덮개(30) 아래 */
+.btn-sos { background: #dc2626; border-color: #f87171; box-shadow: 0 6px 18px rgba(127, 29, 29, 0.45); position: relative; z-index: 20; }
+.btn-sos:disabled { opacity: 0.7; }
 .btn-wide { flex: 1; padding: 15px 20px; font-size: 18px; }
 .btn-blue { background: #2563eb; }
 .btn-gray { background: #374151; }
@@ -63,6 +65,8 @@ svg.ic-red { color: #ef4444; }
   border: 1px solid var(--c-line); border-radius: 999px; padding: 3px 12px; margin-bottom: 10px;
 }
 .status-tag:empty { display: none; }
+.status-kicker { font-size: 84px; line-height: 1; font-weight: 900; color: #ef4444; letter-spacing: 2px; margin-bottom: 14px; }
+.status-kicker:empty { display: none; }
 .status-title { margin: 0 0 12px; font-size: 44px; line-height: 1.2; font-weight: 900; color: var(--c); letter-spacing: -0.5px; }
 .status-message { margin: 0; font-size: 22px; line-height: 1.5; color: #e5e7eb; font-weight: 500; }
 .action-label { font-size: 14px; color: #93c5fd; font-weight: 700; margin-bottom: 6px; }
@@ -101,14 +105,63 @@ svg.ic-red { color: #ef4444; }
 .evidence-banner-photos figcaption { font-size: 16px; font-weight: 800; color: #fca5a5; }
 .evidence-banner-photos.many img { height: 230px; max-width: 270px; }
 .wizard-buttons { display: flex; gap: 16px; }
-/* 인사 화면(STANDBY, reason welcome): 상태 카드를 빼고 안내 문구와 '분석 시작' 버튼만 화면 가운데에 둔다 */
+/* 인사 화면(STANDBY, reason welcome): 상태 카드를 빼고 안내 문구와 'AI 분석 시작' 버튼만 가운데.
+   버튼은 예전(600x96, 글자 32px)의 약 2배 (820x190, 글자 60px, 2026-12-08 고령자용). 버튼 밖 빈 곳을 눌러도 시작한다 */
 #root.lay-welcome .body { display: none; }
-#root.lay-welcome .wizard { flex: 1; justify-content: center; align-items: center; gap: 26px; padding-bottom: 0; }
+#root.lay-welcome .wizard { flex: 1; justify-content: center; align-items: center; gap: 30px; padding-bottom: 0; }
 #root.lay-welcome .wizard-prompt { font-size: 34px; }
-#root.lay-welcome .wizard-buttons { width: 600px; }
-#root.lay-welcome .btn-wiz { min-height: 96px; font-size: 32px; }
+#root.lay-welcome .wizard-buttons { width: 820px; flex: none; }
+#root.lay-welcome .btn-wiz { min-height: 190px; font-size: 60px; gap: 22px; border-radius: 28px; border-width: 3px;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.40); }
+#root.lay-welcome .btn-wiz .ic-wiz { width: 66px; height: 66px; }
+#root.lay-welcome .wizard-info { order: 2; }
+
+/* 캐릭터 (현대 AI Insight Campus 캐릭터, web/screen/assets/mascot_*.png). 상태 카드에서는 큰 아이콘 대신 캐릭터, 아이콘은 배지로 */
+.status-mascot { position: relative; flex: none; height: 300px; }
+.status-mascot[hidden] { display: none; }
+.status-mascot img { height: 100%; display: block; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45)); }
+.mascot-badge { position: absolute; right: -10px; bottom: 6px; width: 64px; height: 64px; color: var(--c);
+  background: #0b1a14; border-radius: 50%; padding: 4px; box-shadow: 0 0 0 3px var(--c-line); }
+.card-status.has-mascot > svg.ic-big { display: none; }
+
+/* 사람 없음(SAFE): 주유소 휘발유/경유처럼 좌우 반반. 왼쪽 결과 카드, 오른쪽 큰 '차량 번호 입력' 버튼 (2026-12-08).
+   #root를 2열 그리드로 바꾼다: 위·아래 줄(상단·하단·디버그)은 두 칸을 다 쓴다 */
+#root.lay-safe { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto auto; column-gap: 18px; }
+#root.lay-safe .top { grid-column: 1 / -1; grid-row: 1; }
+#root.lay-safe .body { grid-column: 1; grid-row: 2; }
+#root.lay-safe .wizard { grid-column: 2; grid-row: 2; padding: 16px 0; gap: 10px; min-height: 0; }
+#root.lay-safe .nodes { grid-column: 1 / -1; grid-row: 3; }
+#root.lay-safe .bottom { grid-column: 1 / -1; grid-row: 4; }
+#root.lay-safe .card-status { flex-direction: column; justify-content: center; text-align: center; gap: 22px; padding: 26px 24px; }
+#root.lay-safe .card-status svg.ic-big { width: 130px; height: 130px; }
+#root.lay-safe .card-status { gap: 14px; }
+#root.lay-safe .status-mascot { height: 210px; }
+#root.lay-safe .mascot-badge { width: 54px; height: 54px; }
+#root.lay-safe .status-title { font-size: 46px; }
+#root.lay-safe .status-message { font-size: 26px; font-weight: 700; }
+#root.lay-safe .wizard-buttons { flex: 1; }
+#root.lay-safe .btn-wiz { flex-direction: column; gap: 22px; min-height: 0; font-size: 56px; border-radius: 26px; border-width: 4px;
+  box-shadow: 0 14px 40px rgba(37, 99, 235, 0.45); }
+#root.lay-safe .btn-wiz .ic-wiz { width: 130px; height: 130px; }
+#root.lay-safe .wizard-info { order: 2; }
+
+/* 사람 감지 경고(WARNING): "경고!"를 크게, 카드 테두리가 천천히 깜빡여 경고로 읽히게. 아래 큰 '하차했습니다' 하나 (2026-12-08) */
+#root.lay-warning .card-status { border-width: 4px; border-color: #ef4444; background: rgba(239, 68, 68, 0.16);
+  flex-direction: column; justify-content: center; align-items: flex-start; gap: 6px; padding: 22px 30px;
+  animation: warn-pulse 1.6s ease-in-out infinite; }
+#root.lay-warning .card-status svg.ic-big { display: none; }
+#root.lay-warning .status-kicker { display: flex; align-items: center; gap: 14px; }
+#root.lay-warning .status-kicker::before { content: ""; width: 78px; height: 78px; flex: none;
+  background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.8L22 20.5H2z' fill='%23ef4444'/%3E%3Cpath d='M12 9v5.5' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='17.6' r='1.4' fill='%23fff'/%3E%3C/svg%3E"); }
+#root.lay-warning .status-title { font-size: 38px; color: #fff; margin-bottom: 14px; }
+#root.lay-warning .status-message { font-size: 23px; font-weight: 700; color: #fde2e2; }
+#root.lay-warning .btn-wiz { min-height: 100px; font-size: 40px; gap: 18px; border-width: 3px; }
+#root.lay-warning .btn-wiz .ic-wiz { width: 52px; height: 52px; }
+@keyframes warn-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.0); } 50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0.45); } }
+
 .wizard-buttons:empty { display: none; }
 .btn-wiz { flex: 1; min-height: 78px; font-size: 28px; font-weight: 900; border-radius: 18px; }
+.ic-wiz { width: 40px; height: 40px; flex: none; }
 .btn-wiz:disabled { opacity: 0.45; }
 .btn-go { background: #2563eb; border-color: #60a5fa; }
 .btn-small { flex: 0 0 auto; min-height: 48px; font-size: 16px; font-weight: 700; }
@@ -153,7 +206,9 @@ svg.ic-red { color: #ef4444; }
 @keyframes frozen-b { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---- 모달 ---- */
-.modal { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.82); display: flex; align-items: center; justify-content: center; z-index: 10; }
+/* 창은 상단 줄(관리자 호출 버튼) 아래에서 연다: 버튼이 창에 가리지 않게 */
+.modal { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.82); display: flex; align-items: center; justify-content: center; z-index: 10;
+  padding: 80px 0 10px; }
 .modal[hidden], .card[hidden], .nodes[hidden], .demo-bar[hidden] { display: none; }
 .modal-box {
   width: 920px; background: #111827; border: 2px solid #3b82f6; border-radius: 26px; padding: 26px;
@@ -173,8 +228,10 @@ svg.ic-red { color: #ef4444; }
 .hi-red    { border-left-color: #ef4444; } .hi-red .help-h    { color: #f87171; }
 .hi-green  { border-left-color: #10b981; } .hi-green .help-h  { color: #34d399; }
 
-/* ---- 분석 중 (ANALYZING): 로고 + 로딩 ---- */
-.card-loading { flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
+/* ---- 분석 중 (ANALYZING): 노트북 캐릭터 + 로고 + 로딩 ---- */
+.card-loading { flex-direction: row; justify-content: center; gap: 46px; text-align: center; }
+.loading-mascot { height: 330px; flex: none; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45)); }
+.loading-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .card-loading[hidden] { display: none; }
 .loading-logo { height: 46px; border-radius: 6px; }
 .spinner {
@@ -196,7 +253,8 @@ svg.ic-red { color: #ef4444; }
   display: flex; flex-direction: column; align-items: center; color: #e2e8f0;
 }
 .idle-view[hidden] { display: none; }
-.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 26px 30px 0; }
+/* 오른쪽 위는 관리자 호출 버튼 자리 (상단 줄의 버튼이 대기 화면 위로 보인다) */
+.idle-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; padding: 26px 200px 0 30px; }
 .idle-pill { display: flex; align-items: center; gap: 10px; background: #4a5568; border-radius: 12px; padding: 7px 16px; font-size: 14px; font-weight: 800; letter-spacing: 0.5px; }
 .idle-dot { width: 11px; height: 11px; border-radius: 50%; background: #4ade80; }
 .idle-pill.warn .idle-dot { background: #fbbf24; }
@@ -208,6 +266,9 @@ svg.ic-red { color: #ef4444; }
 .idle-health svg.ic { width: 20px; height: 20px; }
 .idle-health.warn { color: #fbbf24; }
 .idle-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+/* 손 흔드는 두 캐릭터: 작게 오른쪽 아래 (로고·제목은 가운데 그대로) */
+.idle-mascot { position: absolute; right: 26px; bottom: 22px; height: 130px; pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.40)); }
 .idle-logo { width: 400px; border-radius: 2px; }
 .idle-title { font-size: 40px; font-weight: 900; color: #f8fafc; letter-spacing: 2px; margin-top: 6px; }
 .idle-sub { font-size: 14px; font-weight: 700; letter-spacing: 2.5px; color: #94a3b8; }

@@ -10,17 +10,17 @@ from psafe.ui.contract import (
 
 def _message(recap=None):
     return StateMessage(
-        1, "2026-12-03T00:00:00+09:00", "Q1", Display("WARNING", "yellow", "하차", "확인"),
-        Voice(None, 0), Signal("yellow", False), "CHECKING", "q1", wizard=WizardMsg("Q1", 1, 0, 3, "q1", recap=recap),
+        1, "2026-12-03T00:00:00+09:00", "WARNING", Display("WARNING", "yellow", "하차", "확인"),
+        Voice(None, 0), Signal("yellow", False), "CHECKING", "q1", wizard=WizardMsg("WARNING", 1, 0, 3, "q1", recap=recap),
     )
 
 
 def test_no_recap_preserves_existing_json():
-    old = ('{"v":1,"seq":1,"sent_at":"2026-12-03T00:00:00+09:00","state":"Q1",'
+    old = ('{"v":1,"seq":1,"sent_at":"2026-12-03T00:00:00+09:00","state":"WARNING",'
            '"display":{"level":"WARNING","color":"yellow","title":"하차","message":"확인","action":null},'
            '"voice":{"name":null,"seq":0},"signal":{"light":"yellow","permit":false},'
            '"verdict":{"kind":"CHECKING","reason":"q1"},"nodes":[],"estimate":{"interior":null,"exterior":null},'
-           '"wizard":{"step":"Q1","token":1,"failures":0,"max_retries":3,"reason":"q1","actions":[],'
+           '"wizard":{"step":"WARNING","token":1,"failures":0,"max_retries":3,"reason":"q1","actions":[],'
            '"occupied_nodes":[],"unknown_nodes":[],"evidence":[]}}')
     # recap이 없으면 recap 키를 내지 않는다. exit_count·exit_gap(null)만 붙는다. 예전 JSON은 그대로 읽힌다
     assert to_json(_message()) == old[:-2] + ',"exit_count":null,"exit_gap":null}}'

@@ -46,8 +46,9 @@ RECORDED_VOICES: dict[str, str] = {
     "safe": "사람이 감지되지 않았습니다! 승강기 이용이 가능합니다!",
     "inbound_car_num": "차량 번호를 입력해주십시오.",
     "inbound": "입고를 진행합니다.",
+    # 사람 감지 경고 화면(WARNING, [하차했습니다] 버튼이 함께 있음)에서 재생한다
     "warning": "입고 전 모든 사람의 하차를 확인해주십시오. 확인 후 단말기에 버튼을 눌러주세요.",
-    "q1": "사람이 전부 하차했나요? 모든 인원이 하차했을 시 버튼을 눌러주세요.",
+    # q1(하차 확인 질문)은 2026-12-08에 화면을 WARNING으로 합치면서 더 이상 재생하지 않는다 (assets/voice/q1.wav는 남겨 둠)
     "manager": "관리자 호출 안내 (호출중 화면에서 재생)",
 }
 ALL_TEXTS: dict[str, str] = {**VOICE_TEXTS, **RECORDED_VOICES}

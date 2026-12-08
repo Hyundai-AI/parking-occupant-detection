@@ -130,7 +130,9 @@ def test_full_flow_over_loopback():
     assert b.ctl["A"].confirm_id is None                                   # 분석이 끝나면 요청을 거둔다
     for _ in range(16):
         v = b.tick()
-    assert v.wizard.step == S.INBOUND and not v.safe
+    assert v.wizard.step == S.SAFE and not v.safe                          # 저절로 번호 입력으로 넘어가지 않는다
+    accepted, v = b.press("proceed")                                       # [차량 번호 입력]
+    assert accepted and v.wizard.step == S.INBOUND and not v.safe
     accepted, v = b.press("inbound", plate="12가3456")
     assert accepted and v.wizard.reason == "inbound_go" and v.safe
     assert [x.wizard.step for x in b.rec.got][-1] == S.INBOUND
@@ -150,9 +152,9 @@ def test_occupied_answer_goes_to_warn_and_stale_click_ignored():
     assert not accepted
     for _ in range(16):
         v = b.tick()
-    assert v.wizard.step == S.Q1
+    assert v.wizard.step == S.WARNING                                     # 저절로 넘어가지 않는다 (2026-12-08)
     accepted, v = b.press("exited", token=v.wizard.token - 1)             # 이전 화면에서 누른 버튼 (I9)
-    assert not accepted and v.wizard.step == S.Q1
+    assert not accepted and v.wizard.step == S.WARNING
 
 
 def test_actions_ignored_when_wizard_disabled():
@@ -233,9 +235,7 @@ def test_http_wizard_bool_token_ignored(served):
 
 def test_http_sos_goes_to_wizard(served):
     hub, server = served
-    assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": False})   # 대기 화면에는 SOS가 없다
-    _post(server.port, "/api/wizard/start", json.dumps({"token": hub.wizard.token}).encode())
-    assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": True})
+    assert _post(server.port, "/api/sos", b"{}") == (200, {"accepted": True})    # 대기 로고 화면에서도 바로 (2026-12-08)
     assert hub.wizard.current == S.ALERT
 
 

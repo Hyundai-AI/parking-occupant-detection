@@ -6,8 +6,8 @@
   "display": {
     "level": "BLOCKED",
     "color": "red",
-    "title": "하차를 확인해주십시오.",
-    "message": "입고 전 모든 사람의 하차를 확인한 뒤 단말기 버튼을 눌러주세요.",
+    "title": "경고! 차량 내에 사람이 탐지되었습니다!",
+    "message": "2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.",
     "action": "check_inside"
   },
   "voice": {
@@ -61,7 +61,9 @@
     "failures": 1,
     "max_retries": 2,
     "reason": "person_B",
-    "actions": [],
+    "actions": [
+      "exited"
+    ],
     "occupied_nodes": [
       "B"
     ],
