@@ -2,7 +2,7 @@
 
 > 7조 멈춰조 · 담당: 통신 개발 · 갱신 2026-12-08 (`main` `0015414` 기준)
 > 구현된 규격은 §1(UDP v4), §2(현장 구성), §9.1~9.3(위저드 POST·검사 근거 교환·탐지 근거 사진), §9.6(조명 HTTP)이다. §3~5·7은 제안, 하차 장면 요약(§9.5)은 노드 쪽을 지워 C 쪽 규격만 기록으로 남았다.
-> 기준은 현행 **보드 간 프로토콜 v4**(`common/messages.py` `PROTOCOL_VERSION = 4`), [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·013, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-010·012~016이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
+> 기준은 현행 **보드 간 프로토콜 v4**(`common/messages.py` `PROTOCOL_VERSION = 4`), [`DECISIONS.md`](../DECISIONS.md) DEC-005·011·013·014, [`EXPERIMENTS.md`](EXPERIMENTS.md) EXP-010·012~016·019이다. 11월 비교 측정은 [`comm_data/`](../comm_data/), 12월 1일 실기 결과는 §6.2, 위저드 통신은 §9에 정리했다.
 > 이전 판(r1·r2)은 팀 구조와 달라 폐기했다 (작성자 로컬 보관).
 
 ## 0. 이 문서의 범위
@@ -268,9 +268,9 @@
 
 | 구간 | 현장 설정과 처리 |
 |---|---|
-| 항상 | `Report`·`Control`은 200 ms 주기다. 노드 추론은 위저드 `STANDBY` 동안 `Control.active=false`로 쉬고(§1 v4), 그 밖의 단계에서는 계속 돈다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
+| 항상 | `Report`·`Control`은 200 ms 주기다. 노드 추론은 위저드 `STANDBY`의 로고 화면(`reason` `standby`) 동안 `Control.active=false`로 쉬고(§1 v4), 첫 터치(인사 안내)부터 계속 돈다. C와 각 노드의 `node_timeout_ms`는 2500 ms다 |
 | 검사 중 | A·B의 현재 `confirm_id`에 대한 `Report.confirm`을 본다. `confirm_frames: 10`, C의 `confirm_timeout_s: 8.0`, `empty` 수신 시 근거 나이 상한 `max_evidence_age_ms: 3000`. `Inspection.step()`의 판정은 [FSM_FLOW.md](FSM_FLOW.md)를 본다. 저장한 `empty`는 그 노드가 무응답(`node_timeout_ms` 초과)이 되거나 `boot`가 바뀌거나 같은 번호에 `empty`가 아닌 답을 보내면 버린다. 저장한 `fault`는 같은 검사 안에서 `empty`로 바뀌지 않는다(`occupied`로는 바뀐다). 제한 시간을 넘긴 틱부터는 새 `empty`를 받지 않는다(`occupied`·`fault`는 받는다). 남은 한계: `node_timeout_ms`(현장 2.5초)보다 짧은 끊김 동안에는 C가 마지막 `empty`를 그대로 보므로, 그 사이 다른 노드가 모두 답하면 통과할 수 있다. 근본 완화는 Wi-Fi 절전을 끈 뒤 `node_timeout_ms`를 줄이는 것이다 |
-| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 3초 뒤 `INBOUND`에서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’·확인 불가 ‘다시 확인’은 새 번호로 다시 분석한다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
+| 검사 종료 후 | `confirm_id`를 해제하고 결과를 유지한다. 통과(`SAFE`) 3초 뒤 `INBOUND`에서 차량 번호를 입력하면 허가를 내고 3초 뒤 `STANDBY`다. Q1 ‘하차했습니다’는 새 번호로 다시 분석한다. 확인 불가(fault·무응답·시간 초과)는 시연용 임시 처리로 `SAFE`가 된다(`confirmed_without_<노드>`, [FSM_FLOW.md](FSM_FLOW.md), DECISIONS DEC-014). 원칙은 차단이며 운영 전에 되돌린다. 분석은 `analysis_s`(3초)가 지나야 통과할 수 있다 |
 | 범위 밖(팀 결정) | 번호 입력 시 근거 재검증과 `SAFE`·`INBOUND` 중 재진입 감지. 실시간 보고는 `SAFE`·`INBOUND`의 분석 결과를 바꾸지 않는다(DEC-013) |
 
 설정값은 `config/field/hub_c.yaml`과 `config/field/node_*.yaml` 기준이며 분석·전환 기준은 [SCENARIOS.md §1](SCENARIOS.md#1-흐름)을 본다.
@@ -320,7 +320,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 | 세션 키 | `(Control.boot, session)`이다. 첫 기동 번호는 0이며 C가 `active=false → true` 전이마다 다음 번호를 발급한다(`MAX_SEQ` 뒤 0). C를 재시작하면 `boot`가 달라진다. 관리자 초기화는 기존 세션을 닫는다. 대기 화면이 없는 설정은 처음부터 새 세션을 열고, 관리자 초기화 때 다시 번호를 발급한다 |
 | 노드 전송 | (제거됨, 2026-12-07) |
 | C 보관 | 현재 세션의 노드별 인원과 사진만 메모리에 둔다. 기본 노드당 4장, 장당 256 KiB이며 사진 번호는 0부터 장수 상한 미만이다. 검사 번호가 바뀌어도 유지하고, 세션 변경·휴면·허브 종료 시 삭제한다 |
-| C → D SSE | 활성 세션의 `wizard.recap`은 `{"count": null, "photos": []}` 형태로 시작한다. `count`에는 수신한 노드별 인원 중 최댓값을 싣고, `photos`에는 `/api/recap/` 사진 주소를 싣는다. 세션이 없으면 키를 생략한다 |
+| C → D SSE | 활성 세션의 `wizard.recap`은 `{"count": null, "photos": []}` 형태로 시작한다. `count`에는 수신한 노드별 인원의 합(상한 99)을 싣고, `photos`에는 `/api/recap/` 사진 주소를 싣는다. 세션이 없으면 키를 생략한다 |
 | 설정 | `hub.recap.enabled` 기본값은 `false`이며 `wizard.enabled: true`일 때만 켤 수 있다. 상한 설정은 `hub.recap.max_photos_per_node`, `hub.recap.max_photo_bytes`이며 노드 업로더에도 같은 한도를 넘긴다. 비활성 상태에서 recap HTTP 경로는 404다 |
 
 | 경로 | 요청 | 응답 |
@@ -357,7 +357,7 @@ D 화면: SSE의 wizard.evidence 주소를 GET (WARNING·Q1·ALERT에서만 <img
 
 ### A.1 메시지와 설정
 
-- RGB는 `node: "RGB"`로 v3 `Report`를 보낸다. 팀 `main`에 `config/node_rgb.yaml`과 RGB가 등록된 `config/hub_c_cycle.yaml`이 있다.
+- (당시 기록) RGB는 `node: "RGB"`로 v3 `Report`를 보냈다. 지금 코드로 돌리면 v4로 보낸다. 팀 `main`에 `config/node_rgb.yaml`과 RGB가 등록된 `config/hub_c_cycle.yaml`이 있다.
 - 아래는 실기 주소와 노드별 `role`·`required` **제안**을 넣은 예시다. `main`은 `hub.nodes`에 등록된 노드를 모두 필수로 취급한다.
 
 ```yaml
