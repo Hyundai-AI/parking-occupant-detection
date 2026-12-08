@@ -60,6 +60,7 @@ class ActivityGate:
         if awake and not self.awake:
             c.fsm.reset()
             c.health.reset()
+            c.detector.reset()             # window_band: 이번 회차의 창문을 다시 찾는다
             log.info("woke up (C: active) -> detection restarts from INIT")
         elif not awake and self.awake:
             log.info("resting (C: standby) -> inference paused")
