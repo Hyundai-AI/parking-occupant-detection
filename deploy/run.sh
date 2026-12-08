@@ -6,13 +6,14 @@
 #   1) 최신 코드 받기 (git pull --ff-only. 설정 파일의 로컬 수정(IP·crop·roi)은 autostash로 지킨다)
 #   2) 카메라(a·b): 설정의 link.hub · evidence.url 두 곳을 C 주소로 채운다 (C_IP 자리표시자든 예전 IP든)
 #   e = 적외선 조명 Pi(rpi-lhs5979): C의 HTTP로 릴레이를 켜고 끈다 (python -m psafe.light, GPIO26·포트 8090)
-#   3) 이 보드에 있는 가상환경 중 필요한 패키지가 있는 것을 찾아 실행한다 (PYTHONPATH=src라 pip 설치가 없어도 됨)
+#   3) 가상환경 ~/psafe-venv(deploy/setup_venv.sh로 만듦)로 실행한다 (PYTHONPATH=src라 psafe를 pip로 설치하지 않음).
+#      실행 전에 라이브러리 버전이 requirements/*.txt와 같은지 한 줄로 찍는다 (다르면 경고만, 실행은 그대로)
 #
 #   --no-pull   코드를 받지 않고 바로 실행 (인터넷이 없을 때)
 #   --install   ~/.bashrc에 별칭 'psafe'를 등록한다. 다음부터는 새 터미널에서 psafe 만 치면 된다
 #
 # 환경 변수: PSAFE_C_IP  C 주소 (기본 192.168.20.42)
-#            PSAFE_VENV  가상환경을 직접 지정 (자동으로 못 찾을 때)
+#            PSAFE_VENV  가상환경을 직접 지정 (기본 ~/psafe-venv)
 set -u
 
 ROLE="${1:-}"
@@ -104,9 +105,10 @@ if [ "$ROLE" = c ] && grep -qE "(^|[^A-Z])(A|B)_IP:" "$CFG"; then
 fi
 
 # ---- 3) 가상환경 찾기 ----
+# 5대 모두 ~/psafe-venv 하나 (2026-12-08 통일, deploy/setup_venv.sh). 예전 이름(eg, .venv, MockOndeviceProject 등)은 찾지 않는다
 CANDS=()
 [ -n "${PSAFE_VENV:-}" ] && CANDS+=("$PSAFE_VENV")
-CANDS+=("$REPO/.venv" "$HOME/psafe-venv" "$HOME/exitguard-venv" "$HOME/MockOndeviceProject/.venv" "$HOME/venvs/psafe")
+CANDS+=("$HOME/psafe-venv")
 PY=""
 for v in "${CANDS[@]}"; do
   [ -x "$v/bin/python" ] || continue
@@ -120,11 +122,12 @@ fi
 if [ -z "$PY" ]; then
   echo "[run] 필요한 패키지가 있는 파이썬을 찾지 못했습니다 ($NEED)."
   echo "      찾아본 곳: ${CANDS[*]} /usr/bin/python3"
-  echo "      가상환경을 직접 지정: PSAFE_VENV=~/my-venv $0 $ROLE"
+  echo "      가상환경 새로 만들기: deploy/setup_venv.sh $ROLE"
   exit 1
 fi
 echo "[run] 파이썬: $PY"
 export PYTHONPATH="$REPO/src${PYTHONPATH:+:$PYTHONPATH}"
+"$PY" -m psafe.tools.envcheck --role "$ROLE" 2>/dev/null || true   # 버전 한 줄 (다르면 경고만)
 
 # ---- 실행 ----
 if [ "$ROLE" = d ]; then

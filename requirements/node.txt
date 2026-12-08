@@ -1,0 +1,14 @@
+# 카메라 Pi A·B (common + node). 설치: deploy/setup_venv.sh a  (또는 b)
+#   = /usr/bin/python3 -m venv --system-site-packages ~/psafe-venv
+#     ~/psafe-venv/bin/pip install -r requirements/node.txt
+#
+# apt로 함께 쓰는 것 (pip로 설치하지 않음, 2026-12-08 5대 실측):
+#   python3-picamera2 0.3.39-1, python3-libcamera 0.8.0+rpt20261104-1, python3-simplejpeg 1.8.1-1+trixie
+-r base.txt
+onnxruntime==1.32.0
+# OpenCV는 이 패키지 하나만 (opencv-python·opencv-contrib-python과 같이 설치하면 cv2가 겹친다).
+# 4.11.0.86: Python 3.13 지원, numpy 2.x로 빌드, numpy>=1.19.3이면 동작 (시스템 numpy 2.2.4와 맞음)
+opencv-python-headless==4.11.0.86
+# onnxruntime이 끌어오는 것 (2026-12-08 B 실측 버전으로 고정)
+flatbuffers==25.12.19
+protobuf==7.36.2
