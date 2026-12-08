@@ -55,7 +55,7 @@ class WizardConfig:
     # 단계 음성 폴더 (D와 같은 assets/voice). 있으면 ALERT·MANAGER·입고 진행 안내의 자동 전환을 그 단계 음성이
     # 끝날 때까지 미룬다 (화면과 음성을 맞춘다). 없음(null)이면 시간 설정만 쓴다
     voice_dir: str | None = None
-    # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): STANDBY 인사 화면 · SAFE · WARNING
+    # 무조작 시간 초과 -> STANDBY (그 단계에 들어온 시각 기준): STANDBY 인사 화면 · SAFE. 사람 감지 WARNING은 시간 초과 없음 (2026-12-09)
     input_timeout_s: float = 30.0
     inbound_timeout_s: float = 60.0    # INBOUND 번호 입력 무조작 시간 초과 -> STANDBY (허가 없음)
     notice_s: float = 3.0              # 자동으로 넘기는 안내 시간: 입고 진행 안내 -> STANDBY (SAFE·WARNING은 버튼으로만 넘어간다)
