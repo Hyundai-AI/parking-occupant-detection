@@ -322,7 +322,7 @@ Pi D 설치와 부팅 시 자동 실행은 [`deploy/pi_d/README.md`](../deploy/p
 python -m psafe.tools.fake_hub --open
 ```
 
-`fake_hub`는 키로 판정을 고릅니다. `python -m psafe.tools.fake_nodes`는 모의 A·B 보고에 실제 `Aggregator.step()`을 적용합니다([FSM_FLOW.md](FSM_FLOW.md) §3, ①~⑥). 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다. `fake_nodes`의 사람 감지 우선순위 시험 키 `p`는 터미널에서 누릅니다.
+`fake_hub`는 키로 판정을 고릅니다. `python -m psafe.tools.fake_nodes`는 모의 A·B 보고에 실제 `Aggregator.step()`을 적용합니다([FSM_FLOW.md](FSM_FLOW.md) §1의 ①~⑥). 이 두 도구는 위저드를 끈 자동 모드 화면용입니다. 키는 터미널이나 브라우저(`?testkeys=1`)에서 누릅니다. `fake_nodes`의 사람 감지 우선순위 시험 키 `p`는 터미널에서 누릅니다.
 
 두 도구의 옵션은 `--port`, `--bind 0.0.0.0`(다른 기기에서 보기), `--occupied-block-s 10`(사람 감지가 지속되면 빨강)입니다. 화면만 시연할 때는 `?demo=1`을 씁니다.
 
@@ -344,15 +344,16 @@ python -m psafe.tools.fake_wizard                  # 브라우저 http://127.0.0
 python -m psafe.tools.fake_wizard --wifi field     # 현장 Wi-Fi 지연 흉내 (왕복 약 0.8초)
 ```
 
-모의 A·B·RGB와 C는 `LoopbackNetwork`로 메모리에서 메시지를 주고받습니다. C는 실제 `Hub`·`WizardFSM`·HTTP 상태 서버를 실행합니다. 화면을 두 번 눌러 분석을 시작하고 터미널 키로 모의 노드 상태를 바꿉니다. Pi D에서 보려면 `--bind 0.0.0.0`으로 띄우고 `app_kiosk.py --server http://<PC IP>:8080`으로 접속합니다. 표의 2초·5초는 모의 노드가 요청을 본 뒤 답을 만드는 시간입니다. 화면 전환에는 통신·판정·표시 주기가 추가됩니다.
+모의 A·B·RGB와 C는 `LoopbackNetwork`로 메모리에서 메시지를 주고받습니다. C는 실제 `Hub`·`WizardFSM`·HTTP 상태 서버를 실행합니다. 화면을 두 번 눌러 분석을 시작하고 터미널 키로 모의 노드 상태를 바꿉니다. Pi D에서 보려면 `--bind 0.0.0.0`으로 띄우고 `app_kiosk.py --server http://<PC IP>:8080`으로 접속합니다. 표의 2초·5초는 모의 노드가 요청을 본 뒤 답을 만드는 시간입니다. 화면 전환에는 통신·판정·표시 주기가 추가됩니다. 이 도구는 지금도 모의 RGB 노드를 함께 띄웁니다(현장 구성에는 RGB가 없음). 확인 불가는 현장 위저드와 같이 시연용 임시 처리로 `SAFE`가 됩니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)).
 
 | 키 | 카메라가 보는 것 | 분석을 시작하면 |
 |---|---|---|
 | 1 | 모두 비어 있음 (모의 응답 2초) | 조명 안정 0.5초 + 3초 분석 뒤 초록 `SAFE` → 차량 번호 입력 |
 | 2 · 3 | B(실내) / RGB(외부) 사람 1명 | 빨강 `WARNING` + 사진 배너 → `Q1` |
-| 4 | A 카메라 고장 | 다른 노드의 답이 모이면 빨강 ‘내부를 확인할 수 없습니다’ |
-| 5 | RGB 무응답 | 답이 부족한 채 검사 제한(8초)을 넘기면 빨강 ‘내부를 확인할 수 없습니다’ |
+| 4 | A 카메라 고장 | A를 빼고 B·RGB 답으로 3초 뒤 초록 `SAFE` (사유 `confirmed_without_A`) |
+| 5 | RGB 무응답 | RGB 답을 검사 제한(8초)까지 기다린 뒤 초록 `SAFE` |
 | 6 | A 느림 (모의 응답 5초) | 5초 뒤 초록 `SAFE` |
+| 7 | 카메라 모두 고장 | 3초 뒤 초록 `SAFE` (확인 불가 통과, 시연용) |
 | w · 0 · q | 현장 Wi-Fi 지연 켜기/끄기 · C 송신 중단/재개 · 종료 | 무수신 1초 초과 후 다음 화면 갱신에서 빨강 |
 
 사람 감지가 `max_retries`(2)회째면 위 경고 대신 관리자 호출(`ALERT`)로 전환합니다. 확인 불가는 세지 않습니다.
