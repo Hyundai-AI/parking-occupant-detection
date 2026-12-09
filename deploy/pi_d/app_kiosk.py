@@ -300,7 +300,7 @@ def main() -> int:
         if view.windowHandle() is not None:
             view.windowHandle().setScreen(target)
     names = ", ".join(f"{s.name()} {s.geometry().width()}x{s.geometry().height()}" for s in qscreens)
-    print(f" - 디스플레이: {target.name()} {screen.width()} x {screen.height()}  (전체: {names})")
+    print(f" - 디스플레이: {target.name()} {screen.width()} x {screen.height()}  (전체: {names}, Qt {app.platformName()})")
     if args.windowed:
         view.resize(int(screen.width() * 0.8), int(screen.height() * 0.8))
         view.show()
