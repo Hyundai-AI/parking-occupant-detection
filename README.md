@@ -96,6 +96,8 @@ Raspberry Pi 4 5대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 │   └── *.yaml                  # PC 시험용 설정 (가짜 카메라·영상·웹캠, 출력 Pi D)
 ├── 📂 deploy
 │   ├── run.sh                  # 보드 실행 한 줄: 코드 받기 → 실행 (a·b·c·d·e)
+│   ├── setup_venv.sh           # 보드별 가상환경 ~/psafe-venv 만들기 (처음 한 번)
+│   ├── autostart               # 현장 주소일 때만 전원만 넣으면 자동 실행
 │   ├── pi_d                    # 출력 Pi D: 화면 키오스크·음성·LED 실행기
 │   └── pi_light                # 조명 Pi E: 릴레이 배선·실행 안내
 │

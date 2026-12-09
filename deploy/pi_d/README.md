@@ -48,6 +48,7 @@
 ```bash
 sudo apt install -y python3-pyqt5 python3-pyqt5.qtwebengine fonts-noto-cjk \
                     python3-numpy python3-yaml python3-gpiozero python3-lgpio alsa-utils
+deploy/setup_venv.sh d           # 가상환경 ~/psafe-venv 준비 (처음 한 번)
 aplay assets/voice/confirmed.wav  # USB 스피커 확인 (안 들리면 아래 '스피커 선택')
 PYTHONPATH=src python3 -m psafe.tools.voice_check   # 위저드 음성 전부 재생 + 끊고 바로 다음 재생 점검 (마지막 줄 OK)
 ```
@@ -92,7 +93,7 @@ deploy/run.sh d                    # 또는 psafe. DSI·HDMI가 둘 다 켜져 �
 
 - `deploy/run.sh d`가 `deploy/pi_d/mirror.sh`를 불러 `wl-mirror --fullscreen-output <HDMI> <DSI>`를 띄우고,
   키오스크는 터치스크린에 띄운다(`app_kiosk.py --screen`, 환경 변수 `PSAFE_KIOSK_SCREEN`). 자동 실행(데스크톱)도 같은 길을 탄다.
-- 복제할 때는 키오스크를 XWayland(`QT_QPA_PLATFORM=xcb`)로 띄운다. Qt5가 Wayland로 뜨면 창을 터치스크린으로 보낼 수 없어 HDMI에 뜬다.
+- 복제할 때는 키오스크를 XWayland(`QT_QPA_PLATFORM=xcb`)로 띄운다. Qt5가 Wayland로 뜨면 창을 터치스크린으로 보낼 수 없어 HDMI에 뜬다. 데스크톱 환경이 미리 넣어 둔 `QT_QPA_PLATFORM` 값도 이때는 `xcb`로 덮어쓴다(실행 로그에 바꾼 값이 찍힘). 다른 값을 꼭 써야 하면 `PSAFE_KIOSK_QPA`로 준다.
 - HDMI 쪽은 비율을 지켜 확대한다(터치스크린 800×480 → 1920×1080 모니터 양옆에 검은 띠). 화면 안의 동작(자주 묻는 질문 창, 번호 입력 중 숫자)도 그대로 보인다.
 - wl-mirror가 없거나, 모니터나 터치스크린 중 하나만 꽂혀 있으면 예전처럼 기본 화면에 키오스크만 띄운다.
 - 끄기: `PSAFE_D_MIRROR=off deploy/run.sh d`. HDMI 출력 이름 지정: `PSAFE_D_MIRROR=HDMI-A-2`.
@@ -148,6 +149,10 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://127.0.0.1:8080   # �
 위저드(현장)에서는 단계가 바뀌는 즉시 음성을 요청하므로 화면과 같이 나옵니다(모의 시험에서 화면·음성 모두 C 전환 뒤 0.05초 안. 실기는 aplay 시작·ALSA 버퍼만큼 더). 음성이 늦거나 끊기면 `voice_check`의 2번 항목을 봅니다. 아래는 자동 모드 규칙입니다. 판정 Pi(C)의 출력 FSM은 음성이 지정된 더 엄격한 상태로 바뀌면 즉시 재생을 요청합니다. 음성이 지정된 상태로 풀리거나 같은 수준으로 바뀌면 `voice_gap_s`(기본 3초) 간격을 둡니다. 화면과 LED는 상태 수신 시 바로 바뀝니다. 재연결 뒤에는 현재 음성이 다시 나올 수 있습니다. [UI_SCREEN.md §3.2](../../docs/UI_SCREEN.md#32-출력-fsm-판정--화면음성신호등-python이-정함)
 
 ## 부팅 시 자동 실행
+
+**현장 방식 (2026-12-08~):** 데스크톱 자동 로그인을 켠 뒤 저장소 폴더에서 `deploy/autostart/install.sh d 192.168.20.221`로 등록한다. 현장 주소일 때만 `deploy/run.sh d`와 같은 길(HDMI 복제 포함)로 띄운다. 해제는 `deploy/autostart/install.sh --remove`. [자동 실행 안내](../autostart/README.md)
+
+이 방식으로 등록했다면 아래 예전 방식의 `~/.config/autostart/exitguard-screen.desktop`은 지운다(둘 다 있으면 키오스크가 두 번 뜬다). 아래는 예전 방식 기록이다.
 
 `start_kiosk.sh`의 기본 C 주소는 `http://192.168.20.100:8080`입니다. 실기 C 주소는 `192.168.20.42`입니다. 등록할 때 `PSAFE_SCREEN_URL`로 지정합니다. [현장 구성·IP](../../docs/COMM_PROTOCOL.md#2-현장-구성-2026-12-08)
 

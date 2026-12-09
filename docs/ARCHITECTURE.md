@@ -67,7 +67,7 @@
 |---|---|---|
 | Source | 카메라에서 프레임을 가져옴 | `node/sources/` |
 | Health | 빈 프레임·밝기·화면 정지 등을 검사. 기준 위반 시 추론을 건너뛰고 FAULT. 차량 내부 가시성 기준은 미확정 | `node/health.py` |
-| Detector | YOLO로 사람을 찾음 (ONNX) | `node/detectors/` |
+| Detector | YOLO로 사람을 찾음 (ONNX). 현장 A·B는 `window_band`: 검사 회차 시작 때 창문 모델(side_v2)로 창문을 찾아, 찾으면 그 높이의 1280×384 띠를 640×192 모델에, 못 찾으면 1280×640 기본 영역을 640×320 모델에 넣어 사람을 찾음 | `node/detectors/` |
 | FSM | 위 결과를 모아 "내 판단" 상태를 정함 | `node/fsm.py` |
 | Link | 판단을 C로 보내고, C의 요청을 받음 | `node/link.py` (메시지 형식은 `common/`) |
 
@@ -168,7 +168,7 @@ src/psafe/
 ├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 ├─ light/    Pi E: 적외선 조명 릴레이 HTTP 서버 (GPIO26, 포트 8090)
-└─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report, voice_check
+└─ tools/     bench_yolo, bashrc_fix, envcheck, exitcheck, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report, voice_check
 config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
@@ -262,7 +262,7 @@ psafe는 pip로 설치하지 않는다(`run.sh`가 `PYTHONPATH=src`). 예전 edi
 1. 개발 PC에서 테스트 통과(CI 초록불) 후 main에 머지
 2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 5대가 같은 커밋인지 확인
 3. 설치 그룹이 바뀌었으면 위 표의 설치 명령을 다시 실행
-4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md), E는 [조명 Pi 안내](../deploy/pi_light/README.md)(`sudo systemctl restart psafe-light`)를 봅니다.
+4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md), E는 [조명 Pi 안내](../deploy/pi_light/README.md)를 봅니다. 현장 자동 실행([deploy/autostart](../deploy/autostart/README.md))을 등록한 A·B·C·E는 `git pull` 뒤 `sudo systemctl restart psafe-auto`로 재시작합니다(E의 예전 `psafe-light`를 대신함).
 
 ---
 
