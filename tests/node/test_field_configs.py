@@ -63,8 +63,19 @@ def test_field_node_stops_when_only_evidence_url_is_left_unfilled(path):
 def test_nodes_use_team_model_in_repo(path):
     opts = read_yaml(path)["model"]["options"]
     for key in ("window_weights", "band_weights", "full_weights"):
+        if key not in opts:                                           # full_weights는 fallback_y를 쓰면 없음
+            continue
         assert Path(opts[key]).is_file(), (f"{opts[key]} not in repo (run tests from repo root; "
                                            "make it with scripts/model/export_window_band.py)")
+
+
+@pytest.mark.parametrize("path", NODES)
+def test_nodes_fall_back_to_old_fixed_band_when_no_window(path):
+    # 창문을 못 찾으면 12/07 고정 띠 (원본 1280x960의 y 344~728)를 640x192 사람 모델로 본다 (2026-12-09)
+    data = read_yaml(path)
+    opts = data["model"]["options"]
+    crop_y = data["source"]["options"]["crop"][1]
+    assert "full_weights" not in opts and crop_y + opts["fallback_y"] == 344
 
 
 def test_field_hub_config_needs_real_node_ips():

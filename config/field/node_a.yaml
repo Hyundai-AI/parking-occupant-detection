@@ -1,4 +1,4 @@
-# 실기: 카메라 노드 A (NoIR CSI 카메라 + 창문 기준 띠 window_band: side_v2 + 사람 모델 640x192 팀 INT8 / 640x320 COCO, 차량 측면). PC 시험용은 config/node_a.yaml.
+# 실기: 카메라 노드 A (NoIR CSI 카메라 + 창문 기준 띠 window_band: side_v2 + 사람 모델 640x192 팀 INT8, 차량 측면). PC 시험용은 config/node_a.yaml.
 #   ExitGuard 폴더에서 실행 (모델 경로가 상대 경로):  python -m psafe --config config/field/node_a.yaml
 #
 # 채울 것 — PC에서 고쳐 커밋하고 Pi는 git pull만 한다 (Pi에서 고치면 pull 충돌):
@@ -10,7 +10,9 @@
 #   기본 영역 = 가로 전체 x 세로 y 216~856 (1280x640, 640x320 입력. 예전 띠 y 344~728을 감싼다).
 #   회차 시작(첫 터치로 노드가 깨어날 때) 처음 3장에서 side_v2(640x320)로 창문을 찾는다.
 #     찾으면: 창문 세로 가운데에 맞춘 1280x384 띠 -> 사람 모델 640x192 (그 회차 끝까지, 약 8 fps)
-#     못 찾으면: 기본 영역 1280x640 전체 -> 사람 모델 640x320 (그 회차 끝까지)
+#     못 찾으면: 예전 고정 띠 (원본 y 344~728 = 기본 영역 y 128~512, 1280x384) -> 같은 사람 모델 640x192
+#               (2026-12-09 변경. 그 전에는 기본 영역 1280x640 전체 -> COCO 640x320)
+#     창문을 찾아 보는 처음 3장 동안에도 사람은 고정 띠로 찾는다
 #   모델 3개(창문 320x640, 사람 192x640·320x640)는 scripts/model/export_window_band.py로 만든다.
 #   예전 고정 띠로 돌아가려면 아래 "이전 방식" 주석대로 source.crop과 model을 바꾼다.
 #
@@ -18,7 +20,8 @@
 #   출력이 end2end [1, 300, 6]이라 yolo_onnx가 모양을 보고 알아서 읽는다 (yolo_common.decode_end2end).
 #   12/05 B 녹화에서 차 안 사람은 COCO보다 높게(0.8대) 잡고, 차 밖 사람은 대부분 잡지 않았다.
 #   COCO 모델로 돌아가려면 band_weights를 yoloModels/yolo26n_coco_192x640.onnx로 바꾼다.
-#   창문을 못 찾은 회차의 full_weights는 아직 COCO 640x320 그대로다.
+#   창문을 못 찾았을 때 다시 기본 영역 전체(640x320)를 보려면 fallback_y 줄을 지우고
+#   full_weights: yoloModels/yolo26n_coco_320x640.onnx 를 넣는다.
 #
 # 모델 (2026-12-07): 파인튜닝하지 않은 COCO yolo26n을 입력 640x192(가로x세로)로 내보낸 FP32 ONNX.
 #   1280x960 프레임에서 10:3 창문 띠(1280x384)를 잘라 넣으면 여백 없이 640x192에 꼭 맞는다.
@@ -42,11 +45,11 @@ model:
   name: window_band                  # 창문 위치에 맞춰 사람 검출 띠를 옮긴다 (node/detectors/window_band.py)
   options:
     window_weights: yoloModels/side_v2_yolo26n_320x640.onnx   # 창문 모델 side_v2 (입력 640x320)
-    band_weights: yoloModels/best_int8_percentile_192x640.onnx   # 창문을 찾았을 때 사람 모델 (입력 640x192, 팀 INT8)
-    full_weights: yoloModels/yolo26n_coco_320x640.onnx        # 못 찾았을 때 사람 모델 (입력 640x320)
+    band_weights: yoloModels/best_int8_percentile_192x640.onnx   # 사람 모델 (입력 640x192, 팀 INT8). 창문 띠·고정 띠 모두
+    fallback_y: 128                  # 못 찾았을 때 고정 띠 위쪽 y (기본 영역 기준. 원본 y 344 = 216 + 128, 띠 높이 384)
     window_conf: 0.30                # 창문 박스 신뢰도 기준 (12/08 1205 시험: 0.3에서 F1 최고)
     window_frames: 3                 # 회차 시작 때 창문을 찾아 보는 장수 (가장 확실한 장으로 띠를 정함)
-    margin: 0.15                     # 창문 위아래 여유 (창문 높이 대비). 여유 포함 창문이 384px보다 크면 기본 영역
+    margin: 0.15                     # 창문 위아래 여유 (창문 높이 대비). 여유 포함 창문이 384px보다 크면 고정 띠
     classes: [person]                # 사람만 남김 (COCO 80클래스 모델에 필요, 팀 모델은 원래 사람뿐)
     conf_threshold: 0.20
     threads: 3                       # Pi 4 기준 (EXP-005)
