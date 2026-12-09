@@ -64,7 +64,7 @@ python -m psafe --config config/field/hub_c.yaml
 # Pi D: 화면 + 음성 + LED (명령 하나)
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --server http://<C 주소>:8080
 
-# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t s u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
+# 판정 Pi 없이 화면만 시연 (자동 모드 1~7, 위저드 `a q g w e r f t u o`, 0 = 수신 중단). 음성·LED는 나오지 않음
 DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 ```
 

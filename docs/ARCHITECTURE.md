@@ -150,7 +150,7 @@
 
 | 상태 | 처리 |
 |---|---|
-| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼(내부 이름 `sos`) 또는 사람 검출 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초와 음성 길이 중 긴 시간(약 5.4초) 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 사람 검출만 셉니다. 확인 불가는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. | 관리자 호출은 시연용입니다.
+| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼(내부 이름 `sos`) 또는 사람 검출 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초와 음성 길이 중 긴 시간(약 5.4초) 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 사람 검출만 셉니다. 확인 불가는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. 관리자 호출은 시연용입니다. |
 | 구현 전 | 실제 관리자 알림, 수신 확인·이력 관리, 인증된 복구 절차는 후속 항목입니다. |
 
 ---
@@ -173,7 +173,9 @@ config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출�
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
 deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
-deploy/pi_light/  Pi E 릴레이 배선 · 자동 실행 서비스(psafe-light.service)
+deploy/pi_light/  Pi E 릴레이 배선 · 자동 실행 서비스(psafe-light.service, 현장 자동 실행은 autostart의 psafe-auto)
+deploy/autostart/ 현장 자동 실행 등록(install.sh: A·B·C·E는 systemd psafe-auto, D는 데스크톱 자동 실행)
+deploy/setup_venv.sh  역할별 가상환경 만들기(~/psafe-venv)
 deploy/run.sh     현장 실행 스크립트 (역할 a|b|c|d|e)
 scenarios/        자동 시험 시나리오
 tests/            자동 테스트 (common · node · hub · ui · tools)

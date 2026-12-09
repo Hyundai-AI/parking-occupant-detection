@@ -60,7 +60,7 @@
 | A | rpi-syw3480 | 192.168.20.22 | 측면 NoIR 카메라, 실시간 YOLO | UDP 5006 ↔ C |
 | B | rpi-lyb3550 | 192.168.20.10 | 측면 NoIR 카메라, 실시간 YOLO | UDP 5007 ↔ C |
 | C | rpi-oeh4409 | 192.168.20.42 | 판정·위저드 | UDP 5005, HTTP 8080 (SSE·POST·탐지 근거 사진) |
-| D | rpi-jws9934 | 192.168.20.23 | 화면·음성·신호등 출력, 터치 입력 전달 (판정 안 함) | HTTP → C 8080 |
+| D | rpi-jws9934 | 192.168.20.221 (2026-12-08~, 예전 측정 때는 .23) | 화면·음성·신호등 출력, 터치 입력 전달 (판정 안 함) | HTTP → C 8080 |
 | E | rpi-lhs5979 | 192.168.20.30 | 적외선 조명 릴레이 (GPIO26) | HTTP 8090 ← C. 저장소의 `config/field/hub_c.yaml`은 `hub.light.url: null`(조명 없이 분석)이므로 현장에서는 `http://192.168.20.30:8090`으로 바꿔 넣는다 |
 
 - IP는 공유기 실기 배정값이다. 핫스팟 등 망이 바뀌면 §4 절차로 다시 적는다. D·E는 UDP를 쓰지 않는다.
@@ -243,7 +243,7 @@
 
 | 경로 | 동작 및 요청 본문 |
 |---|---|
-| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `analyze`, `exited`, `home`, `proceed`, `inbound`, `sos`, `admin_reset`(1204 최종 state). JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다. `inbound`는 문자열 `plate`(차량 번호, 예 `12가3456`)가 함께 있어야 한다. 형식이 틀리면 FSM이 `accepted:false`로 거절한다. C는 번호를 로그·파일에 남기지 않는다 |
+| `POST /api/wizard/<action>` | `action`은 경로에 넣는다. `start`, `analyze`, `exited`, `proceed`, `inbound`, `sos`, `admin_reset`(1204 최종 state). JSON 객체의 `token`에 버튼을 눌렀을 때 화면에 있던 `wizard.token`을 보낸다. `sos`와 `admin_reset`만 생략 또는 `null`을 허용한다. `inbound`는 문자열 `plate`(차량 번호, 예 `12가3456`)가 함께 있어야 한다. 형식이 틀리면 FSM이 `accepted:false`로 거절한다. C는 번호를 로그·파일에 남기지 않는다 |
 | `POST /api/sos` | D의 별도 '관리자 호출' 버튼(내부 이름 `sos`)은 `{}`를 보낸다(`requestSos()`). C는 위저드가 켜져 있으면 `sos`를 token 검사 없이 접수한다. SOS가 허가를 내는 경로는 없다 |
 
 | HTTP | 응답 JSON | 조건 |
