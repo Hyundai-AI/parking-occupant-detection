@@ -142,8 +142,12 @@ if [ "$ROLE" = d ]; then
   if touch_out=$(bash "$REPO/deploy/pi_d/mirror.sh"); then
     export PSAFE_KIOSK_SCREEN="${PSAFE_KIOSK_SCREEN:-$touch_out}"
     # Qt5가 Wayland로 뜨면 창 위치를 못 정하고 전체화면도 화면을 못 고른다(labwc가 HDMI에 띄움).
-    # XWayland(xcb)로 띄워야 키오스크가 터치스크린으로 간다 (예전 start_kiosk.sh와 같은 방식)
-    export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}"
+    # XWayland(xcb)로 띄워야 키오스크가 터치스크린으로 간다 (예전 start_kiosk.sh와 같은 방식).
+    # 데스크톱·로그인 환경이 QT_QPA_PLATFORM=wayland를 미리 넣어 두는 경우가 있어 덮어쓴다
+    # (기본값 방식 ${QT_QPA_PLATFORM:-xcb}로는 wayland가 그대로 남아 HDMI에 떴다, 2026-12-09 실기).
+    # 다른 값을 꼭 써야 하면 PSAFE_KIOSK_QPA로 준다.
+    [ -n "${QT_QPA_PLATFORM:-}" ] && [ "$QT_QPA_PLATFORM" != xcb ] && echo "[run] QT_QPA_PLATFORM=$QT_QPA_PLATFORM -> ${PSAFE_KIOSK_QPA:-xcb} (복제 중에는 터치스크린 배치를 위해 바꿈)"
+    export QT_QPA_PLATFORM="${PSAFE_KIOSK_QPA:-xcb}"
   fi
   echo "[run] 화면: http://${C_IP}:8080"
   exec "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080"
