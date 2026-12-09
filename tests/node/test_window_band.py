@@ -1,4 +1,4 @@
-"""window_band: 회차 시작 때 창문을 찾아 사람 검출 띠를 위아래로 옮긴다. 못 찾으면 기본 영역 전체."""
+"""window_band: 회차 시작 때 창문을 찾아 사람 검출 띠를 위아래로 옮긴다. 못 찾으면 기본 영역 전체 또는 고정 띠."""
 
 import numpy as np
 import pytest
@@ -154,6 +154,60 @@ def test_rejects_bad_settings_and_is_registered():
     with pytest.raises(ValueError):
         make([[]], margin=1.5)
     assert "window_band" in DETECTORS._items
+
+
+# ---- 창문을 못 찾으면 고정 띠 (fallback_y, 2026-12-09) ----
+
+def make_fixed(window_results, band_results=None, fallback_y=128, **kw):
+    models = {}
+
+    def factory(weights, conf, classes, cmap):
+        models[weights] = FakeModel((320, 640) if weights == "w" else (192, 640),
+                                    window_results if weights == "w" else band_results)
+        return models[weights]
+
+    d = WindowBandDetector("w", "b", _factory=factory, fallback_y=fallback_y, **kw)
+    d.load()
+    return d, models
+
+
+def test_no_window_uses_fixed_old_band_with_band_model():
+    d, m = make_fixed([[]], band_results=[[person(0.8, 0.4, 0.5, 0.5, 1.0)]], window_frames=3)
+    assert d.full_model is None and set(m) == {"w", "b"}           # 기본 모델은 만들지 않는다
+    for i in range(5):
+        out = d.predict(pkt(i))
+        assert out.model_name == "window_band:fixed@128"           # 찾아 보는 3장 동안에도 고정 띠
+        (o,) = out.objects
+        assert o.bbox[1] == pytest.approx((128 + 0.5 * 384) / H) and o.bbox[3] == pytest.approx(512 / H)
+    assert len(m["w"].seen) == 3 and m["b"].seen == [(384, W)] * 5
+    assert d.band is None and d.stats["not_found"] == 1
+    assert d.current_band(W, H) == Band(128, 384, None, 0.0)
+
+
+def test_window_found_overrides_fixed_band():
+    d, m = make_fixed([[], [win(0.95, 60, 300, 1270, 420)]], window_frames=2)
+    assert d.predict(pkt(0)).model_name == "window_band:fixed@128"   # 아직 찾는 중
+    assert d.predict(pkt(1)).model_name == "window_band:band@168"    # 마지막 장에서 창문 띠로
+    d.predict(pkt(2))
+    assert d.band.y0 == 168 and d.stats["found"] == 1 and len(m["w"].seen) == 2
+    d.reset()                                                          # 다음 회차: 다시 고정 띠부터
+    m["w"].results = [[]]
+    for i in range(2):
+        d.predict(pkt(3 + i))
+    assert d.band is None and d.predict(pkt(9)).model_name == "window_band:fixed@128"
+
+
+def test_fixed_band_is_clamped_inside_image():
+    d, _ = make_fixed([[]], fallback_y=500, window_frames=1)
+    assert d.current_band(W, H).y0 == H - 384
+
+
+def test_needs_full_weights_or_fallback_y():
+    with pytest.raises(ValueError, match="full_weights or fallback_y"):
+        WindowBandDetector("w", "b", _factory=lambda *a: FakeModel((192, 640)))
+    for bad in (-1, 1.5, True):
+        with pytest.raises(ValueError, match="fallback_y"):
+            WindowBandDetector("w", "b", _factory=lambda *a: FakeModel((192, 640)), fallback_y=bad)
 
 
 def test_band_class_dataclass():
