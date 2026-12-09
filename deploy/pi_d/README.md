@@ -92,6 +92,7 @@ deploy/run.sh d                    # 또는 psafe. DSI·HDMI가 둘 다 켜져 �
 
 - `deploy/run.sh d`가 `deploy/pi_d/mirror.sh`를 불러 `wl-mirror --fullscreen-output <HDMI> <DSI>`를 띄우고,
   키오스크는 터치스크린에 띄운다(`app_kiosk.py --screen`, 환경 변수 `PSAFE_KIOSK_SCREEN`). 자동 실행(데스크톱)도 같은 길을 탄다.
+- 복제할 때는 키오스크를 XWayland(`QT_QPA_PLATFORM=xcb`)로 띄운다. Qt5가 Wayland로 뜨면 창을 터치스크린으로 보낼 수 없어 HDMI에 뜬다.
 - HDMI 쪽은 비율을 지켜 확대한다(터치스크린 800×480 → 1920×1080 모니터 양옆에 검은 띠). 화면 안의 동작(자주 묻는 질문 창, 번호 입력 중 숫자)도 그대로 보인다.
 - wl-mirror가 없거나, 모니터나 터치스크린 중 하나만 꽂혀 있으면 예전처럼 기본 화면에 키오스크만 띄운다.
 - 끄기: `PSAFE_D_MIRROR=off deploy/run.sh d`. HDMI 출력 이름 지정: `PSAFE_D_MIRROR=HDMI-A-2`.
