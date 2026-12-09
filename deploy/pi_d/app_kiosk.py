@@ -54,6 +54,7 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from output_runner import (OutputProcess, RedHold, build_output_config, default_light,  # noqa: E402
                            default_voice_player, load_yaml, parse_pins)
+from screens import ScreenInfo, pick_screen  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCREEN_DIR = REPO / "web" / "screen"
@@ -222,6 +223,9 @@ def main() -> int:
     p.add_argument("--debug", action="store_true", help="카메라별 상태 줄 표시 (?debug=1)")
     p.add_argument("--windowed", action="store_true", help="전체화면 대신 일반 창 (테스트용)")
     p.add_argument("--hide-cursor", action="store_true", help="마우스 커서 숨기기 (터치 전용)")
+    p.add_argument("--screen", default=os.environ.get("PSAFE_KIOSK_SCREEN", ""),
+                   help="띄울 화면: 비우면 기본 화면, touch=가장 작은 화면(7인치 터치스크린), 또는 출력 이름(예: DSI-1). "
+                        "HDMI 복제(mirror.sh)를 켜면 run.sh가 터치스크린 이름을 넣는다")
     p.add_argument("--timing", action="store_true",
                    help="화면·음성·LED가 바뀐 시각을 출력 (python3 -m psafe.tools.sync_report 로그파일 로 시차 표)")
     p.add_argument("--no-output", action="store_true", help="음성·신호등 출력 프로그램을 띄우지 않음 (화면만)")
@@ -285,8 +289,18 @@ def main() -> int:
         watchdog.start()
         app.aboutToQuit.connect(output.stop)
     view = KioskView(url, args.windowed, args.hide_cursor, args.timing)
-    screen = app.primaryScreen().geometry()
-    print(f" - 디스플레이: {screen.width()} x {screen.height()}")
+    qscreens = app.screens()
+    idx = pick_screen([ScreenInfo(s.name(), s.geometry().width(), s.geometry().height()) for s in qscreens], args.screen)
+    target = qscreens[idx] if idx is not None else app.primaryScreen()
+    screen = target.geometry()
+    if idx is not None:
+        # 터치스크린(기본 화면이 아닐 수 있음)에 띄운다: 위치를 그 화면으로 옮기고, 전체화면 요청도 그 화면에 하게 한다
+        view.setGeometry(screen)
+        view.winId()                                    # 창 핸들을 만들어야 windowHandle()이 생긴다
+        if view.windowHandle() is not None:
+            view.windowHandle().setScreen(target)
+    names = ", ".join(f"{s.name()} {s.geometry().width()}x{s.geometry().height()}" for s in qscreens)
+    print(f" - 디스플레이: {target.name()} {screen.width()} x {screen.height()}  (전체: {names})")
     if args.windowed:
         view.resize(int(screen.width() * 0.8), int(screen.height() * 0.8))
         view.show()
