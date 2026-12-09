@@ -80,6 +80,24 @@ DISPLAY=:0 python3 deploy/pi_d/app_kiosk.py --demo --windowed
 
 종료는 ESC, 새로고침은 Ctrl+R입니다. 정상 종료 과정에서 출력 프로그램은 허가를 내리고 빨강을 요청합니다. 프로세스 종료 후 GPIO 핀 상태는 보드와 라이브러리에 따라 달라질 수 있습니다.
 
+## HDMI 모니터에 같은 화면 띄우기 (7인치 터치스크린 + HDMI 복제)
+
+7인치 터치스크린(DSI)으로 조작하고, HDMI 모니터에는 같은 화면을 보여 주기만 한다. 라즈베리파이 OS 데스크톱(Wayland, labwc)에는
+화면 복제 기능이 없어 `wl-mirror`를 쓴다.
+
+```bash
+sudo apt install -y wl-mirror      # 한 번 (인터넷 필요)
+deploy/run.sh d                    # 또는 psafe. DSI·HDMI가 둘 다 켜져 있으면 저절로 복제한다
+```
+
+- `deploy/run.sh d`가 `deploy/pi_d/mirror.sh`를 불러 `wl-mirror --fullscreen-output <HDMI> <DSI>`를 띄우고,
+  키오스크는 터치스크린에 띄운다(`app_kiosk.py --screen`, 환경 변수 `PSAFE_KIOSK_SCREEN`). 자동 실행(데스크톱)도 같은 길을 탄다.
+- HDMI 쪽은 비율을 지켜 확대한다(터치스크린 800×480 → 1920×1080 모니터 양옆에 검은 띠). 화면 안의 동작(자주 묻는 질문 창, 번호 입력 중 숫자)도 그대로 보인다.
+- wl-mirror가 없거나, 모니터나 터치스크린 중 하나만 꽂혀 있으면 예전처럼 기본 화면에 키오스크만 띄운다.
+- 끄기: `PSAFE_D_MIRROR=off deploy/run.sh d`. HDMI 출력 이름 지정: `PSAFE_D_MIRROR=HDMI-A-2`.
+- 터치 위치가 어긋나면(누른 곳과 다른 곳이 눌림) 터치가 두 화면 전체에 걸쳐 있는 것이다. labwc 설정(`~/.config/labwc/rc.xml`)에서 터치를 `DSI-1`에 묶는다.
+- 복제 로그: `/run/user/1000/psafe-wl-mirror.log`
+
 ## 실기 종합 시험: Pi C(시험 서버) → Pi D(화면·음성·LED)
 
 Pi C에서 **출력 상태 8종을 숫자 키로 골라** 보내고, Pi D가 실제 경로(HTTP/SSE)로 받아 출력하는지 확인합니다. Pi C에는 판정 대신 시험 서버를 띄웁니다.

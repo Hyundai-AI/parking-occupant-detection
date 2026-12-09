@@ -14,6 +14,7 @@
 #
 # 환경 변수: PSAFE_C_IP  C 주소 (기본 192.168.20.42)
 #            PSAFE_VENV  가상환경을 직접 지정 (기본 ~/psafe-venv)
+#            PSAFE_D_MIRROR  (d) HDMI 화면 복제: auto(기본, wl-mirror가 있고 DSI·HDMI가 둘 다 켜졌을 때) | off | <HDMI 출력 이름>
 set -u
 
 ROLE="${1:-}"
@@ -136,6 +137,11 @@ if [ "$ROLE" = d ]; then
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
   pkill -f "deploy/pi_d/app_kiosk.py" 2>/dev/null && sleep 1
+  # HDMI 모니터가 함께 꽂혀 있으면 7인치 터치스크린(DSI) 화면을 HDMI에 복제하고, 키오스크는 터치스크린에 띄운다
+  # (wl-mirror가 있을 때만. 끄려면 PSAFE_D_MIRROR=off. deploy/pi_d/mirror.sh)
+  if touch_out=$(bash "$REPO/deploy/pi_d/mirror.sh"); then
+    export PSAFE_KIOSK_SCREEN="${PSAFE_KIOSK_SCREEN:-$touch_out}"
+  fi
   echo "[run] 화면: http://${C_IP}:8080"
   exec "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080"
 fi
