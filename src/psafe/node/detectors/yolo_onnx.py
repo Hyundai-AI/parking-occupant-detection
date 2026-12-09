@@ -1,12 +1,14 @@
-"""ONNX Runtime으로 돌리는 YOLO (v8 / 11, Ultralytics export).
+"""ONNX Runtime으로 돌리는 YOLO (v8 / 11 / 26, Ultralytics export).
 
 predict() = letterbox -> ONNX -> decode -> NMS -> bbox 정규화 -> 클래스 매핑.
 모델별 처리는 모두 여기에 있다 (DESIGN.md §5.2). 따라서 파인튜닝한 모델로
 바꾸는 것은 설정 변경만으로 된다: `weights`를 새 .onnx로 지정하고, 클래스
 이름이 "person"이 아니면 매핑한다:  class_map: {minifig: person}
 
-기대하는 출력 형태: (1, 4 + num_classes, num_anchors), 박스는 입력 픽셀 기준
-(cx, cy, w, h). v8/v11에서 `YOLO(...).export(format="onnx")`가 만드는 형태다.
+기대하는 출력 형태 (load()에서 모델 출력을 보고 고른다):
+  (1, 4 + num_classes, num_anchors)  박스는 입력 픽셀 기준 (cx, cy, w, h).
+      v8/v11의 `YOLO(...).export(format="onnx")`, YOLO26의 export(end2end=False)
+  (1, K, 6)  end2end: (x1, y1, x2, y2, 점수, 클래스 번호). YOLO26 기본 export와 그것을 양자화한 INT8
 다른 형태는 load()에서 명확한 오류로 실패한다.
 """
 
@@ -18,7 +20,7 @@ import numpy as np
 from psafe.common.packets import FrameDetections, FramePacket
 from psafe.node.detectors.detector_api import DETECTORS, Detector
 from psafe.node.detectors.yolo_common import (  # noqa: F401  (기존 import 경로 유지: tests, tools)
-    COCO80, decode, input_hw, letterbox, names_from_metadata, nms, to_blob,
+    COCO80, decode, decode_end2end, input_hw, is_end2end, letterbox, names_from_metadata, nms, to_blob,
 )
 
 log = logging.getLogger("psafe.detector.yolo")
@@ -47,6 +49,7 @@ class YoloOnnxDetector(Detector):
         self.threads = threads
         self.name = f"yolo_onnx:{weights}"
         self._session = None
+        self._end2end = False
 
     def load(self) -> None:
         import onnxruntime as ort  # 여기서 import해야 onnxruntime 없이도 패키지가 동작한다
@@ -75,12 +78,13 @@ class YoloOnnxDetector(Detector):
         out_shape = sess.get_outputs()[0].shape
         meta = sess.get_modelmeta().custom_metadata_map
         names = names_from_metadata(meta) or COCO80
-        if isinstance(out_shape[1], int) and out_shape[1] != 4 + len(names):
+        self._end2end = is_end2end(out_shape, meta, len(names))
+        if not self._end2end and isinstance(out_shape[1], int) and out_shape[1] != 4 + len(names):
             raise ValueError(f"{self.weights}: output {out_shape} doesn't match 4 + {len(names)} classes "
-                             "(expected a YOLOv8/11 export)")
+                             "or end2end [1, K, 6] (expected an Ultralytics YOLO export)")
         self.names = [self.class_map.get(n, n) for n in names]
-        log.info("loaded %s: input %dx%d (HxW), %d classes, output %s",
-                 self.weights, h, w, len(names), out_shape)
+        log.info("loaded %s: input %dx%d (HxW), %d classes, output %s%s",
+                 self.weights, h, w, len(names), out_shape, " (end2end)" if self._end2end else "")
 
     def warmup(self) -> None:
         assert self._session is not None and self._hw
@@ -95,7 +99,8 @@ class YoloOnnxDetector(Detector):
         h, w = img.shape[:2]
         boxed, scale, px, py = letterbox(img, self._hw)
         out = self._session.run(None, {self._input_name: to_blob(boxed)})[0]
-        objs = decode(out, self.names, self.conf_threshold, self.iou_threshold, scale, px, py, w, h)
+        dec = decode_end2end if self._end2end else decode
+        objs = dec(out, self.names, self.conf_threshold, self.iou_threshold, scale, px, py, w, h)
         if self.classes is not None:
             objs = [o for o in objs if o.cls in self.classes]
         infer_ms = (time.perf_counter() - t0) * 1000

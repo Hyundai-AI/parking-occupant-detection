@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from psafe.common.packets import FramePacket
-from psafe.node.detectors.yolo_onnx import COCO80, decode, input_hw, letterbox, names_from_metadata, nms, to_blob
+from psafe.node.detectors.yolo_onnx import (
+    COCO80, decode, decode_end2end, input_hw, is_end2end, letterbox, names_from_metadata, nms, to_blob,
+)
 
 NAMES = ["person", "car"]
 
@@ -147,3 +149,55 @@ def test_real_rect_model_loads_and_runs():
     assert d.infer_ms > 0 and all(0 <= v <= 1 for o in d.objects for v in o.bbox)
     with pytest.raises(ValueError, match="height, width"):
         YoloOnnxDetector(str(RECT_WEIGHTS), input_size=320).load()   # 설정과 모델이 다르면 시작 전에 거부
+
+
+# ---- end2end 출력 (1, K, 6): YOLO26 기본 export와 그것을 양자화한 INT8 (2026-12-09) ----
+
+def e2e(*rows):
+    """(x1, y1, x2, y2, score, class) 줄들 -> (1, K, 6). 남는 자리는 점수 0으로 채운다 (모델은 K=300)."""
+    pad = [(0, 0, 0, 0, 0.0, 0)] * 3
+    return np.array(list(rows) + pad, np.float32)[None]
+
+
+def test_decode_end2end_undoes_rect_letterbox():
+    img = np.zeros((384, 1280, 3), np.uint8)                       # 창문 띠 1280x384 -> 640x192, 여백 없음
+    _, s, px, py = letterbox(img, (192, 640))
+    out = e2e((400 * s + px, 100 * s + py, 800 * s + px, 300 * s + py, 0.9, 0))
+    (d,) = decode_end2end(out, ["person"], 0.25, 0.45, s, px, py, 1280, 384)
+    assert d.cls == "person" and d.conf == pytest.approx(0.9)
+    assert d.bbox == pytest.approx((400 / 1280, 100 / 384, 800 / 1280, 300 / 384), abs=1e-3)
+
+
+def test_decode_end2end_filters_low_conf_and_maps_class_index():
+    out = e2e((10, 10, 50, 50, 0.1, 0), (100, 10, 150, 50, 0.8, 1))
+    (d,) = decode_end2end(out, NAMES, 0.25, 0.45, 1.0, 0, 0, 640, 192)
+    assert d.cls == "car"
+    assert decode_end2end(e2e((10, 10, 50, 50, 0.1, 0)), NAMES, 0.25, 0.45, 1.0, 0, 0, 640, 192) == []
+
+
+def test_decode_end2end_still_merges_duplicates():
+    out = e2e((10, 10, 110, 110, 0.9, 0), (12, 12, 112, 112, 0.6, 0))
+    assert len(decode_end2end(out, ["person"], 0.25, 0.45, 1.0, 0, 0, 640, 192)) == 1
+
+
+def test_is_end2end_does_not_confuse_two_class_raw_output():
+    assert is_end2end([1, 300, 6], {"end2end": "True"}, 1)
+    assert is_end2end([1, 300, 6], {}, 1)                          # 메타데이터가 없어도 모양으로
+    assert not is_end2end([1, 6, 2520], {}, 2)                     # 클래스 2개 원시 출력
+    assert not is_end2end([1, 5, 2520], {"end2end": "False"}, 1)
+    assert not is_end2end([1, 84, 2520], {}, 80)
+
+
+TEAM_INT8 = Path("yoloModels/best_int8_percentile_192x640.onnx")
+
+
+@pytest.mark.skipif(not TEAM_INT8.exists(), reason=f"{TEAM_INT8} not found (run from repo root)")
+def test_team_int8_end2end_model_loads_and_runs():
+    pytest.importorskip("onnxruntime")
+    from psafe.node.detectors.yolo_onnx import YoloOnnxDetector
+    det = YoloOnnxDetector(str(TEAM_INT8), classes=["person"])
+    det.load()
+    det.warmup()
+    assert det._end2end and det.input_size == (192, 640) and det.names == ["person"]
+    d = det.predict(FramePacket(0, 0.0, "t", np.full((384, 1280, 3), 114, np.uint8)))
+    assert d.infer_ms > 0 and all(0 <= v <= 1 for o in d.objects for v in o.bbox)

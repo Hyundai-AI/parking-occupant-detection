@@ -1,7 +1,11 @@
-"""YOLO(v8 / 11, Ultralytics export) 공통 전처리·후처리. 런타임과 무관한 순수 함수.
+"""YOLO(v8 / 11 / 26, Ultralytics export) 공통 전처리·후처리. 런타임과 무관한 순수 함수.
 
 검출기마다 다른 것은 "텐서를 어떻게 실행하나"뿐이고, letterbox -> (실행) -> decode -> NMS는
 같다. 그래서 YoloOnnxDetector 밖에 따로 둔다.
+
+출력 형태는 두 가지를 받는다:
+  decode          (1, 4+nc, N)  원시 출력 (cx, cy, w, h, 클래스별 점수). export(end2end=False)
+  decode_end2end  (1, K, 6)     end2end 출력 (x1, y1, x2, y2, 점수, 클래스 번호). YOLO26 기본 export
 """
 
 import ast
@@ -95,6 +99,37 @@ def decode(
 
     cx, cy, w, h = pred[:, 0], pred[:, 1], pred[:, 2], pred[:, 3]
     boxes = np.stack([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], axis=1)
+    return _to_detections(boxes, cls, conf, names, iou_thres, scale, pad_x, pad_y, orig_w, orig_h)
+
+
+def decode_end2end(
+    output: np.ndarray,
+    names: list[str],
+    conf_thres: float,
+    iou_thres: float,
+    scale: float,
+    pad_x: int,
+    pad_y: int,
+    orig_w: int,
+    orig_h: int,
+) -> list[Detection]:
+    """(1, K, 6) end2end 출력 -> decode와 같은 검출 결과.
+
+    한 줄 = (x1, y1, x2, y2, 점수, 클래스 번호), 박스는 입력 픽셀 기준. 모델 안에서 이미 겹침을
+    거른 상위 K개지만, 다른 모델과 똑같이 다루도록 같은 클래스별 NMS를 한 번 더 거친다.
+    """
+    pred = output[0]                                     # (K, 6)
+    conf = pred[:, 4]
+    m = conf >= conf_thres
+    if not m.any():
+        return []
+    pred, conf = pred[m], conf[m]
+    cls = pred[:, 5].round().astype(int)
+    return _to_detections(pred[:, :4].copy(), cls, conf, names, iou_thres, scale, pad_x, pad_y, orig_w, orig_h)
+
+
+def _to_detections(boxes, cls, conf, names, iou_thres, scale, pad_x, pad_y, orig_w, orig_h) -> list[Detection]:
+    """입력 픽셀 xyxy 박스 -> letterbox 되돌리기 -> 클래스별 NMS -> 원본 기준 정규화."""
     boxes[:, [0, 2]] = ((boxes[:, [0, 2]] - pad_x) / scale).clip(0, orig_w)   # letterbox 되돌리기
     boxes[:, [1, 3]] = ((boxes[:, [1, 3]] - pad_y) / scale).clip(0, orig_h)
 
@@ -103,7 +138,7 @@ def decode(
         idx = np.where(cls == c)[0]
         for k in nms(boxes[idx], conf[idx], iou_thres):
             x1, y1, x2, y2 = boxes[idx[k]]
-            name = names[c] if c < len(names) else str(int(c))
+            name = names[c] if 0 <= c < len(names) else str(int(c))
             out.append(Detection(name, float(conf[idx[k]]),
                                  (x1 / orig_w, y1 / orig_h, x2 / orig_w, y2 / orig_h)))
     return out
@@ -119,3 +154,11 @@ def names_from_metadata(meta: dict[str, str]) -> list[str] | None:
         return [str(d[i]).replace(" ", "_") for i in sorted(d)]
     except (ValueError, SyntaxError):
         return None
+
+
+def is_end2end(out_shape, meta: dict[str, str], num_classes: int) -> bool:
+    """출력이 end2end (1, K, 6)인가. 클래스가 2개인 원시 출력 (1, 6, N)과 헷갈리지 않게
+    마지막 축이 6이고, 메타데이터가 end2end이거나 둘째 축이 4+nc가 아닐 때만 그렇다고 본다."""
+    if len(out_shape) != 3 or out_shape[2] != 6:
+        return False
+    return meta.get("end2end") == "True" or (isinstance(out_shape[1], int) and out_shape[1] != 4 + num_classes)
