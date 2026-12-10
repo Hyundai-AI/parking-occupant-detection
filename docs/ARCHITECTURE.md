@@ -67,7 +67,7 @@
 |---|---|---|
 | Source | 카메라에서 프레임을 가져옴 | `node/sources/` |
 | Health | 빈 프레임·밝기·화면 정지 등을 검사. 기준 위반 시 추론을 건너뛰고 FAULT. 차량 내부 가시성 기준은 미확정 | `node/health.py` |
-| Detector | YOLO로 사람을 찾음 (ONNX). 현장 A·B는 `window_band`: 검사 회차 시작 때 창문 모델(side_v2)로 창문을 찾아, 찾으면 그 높이의 1280×384 띠를 640×192 모델에, 못 찾으면 1280×640 기본 영역을 640×320 모델에 넣어 사람을 찾음 | `node/detectors/` |
+| Detector | YOLO로 사람을 찾음 (ONNX). 현장 A·B는 `window_band`: 검사 회차 시작 때 창문 모델(side_v2)로 창문을 찾아, 찾으면 그 높이의 1280×384 띠를, 못 찾으면 예전 고정 띠(원본 y 344~728)를 사람 모델(팀 파인튜닝 YOLO26n INT8, 입력 640×192, 2026-12-09)에 넣어 사람을 찾음 | `node/detectors/` |
 | FSM | 위 결과를 모아 "내 판단" 상태를 정함 | `node/fsm.py` |
 | Link | 판단을 C로 보내고, C의 요청을 받음 | `node/link.py` (메시지 형식은 `common/`) |
 

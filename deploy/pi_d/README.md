@@ -15,7 +15,7 @@
 |---|---|
 | `app_kiosk.py` | 실행기. 화면을 전체화면으로 띄우고(PyQt5), 음성·LED 출력 프로그램을 자식 프로세스로 함께 띄운다. C에 연결할 수 없으면 빨간 화면 + 2초마다 재시도 |
 | `output_runner.py` | 음성·LED 출력 프로그램(`python -m psafe --config`)을 설정·실행·감시. 자식 종료를 감지하면 LED 빨강 유지를 시도하고 3초 뒤 재시작, 실행기가 끝나면 같이 끝남 |
-| `start_kiosk.sh` | 부팅 시 자동 실행 스크립트 (비정상 종료 시 재시작) |
+| `start_kiosk.sh` | 예전 부팅 자동 실행 스크립트 (비정상 종료 시 재시작, HDMI 복제 없음). 현장은 `deploy/autostart` 사용 |
 
 ```
             [Pi C] 위저드 판정 → 출력 FSM → /api/events (200 ms마다, 상태 JSON v1)

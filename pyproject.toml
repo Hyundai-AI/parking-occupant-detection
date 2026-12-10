@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "psafe"
 version = "0.1.0"
-description = "기계식 주차장 차량 내 잔류 인원 감지 시스템 (Pi 4대: 카메라 노드 2 + 판정 허브 1 + 출력 1)"
+description = "기계식 주차장 차량 내 잔류 인원 감지 시스템 (Pi 5대: 카메라 노드 2 + 판정 허브 1 + 출력 1 + 조명 1)"
 requires-python = ">=3.11"
 # 기본 의존성 = common이 쓰는 것만. 역할별 라이브러리는 아래 그룹으로 나눈다 (docs/ARCHITECTURE.md §6.3)
 # 버전은 requirements/*.txt와 같게 고정한다 (Pi 5대가 같은 버전이어야 한다. 2026-12-08). Pi는 deploy/setup_venv.sh로 설치
@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
-# 카메라 Pi (A·B·RGB): 영상 처리와 YOLO 추론.
+# 카메라 Pi (A·B): 영상 처리와 YOLO 추론.
 # Pi에는 화면이 없으므로 headless. 개발 PC에서 화면 표시(viewer)가 필요하면 opencv-python을 따로 설치한다.
 node = ["opencv-python-headless==4.11.0.86", "onnxruntime==1.32.0"]   # requirements/node.txt
 # 판정 Pi (C) 판정부: 추가 라이브러리 없음 (순수 Python)
