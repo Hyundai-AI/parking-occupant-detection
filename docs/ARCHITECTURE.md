@@ -67,7 +67,7 @@
 |---|---|---|
 | Source | 카메라에서 프레임을 가져옴 | `node/sources/` |
 | Health | 빈 프레임·밝기·화면 정지 등을 검사. 기준 위반 시 추론을 건너뛰고 FAULT. 차량 내부 가시성 기준은 미확정 | `node/health.py` |
-| Detector | YOLO로 사람을 찾음 (ONNX) | `node/detectors/` |
+| Detector | YOLO로 사람을 찾음 (ONNX). 현장 A·B는 `window_band`: 검사 회차 시작 때 창문 모델(side_v2)로 창문을 찾아, 찾으면 그 높이의 1280×384 띠를 640×192 모델에, 못 찾으면 1280×640 기본 영역을 640×320 모델에 넣어 사람을 찾음 | `node/detectors/` |
 | FSM | 위 결과를 모아 "내 판단" 상태를 정함 | `node/fsm.py` |
 | Link | 판단을 C로 보내고, C의 요청을 받음 | `node/link.py` (메시지 형식은 `common/`) |
 
@@ -150,7 +150,7 @@
 
 | 상태 | 처리 |
 |---|---|
-| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼(내부 이름 `sos`) 또는 사람 검출 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초와 음성 길이 중 긴 시간(약 5.4초) 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 사람 검출만 셉니다. 확인 불가는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. | 관리자 호출은 시연용입니다.
+| 구현됨(PR #33) | `hub/wizard.py`의 `WizardFSM.handle()`·`_finish_inspection()`은 화면의 '관리자 호출' 버튼(내부 이름 `sos`) 또는 사람 검출 한도(`max_retries`, 현장 2)에서 `ALERT`(관리자 호출중, 시연용)로 전환하고, 5초와 음성 길이 중 긴 시간(약 5.4초) 뒤 `MANAGER`(호출 완료), 다시 5초 뒤 `STANDBY`로 돌아갑니다. 사람 검출만 셉니다. 확인 불가는 시연을 위해 통과로 처리합니다([FSM_FLOW.md](FSM_FLOW.md#시연용-임의-수정-확인-불가--safe-2026-12-05-팀-결정)). 알림·기록은 남기지 않습니다(2026-12-04 결정). `admin_reset`은 어디서든 `STANDBY`로 돌립니다. 관리자 호출은 시연용입니다. |
 | 구현 전 | 실제 관리자 알림, 수신 확인·이력 관리, 인증된 복구 절차는 후속 항목입니다. |
 
 ---
@@ -168,12 +168,14 @@ src/psafe/
 ├─ hub/       Pi C: aggregator 판정 · wizard 검사 회차
 ├─ ui/        출력. Pi C: 출력 상태 서버 / Pi D: 음성 · 신호등(GPIO LED)
 ├─ light/    Pi E: 적외선 조명 릴레이 HTTP 서버 (GPIO26, 포트 8090)
-└─ tools/     bench_yolo, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report, voice_check
+└─ tools/     bench_yolo, bashrc_fix, envcheck, exitcheck, fake_hub, fake_nodes, fake_states, fake_wizard, make_voice, sync_report, voice_check
 config/           로컬 시험 설정, DEC-012 재현용 hub_c_cycle.yaml, 출력 설정, field/ 현장 A·B·C 설정
 web/screen/       Pi D 화면(HTML · JS · CSS). 화면 담당이 작성, 파일은 C의 상태 서버가 제공
                   samples/ = 화면 개발용 예시 JSON (코드로 생성: python -m psafe.ui.samples)
 deploy/pi_d/      Pi D 화면 실행기(app_kiosk.py, PyQt5) · 부팅 자동 실행 스크립트
-deploy/pi_light/  Pi E 릴레이 배선 · 자동 실행 서비스(psafe-light.service)
+deploy/pi_light/  Pi E 릴레이 배선 · 자동 실행 서비스(psafe-light.service, 현장 자동 실행은 autostart의 psafe-auto)
+deploy/autostart/ 현장 자동 실행 등록(install.sh: A·B·C·E는 systemd psafe-auto, D는 데스크톱 자동 실행)
+deploy/setup_venv.sh  역할별 가상환경 만들기(~/psafe-venv)
 deploy/run.sh     현장 실행 스크립트 (역할 a|b|c|d|e)
 scenarios/        자동 시험 시나리오
 tests/            자동 테스트 (common · node · hub · ui · tools)
@@ -262,7 +264,7 @@ psafe는 pip로 설치하지 않는다(`run.sh`가 `PYTHONPATH=src`). 예전 edi
 1. 개발 PC에서 테스트 통과(CI 초록불) 후 main에 머지
 2. 각 Pi에서 `git pull` 후 `git rev-parse --short HEAD`로 5대가 같은 커밋인지 확인
 3. 설치 그룹이 바뀌었으면 위 표의 설치 명령을 다시 실행
-4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md), E는 [조명 Pi 안내](../deploy/pi_light/README.md)(`sudo systemctl restart psafe-light`)를 봅니다.
+4. 서비스 재시작. D의 자동 실행은 [Pi D 실행 안내](../deploy/pi_d/README.md), E는 [조명 Pi 안내](../deploy/pi_light/README.md)를 봅니다. 현장 자동 실행([deploy/autostart](../deploy/autostart/README.md))을 등록한 A·B·C·E는 `git pull` 뒤 `sudo systemctl restart psafe-auto`로 재시작합니다(E의 예전 `psafe-light`를 대신함).
 
 ---
 

@@ -29,6 +29,7 @@ sudo apt install -y python3-gpiozero python3-lgpio     # 보통 이미 깔려 �
 cd ~ && ls -d */ | grep -i parking                     # 저장소 위치 확인. 없으면 아래로 받기
 git clone https://github.com/Hyundai-AI/parking-occupant-detection.git
 cd ~/parking-occupant-detection && git pull
+deploy/setup_venv.sh e                                 # 가상환경 ~/psafe-venv 준비
 deploy/run.sh e --install && source ~/.bashrc           # 별칭 psafe 등록
 hostname -I                                            # 이 Pi의 IP (C 설정에 넣음. 현장 rpi-lhs5979 = 192.168.20.30)
 ```
