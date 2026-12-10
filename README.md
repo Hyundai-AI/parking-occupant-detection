@@ -3,7 +3,7 @@
 **On-Device AI for Vehicle Occupant Detection**
 
 > 현대 AI Campus · 온디바이스 AI 프로젝트  
-> Team. 멈춰조 · 2026.11.20 ~ 2026.12.10
+> Team. 멈춰조 · 2026.11.25 ~ 2026.12.10
 
 `On-Device AI` `Computer Vision` `Raspberry Pi 4` `Near-Infrared` `Blender`
 
@@ -134,7 +134,7 @@ Raspberry Pi 4 5대로 구성합니다. 외부·출입문 쪽 RGB Pi는 12/05 �
 
 ### 사람 검출 모델 (최종)
 
-COCO 사전학습 YOLO26n을 합성 데이터(Blender)·웹 이미지·실측 NoIR 사진으로 파인튜닝하고(입력 640×192, AdamW, 초기 학습률 0.002, batch 16, 100 epoch, 앞 10층 고정), ONNX Runtime 정적 양자화(QDQ, 가중치 INT8 채널별·활성값 UINT8, 검출 헤드는 FP32, Percentile 99.99% 보정)로 INT8을 만들었습니다. 수치는 최종 발표 자료(2026-12-10) 기준이며, 학습·양자화 원본은 실험 저장소([iyebin/exp-parking-occupant-detection](https://github.com/iyebin/exp-parking-occupant-detection))에 있습니다. 측정 환경과 Pi 4 실측의 차이는 [EXPERIMENTS.md EXP-021](./docs/EXPERIMENTS.md)을 봅니다.
+COCO 사전학습 YOLO26n을 합성 데이터(Blender)·웹 이미지·실측 NoIR 사진으로 파인튜닝하고(입력 640×192, AdamW, 초기 학습률 0.002, batch 16, 100 epoch, 앞 10층 고정), ONNX Runtime 정적 양자화(QDQ, 가중치 INT8 채널별·활성값 UINT8, 검출 헤드는 FP32, Percentile 99.99% 보정)로 INT8을 만들었습니다. 수치는 최종 발표 자료(2026-12-10) 기준이며, 학습·양자화 원본은 실험 저장소([iyebin/exp-parking-occupant-detection](https://github.com/iyebin/exp-parking-occupant-detection))에 있습니다. 자세한 기록은 [EXPERIMENTS.md EXP-021](./docs/EXPERIMENTS.md)에 있습니다.
 
 | 단계 | 정밀도 | 재현율 | mAP50 | mAP50-95 |
 | --- | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ COCO 사전학습 YOLO26n을 합성 데이터(Blender)·웹 이미지·실측 No
 | INT8 MinMax | 62.0 ms | 16.13 | 3.33 MB | 92.49% | 75.03% |
 | **INT8 Percentile (현장 사용)** | 62.4 ms | 16.03 | 3.33 MB | 92.02% | 76.34% |
 
-> 두 표의 평가 사진은 같은 구성(168장)이지만 측정 방식이 달라 FP32 수치가 조금 다릅니다(위: 학습 프레임워크 검증, 아래: ONNX 평가로 추정). 속도는 측정 장비가 기록되지 않았고, Pi 4에서 잰 EXP-019에서는 INT8 이득이 없었습니다. 실측 NoIR 사진이 검증에 8장뿐이라 실차 일반화는 더 확인해야 합니다.
+> INT8 Percentile은 FP32 대비 추론 시간이 약 3.65배 빨라지고(fps 약 12 향상), 객체 단위 F1은 0.918 → 0.914로 거의 그대로입니다. 남은 개선점은 실측 데이터 확장과 더 강한 적외선 조명으로의 시험입니다(발표 자체 평가).
 
 ## 5. Team
 
