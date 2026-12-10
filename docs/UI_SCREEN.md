@@ -178,7 +178,7 @@ data: {"v":1,"seq":1234,...}
 
 `exit_count`·`exit_gap`·`recap`·`occupant_count`·`entry`도 규격에 남아 있지만 RGB 출입문 카메라·녹화 요약·진입 확인을 쓰던 때의 필드입니다(2026-12-07 제외). 현장 C는 항상 `null`을 보내고, 화면은 값이 있을 때만 그립니다.
 
-- `evidence`: 화면은 `WARNING`·`ALERT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·인사·분석 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http).
+- `evidence`: 화면은 `WARNING`·`ALERT`에서만 이 주소의 사진을 `<img>`로 그립니다(`app.js` `wizardEvidence()`·`renderEvidence()`). 사진이 없거나 불러오지 못하면 카메라 이름만 표시합니다. 새 감지 결과(검사 번호)의 사진이 처음 오면 **'사람으로 인식된 화면' 배너**(`#modal-evidence`)를 크게 띄웁니다. 이용자가 '확인했습니다 · 닫기'로 닫으며, 같은 검사의 사진이 늦게 더 와도 다시 열지 않습니다. 닫은 뒤에는 화면의 사진 카드를 누르면 다시 열립니다. 사진 카드(`#card-evidence`)는 사진이 있는 동안 요청 사항(파란 카드) 자리에 대신 나오며, 빨간 상태 카드의 크기는 바뀌지 않습니다(`#body.has-evidence`). 재검사로 새 감지 결과가 나오면 다시 자동으로 열리고, 사진이 없는 단계(대기·인사·분석 중 등)로 넘어가면 닫힙니다(`app.js` `evidenceInfo()`·`renderEvidenceBanner()`). `/api/evidence/`로 시작하지 않는 주소가 있으면 메시지 전체를 규격 위반으로 봅니다(C의 `contract.py`, D의 `validate()`). 사진은 감지 박스만 자른 것이고 C 메모리에만 있습니다([COMM_PROTOCOL.md §9.3](COMM_PROTOCOL.md#93-노드--c--d-탐지-근거-사진-http)).
 
 - 버튼을 누르면 `POST /api/wizard/<action>` 본문 `{"token": <wizard.token>}` (§2). 단계를 바꾸는 것은 C뿐입니다. 화면은 응답을 보고 스스로 바꾸지 않고, 새 상태가 `/api/events`로 돌아와야 다시 그립니다.
 - 응답 `{"accepted": false}`는 별도 안내 없이 처리합니다. HTTP 오류·네트워크 실패·응답 시간 초과(3초)에는 "전송하지 못했습니다. 다시 눌러 주세요."를 띄웁니다. 응답을 기다리는 동안 위저드 패널의 버튼을 막습니다.
@@ -239,7 +239,7 @@ data: {"v":1,"seq":1234,...}
 - 음성이 지정된 상태로 풀어지거나 같은 수준으로 바뀌면, 마지막 음성에서 `voice_gap_s`(기본 3초)가 지난 뒤 말합니다(자동 모드).
 - **위저드 단계는 바뀔 때마다 즉시 말합니다(화면과 동시).** D는 재생 중인 이전 음성을 끊고 새 음성을 냅니다. C의 위저드는 자동으로 넘어가는 단계(`ALERT`→`MANAGER`, `MANAGER`→`STANDBY`, 입고 진행 안내→`STANDBY`)를 그 단계 음성이 끝날 때까지 유지합니다(`hub.wizard.voice_dir`, 현장 `assets/voice`: 시간 설정과 음성 길이 중 긴 쪽). 분석 결과는 3초 분석을 다 채운 뒤(조명 안정 포함 약 3.5초) 나오므로 `analysis` 음성(6.1초)은 결과 화면에서 끊깁니다.
 - 번호를 입력하면(입고 진행) 같은 `INBOUND` 단계 안이지만 `inbound` 음성을 새로 냅니다(음성이 끝날 때까지 입고 진행 화면 유지).
-- 음성이 없는 위저드 화면(`STANDBY` 로고 화면·`MANAGER`. 같은 `STANDBY`의 인사 안내는 `welcome` 음성이 있음)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: 경고 음성 중 무조작 시간 초과, 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
+- 음성이 없는 위저드 화면(`STANDBY` 로고 화면·`MANAGER`. 같은 `STANDBY`의 인사 안내는 `welcome` 음성이 있음)에 들어가면 C가 `voice.name: null`로 `seq`를 올리고, D는 재생 중인 이전 음성을 멈춥니다(예: 분석 음성 중 관리자 호출). D는 이전 `aplay`가 끝난 것을 확인(최대 0.3초)한 뒤 다음 음성을 띄웁니다.
 - 같은 상태가 계속되면 `voice_repeat_s`에 적은 상태만 그 간격으로 반복합니다(기본: 반복 없음).
 
 설정 (`config/hub_c.yaml`의 `state_server` 옵션): `occupied_block_s`, `confirmed_hold_s`, `voice_repeat_s`, `voice_gap_s`, `exterior`(외부 인원 카메라 이름).

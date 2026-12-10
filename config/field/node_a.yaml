@@ -26,7 +26,7 @@
 # 모델 (2026-12-07): 파인튜닝하지 않은 COCO yolo26n을 입력 640x192(가로x세로)로 내보낸 FP32 ONNX.
 #   1280x960 프레임에서 10:3 창문 띠(1280x384)를 잘라 넣으면 여백 없이 640x192에 꼭 맞는다.
 #   crop y=344는 12/04 현장 사진 211장의 사람 박스 411개 중 97%가 띠 안에 다 들어오는 위치 (EXP-019).
-#   만드는 법·INT8 비교: scripts/model/export_yolo26n_192x640.py. INT8은 Pi 4에서 빨라지지 않아 FP32를 쓴다.
+#   만드는 법·INT8 비교: scripts/model/export_yolo26n_192x640.py. (이 COCO 모델의 INT8은 Pi 4에서 빨라지지 않았다, EXP-019. 지금 띠 사람 모델은 팀 INT8, EXP-021)
 #   이전 팀 모델로 돌아가려면 weights를 yolo26n_640_v1_person_256x640.onnx로, crop을 [0, 216, 1280, 528]로,
 #   classes 줄을 지운다.
 #   이전 방식(12/07 고정 띠): source.crop [0, 344, 1280, 384], model name yolo_onnx,
