@@ -15,6 +15,7 @@
 # 환경 변수: PSAFE_C_IP  C 주소 (기본 192.168.20.42)
 #            PSAFE_VENV  가상환경을 직접 지정 (기본 ~/psafe-venv)
 #            PSAFE_D_MIRROR  (d) HDMI 화면 복제: auto(기본, wl-mirror가 있고 DSI·HDMI가 둘 다 켜졌을 때) | off | <HDMI 출력 이름>
+#            PSAFE_D_MIRROR_DELAY  (d) 키오스크를 터치스크린에 띄운 뒤 HDMI를 다시 켜고 복제를 시작할 때까지 초 (기본 12)
 set -u
 
 ROLE="${1:-}"
@@ -136,18 +137,42 @@ if [ "$ROLE" = d ]; then
   export DISPLAY="${DISPLAY:-:0}"
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-  pkill -f "deploy/pi_d/app_kiosk.py" 2>/dev/null && sleep 1
+  export PYTHONUNBUFFERED=1            # 키오스크 시작 줄(디스플레이 등)이 자동 실행 로그에 바로 남게
+  # 이미 떠 있는 키오스크를 끈다. 2초 기다리는 것은 그 키오스크를 띄운 이전 run.sh가 정리(복제 끄기·HDMI 다시 켜기)를
+  # 마친 뒤에 아래에서 HDMI를 끄기 위해서다 (이전 run.sh는 1초마다 키오스크가 살아 있는지 본다)
+  pkill -f "deploy/pi_d/app_kiosk.py" 2>/dev/null && sleep 2
   # HDMI 모니터가 함께 꽂혀 있으면 7인치 터치스크린(DSI) 화면을 HDMI에 복제하고, 키오스크는 터치스크린에 띄운다
   # (wl-mirror가 있을 때만. 끄려면 PSAFE_D_MIRROR=off. deploy/pi_d/mirror.sh)
-  if touch_out=$(bash "$REPO/deploy/pi_d/mirror.sh"); then
-    export PSAFE_KIOSK_SCREEN="${PSAFE_KIOSK_SCREEN:-$touch_out}"
-    # Qt5가 Wayland로 뜨면 창 위치를 못 정하고 전체화면도 화면을 못 고른다(labwc가 HDMI에 띄움).
-    # XWayland(xcb)로 띄워야 키오스크가 터치스크린으로 간다 (예전 start_kiosk.sh와 같은 방식).
-    # 데스크톱·로그인 환경이 QT_QPA_PLATFORM=wayland를 미리 넣어 두는 경우가 있어 덮어쓴다
-    # (기본값 방식 ${QT_QPA_PLATFORM:-xcb}로는 wayland가 그대로 남아 HDMI에 떴다, 2026-12-09 실기).
-    # 다른 값을 꼭 써야 하면 PSAFE_KIOSK_QPA로 준다.
+  # 순서가 중요하다 (2026-12-10 실기): HDMI를 켠 채 키오스크를 띄우면 화면 배치에 따라 데스크톱이 키오스크를
+  # HDMI에 붙였다. 그래서 1) HDMI를 잠시 끄고 2) 터치스크린 하나만 있을 때 키오스크를 띄워 거기에 고정한 뒤
+  # 3) 몇 초 뒤(PSAFE_D_MIRROR_DELAY, 기본 12초) HDMI를 터치스크린 오른쪽에 다시 켜고 복제를 시작한다.
+  if plan=$(bash "$REPO/deploy/pi_d/mirror.sh" plan); then
+    read -r M_DSI M_HDMI M_X <<<"$plan"
+    export PSAFE_KIOSK_SCREEN="${PSAFE_KIOSK_SCREEN:-$M_DSI}"
+    # Qt5는 XWayland(xcb)로 띄운다 (예전 start_kiosk.sh와 같은 방식). 데스크톱·로그인 환경이
+    # QT_QPA_PLATFORM=wayland를 미리 넣어 두는 경우가 있어 덮어쓴다 (2026-12-09 실기). 다른 값은 PSAFE_KIOSK_QPA로.
     [ -n "${QT_QPA_PLATFORM:-}" ] && [ "$QT_QPA_PLATFORM" != xcb ] && echo "[run] QT_QPA_PLATFORM=$QT_QPA_PLATFORM -> ${PSAFE_KIOSK_QPA:-xcb} (복제 중에는 터치스크린 배치를 위해 바꿈)"
     export QT_QPA_PLATFORM="${PSAFE_KIOSK_QPA:-xcb}"
+    bash "$REPO/deploy/pi_d/mirror.sh" hide "$M_HDMI"
+    echo "[run] 화면: http://${C_IP}:8080 (터치스크린 ${M_DSI}에 먼저 띄운 뒤 ${M_HDMI}에 복제)"
+    "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080" &
+    KPID=$!
+    trap 'kill "$KPID" 2>/dev/null' TERM INT HUP
+    for ((i = 0; i < ${PSAFE_D_MIRROR_DELAY:-12}; i++)); do
+      kill -0 "$KPID" 2>/dev/null || break
+      sleep 1
+    done
+    MPID=""
+    if kill -0 "$KPID" 2>/dev/null; then
+      MPID=$(bash "$REPO/deploy/pi_d/mirror.sh" show "$M_DSI" "$M_HDMI" "$M_X")
+    else
+      bash "$REPO/deploy/pi_d/mirror.sh" unhide "$M_HDMI" "$M_X"      # 키오스크가 먼저 꺼짐: TV만 다시 켠다
+    fi
+    wait "$KPID"
+    RC=$?
+    [ -n "$MPID" ] && kill "$MPID" 2>/dev/null                        # 이 실행이 띄운 복제만 끈다
+    echo "[run] 키오스크 종료 (코드 $RC)"
+    exit "$RC"
   fi
   echo "[run] 화면: http://${C_IP}:8080"
   exec "$PY" deploy/pi_d/app_kiosk.py --server "http://${C_IP}:8080"
