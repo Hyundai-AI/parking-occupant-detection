@@ -91,8 +91,13 @@ sudo apt install -y wl-mirror      # 한 번 (인터넷 필요)
 deploy/run.sh d                    # 또는 psafe. DSI·HDMI가 둘 다 켜져 있으면 저절로 복제한다
 ```
 
-- `deploy/run.sh d`가 `deploy/pi_d/mirror.sh`를 불러 `wl-mirror --fullscreen-output <HDMI> <DSI>`를 띄우고,
-  키오스크는 터치스크린에 띄운다(`app_kiosk.py --screen`, 환경 변수 `PSAFE_KIOSK_SCREEN`). 자동 실행(데스크톱)도 같은 길을 탄다.
+- `deploy/run.sh d`는 아래 순서로 띄운다 (2026-12-10 실기에서 정함). 자동 실행(데스크톱)도 같은 길을 탄다.
+  1. `mirror.sh plan`: 터치스크린과 HDMI가 둘 다 켜져 있는지 본다. 부팅 직후 HDMI 케이블은 꽂혔는데 아직 안 켜졌으면 최대 10초 기다린다(`PSAFE_D_HDMI_WAIT`).
+  2. `mirror.sh hide`: HDMI를 잠시 끈다. 이때 TV는 몇 초 꺼진다.
+  3. 터치스크린 하나만 있는 상태에서 키오스크를 띄운다 → 키오스크가 터치스크린에 고정된다(`app_kiosk.py --screen`, `PSAFE_KIOSK_SCREEN`).
+  4. 12초 뒤(`PSAFE_D_MIRROR_DELAY`) `mirror.sh show`: HDMI를 터치스크린 오른쪽에 다시 켜고 `wl-mirror --fullscreen-output <HDMI> <DSI>`로 복제한다.
+  - 왜: HDMI를 켠 채 키오스크를 띄우면 화면 배치(HDMI가 0,0)에 따라 데스크톱이 키오스크를 HDMI에 붙였다(7인치에는 바탕화면만 보임).
+  - 키오스크가 12초 안에 꺼지면 복제 없이 HDMI만 다시 켠다. 키오스크가 끝나면 그 실행이 띄운 복제도 끈다.
 - 복제할 때는 키오스크를 XWayland(`QT_QPA_PLATFORM=xcb`)로 띄운다. Qt5가 Wayland로 뜨면 창을 터치스크린으로 보낼 수 없어 HDMI에 뜬다. 데스크톱 환경이 미리 넣어 둔 `QT_QPA_PLATFORM` 값도 이때는 `xcb`로 덮어쓴다(실행 로그에 바꾼 값이 찍힘). 다른 값을 꼭 써야 하면 `PSAFE_KIOSK_QPA`로 준다.
 - HDMI 쪽은 비율을 지켜 확대한다(터치스크린 800×480 → 1920×1080 모니터 양옆에 검은 띠). 화면 안의 동작(자주 묻는 질문 창, 번호 입력 중 숫자)도 그대로 보인다.
 - wl-mirror가 없거나, 모니터나 터치스크린 중 하나만 꽂혀 있으면 예전처럼 기본 화면에 키오스크만 띄운다.
