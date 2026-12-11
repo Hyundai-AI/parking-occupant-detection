@@ -3,7 +3,8 @@
 **On-Device AI for Vehicle Occupant Detection**
 
 > 현대 AI Campus · 온디바이스 AI 프로젝트  
-> Team. 멈춰조 · 2026.11.25 ~ 2026.12.10
+> Team. 멈춰조 · 2026.11.25 ~ 2026.12.10  
+> 📑 [최종 발표 자료 (PDF)](https://github.com/Hyundai-AI/parking-occupant-detection/releases/tag/v1.0-demo) · 발표 시점 코드 태그 `v1.0-demo`
 
 `On-Device AI` `Computer Vision` `Raspberry Pi 4` `Near-Infrared` `Blender`
 
@@ -184,6 +185,7 @@ COCO 사전학습 YOLO26n을 합성 데이터(Blender)·웹 이미지·실측 No
 
 | 문서 | 내용 |
 | --- | --- |
+| [최종 발표 자료 (Release `v1.0-demo`)](https://github.com/Hyundai-AI/parking-occupant-detection/releases/tag/v1.0-demo) | 2026-12-10 최종 발표 PDF와 발표 시점 코드 |
 | [DECISIONS.md](./DECISIONS.md) | 기술 및 설계 의사결정, 결정 근거, 검증 항목, 후속 작업, 변경 이력 |
 | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | 시스템 구조: Pi 5대의 역할과 연결, 판단 원칙, 상태와 판정, 출력과 이용자 입력, 코드 폴더 구조와 배포 규칙 |
 | [docs/FSM_FLOW.md](./docs/FSM_FLOW.md) | 상태 기계: 1204 최종 state 7단계 흐름, 위저드 아래의 상태 기계 사슬 |
