@@ -260,6 +260,26 @@ def test_js_request_wizard_sends_token_plate_and_reports_result():
     assert out["calls"][-1] == ["/api/wizard/inbound", '{"token":5,"plate":"12가3456"}']
 
 
+def test_unknown_warning_keeps_red_blocked_and_no_permit():
+    m = _frame(WizardStep.WARNING, VerdictKind.UNKNOWN, "confirm_fault_A", failures=1)
+    assert (m.display.level, m.signal.light, m.signal.permit) == ("BLOCKED", "red", False)
+
+
+@needs_node
+def test_js_info_line_counts_warnings_not_detections():
+    # 확인 불가 경고 아래 줄에 "분석 1/2회 감지"가 나오면 위 제목과 모순된다: 횟수는 "경고 n/m회"로 센다
+    out = run_js("""
+      const w = (step, failures, occ, unk) => ({ step, failures, max_retries: 2, occupied_nodes: occ, unknown_nodes: unk });
+      out.unknown = S.wizardInfoText(w("WARNING", 1, [], ["A"]));
+      out.person = S.wizardInfoText(w("WARNING", 1, ["B"], []));
+      out.alert = S.wizardInfoText(w("ALERT", 2, ["B"], []));
+      out.manager = S.wizardInfoText(w("MANAGER", 2, [], []));
+    """)
+    assert out["unknown"] == "확인 불가: 실내 카메라 A · 경고 1/2회"
+    assert out["person"] == "감지: 실내 카메라 B · 경고 1/2회"
+    assert out["alert"] == "감지: 실내 카메라 B · 경고 2/2회"
+    assert out["manager"] == ""
+
 @needs_node
 def test_js_plate_keypad_rules():
     out = run_js("""
@@ -327,6 +347,10 @@ def test_texts_follow_ui_spec():
     d = t(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B", failures=1)
     assert (d.title, d.message) == ("경고! 차량 내에 사람이 탐지되었습니다!",
                                     "2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.")
+    d = t(WizardStep.WARNING, VerdictKind.UNKNOWN, "confirm_fault_A", failures=1)        # 확인 불가 경고
+    assert (d.title, d.message) == ("경고! 차량 내부를 확인할 수 없습니다!",
+                                    "다시 확인되지 않으면 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.")
+    assert t(WizardStep.WARNING, VerdictKind.UNKNOWN, "confirm_timeout", failures=1).title == d.title
     d = t(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted", failures=2)
     assert (d.title, d.message) == ("관리자 호출중입니다.", "차량 근처에 대기해주세요.")
     assert t(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager").title == "관리자 호출 완료"
@@ -342,6 +366,7 @@ def test_voices_per_step():
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "plate_input") == "inbound_car_num"
     assert v(WizardStep.INBOUND, VerdictKind.EMPTY, "inbound_go", plate="12가3456") == "inbound"   # 입고 진행
     assert v(WizardStep.WARNING, VerdictKind.OCCUPIED, "person_B") == "warning"
+    assert v(WizardStep.WARNING, VerdictKind.UNKNOWN, "confirm_fault_A") == "warning"   # 확인 불가 경고도 하차 확인 안내
     assert v(WizardStep.ALERT, VerdictKind.OCCUPIED, "retries_exhausted") == "manager"   # 관리자 음성은 호출중에서
     assert v(WizardStep.MANAGER, VerdictKind.OCCUPIED, "manager") is None
     assert v(WizardStep.STANDBY, VerdictKind.CHECKING) is None
