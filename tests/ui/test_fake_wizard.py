@@ -6,6 +6,7 @@ import json
 import pytest
 
 from psafe.common.clock import FakeClock
+from psafe.common.verdict import VerdictKind as K
 from psafe.common.verdict import WizardStep as S
 from psafe.tools.fake_wizard import FakeWizard
 
@@ -67,19 +68,22 @@ def test_scene_keys_give_expected_warning(fw, key, step, occupied, unknown, seco
     assert not v.safe
 
 
-@pytest.mark.parametrize("key, reason, early, seconds", [
-    ("4", "confirmed_without_A", 2.9, 3.8),                             # A 고장: 3초 뒤 B·RGB로 통과 (2026-12-05)
-    ("5", "confirmed_without_RGB", 8.0, 9.0),                           # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 통과
-    ("7", "confirmed_without_A_B_RGB", 2.9, 3.8),                       # 모두 고장도 SAFE (2026-12-05 팀 결정, 시연용)
+@pytest.mark.parametrize("key, reason, unknown, early, seconds", [
+    ("4", "confirm_fault_A", ("A",), 2.9, 3.8),                         # A 고장: B·RGB가 비어 있어도 3초 뒤 확인 불가 경고
+    ("5", "confirm_timeout", ("RGB",), 8.0, 9.0),                       # RGB 무응답: 제한 시간(8초)까지 기다린 뒤 확인 불가 경고
+    ("7", "confirm_fault_A", ("A", "B", "RGB"), 2.9, 3.8),              # 모두 고장
 ])
-def test_one_bad_camera_still_reaches_safe(fw, key, reason, early, seconds):
+def test_bad_camera_gives_unknown_warning_not_safe(fw, key, reason, unknown, early, seconds):
+    # 확인 불가 = 차단 (v1.0-demo의 '확인 불가 -> SAFE'를 되돌림)
     fw.on_key(key)
     run(fw, 1.0)
     press(fw, "start")
     press(fw, "analyze")
     assert run(fw, early).wizard.step == S.ANALYZING
     v = run(fw, seconds - early)
-    assert (v.wizard.step, v.wizard.reason) == (S.SAFE, reason)
+    assert (v.wizard.step, v.wizard.reason, v.kind) == (S.WARNING, reason, K.UNKNOWN)
+    assert (v.wizard.occupied_nodes, v.wizard.unknown_nodes) == ((), unknown)
+    assert not v.safe
 
 
 def test_second_detection_calls_admin_demo(fw):

@@ -33,6 +33,7 @@
   const WIZARD_OFF = ["STANDBY"];
   // STANDBY 안의 인사 화면 (터치 1 뒤, C의 wizard.reason = "welcome"). 단계는 STANDBY 그대로다
   function isGreeting(w) { return !!w && w.step === "STANDBY" && w.reason === "welcome"; }
+  const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };   // 화면에 쓰는 카메라 이름 (node 테스트에서도 쓰므로 위쪽에 둔다)
   const EVIDENCE_PREFIX = "/api/evidence/";          // contract.py EVIDENCE_PREFIX와 같다
   const RECAP_PREFIX = "/api/recap/";                // contract.py RECAP_PREFIX와 같다
 
@@ -304,7 +305,7 @@
 
   const api = { validate, createReceiver, requestSos, requestWizard, wizardButtons, wizardEvidence, evidenceInfo, exitCountText, tapAction,
                 validPlate, plateKeyAllowed, PLATE_LETTERS,
-                layoutOf, splitKicker, mascotOf, idleHealth, wizardPrompt, lightFailed, LIGHT_FAILED_TEXT, STALE_MS, VERSION, SOS_TIMEOUT_MS };
+                layoutOf, splitKicker, mascotOf, wizardInfoText, idleHealth, wizardPrompt, lightFailed, LIGHT_FAILED_TEXT, STALE_MS, VERSION, SOS_TIMEOUT_MS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;   // node 테스트용
   if (typeof document === "undefined") return;
   window.PSafeScreen = api;
@@ -458,7 +459,6 @@
   // ---- 위저드 패널 -------------------------------------------------------------
   // 버튼은 (단계, token, 버튼 목록, 안내 문구)가 바뀔 때만 다시 만든다. 누른 뒤 응답을 기다리는 동안에는 모두 막는다.
   let wizKey = "", evidKey = "", wizPending = false, wizNoticeTimer = null;
-  const NODE_NAMES = { A: "실내 카메라 A", B: "실내 카메라 B", RGB: "외부 카메라" };
 
   function wizardInfoText(w) {
     if (w.step === "ANALYZING") return `분석 ${Math.min(w.failures + 1, w.max_retries)}/${w.max_retries}회차`;
@@ -467,7 +467,8 @@
     if (exited) parts.push(exited);
     if (w.occupied_nodes && w.occupied_nodes.length) parts.push("감지: " + w.occupied_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
     if (w.unknown_nodes && w.unknown_nodes.length) parts.push("확인 불가: " + w.unknown_nodes.map((n) => NODE_NAMES[n] || n).join(", "));
-    if (w.failures > 0 && w.step !== "MANAGER") parts.push(`분석 ${w.failures}/${w.max_retries}회 감지`);
+    // 횟수는 감지·확인 불가를 함께 센다 (1차 확인 불가 -> 2차 감지도 2회). 무엇 때문인지는 앞의 "감지:"·"확인 불가:"가 말한다
+    if (w.failures > 0 && w.step !== "MANAGER") parts.push(`경고 ${w.failures}/${w.max_retries}회`);
     return parts.join(" · ");
   }
 

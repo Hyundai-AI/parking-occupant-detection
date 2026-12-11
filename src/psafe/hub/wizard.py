@@ -15,10 +15,11 @@
             │     (WARNING은 무조작이어도 대기로 돌아가지 않는다: 사람이 감지된 채 화면이 사라지면 안 된다, 2026-12-09.
             │      벗어나는 길은 [하차했습니다] · [관리자 호출](sos) · 관리 도구 초기화(admin_reset)뿐)
             │     (예전의 하차 확인 질문 화면 Q1과 '첫 화면으로' 버튼은 없앴다: WARNING 한 화면에서 버튼을 받는다, 2026-12-08)
-            ├─ 한 대라도 미검출이고 나머지가 fault·무응답 ──► SAFE (confirmed_without_<노드>, 2026-12-05)
-            ├─ 모든 카메라가 fault·무응답·시간 초과 (몇 차든) ──► SAFE (confirmed_without_<노드>, 2026-12-05 팀 결정, 시연용)
-            └─ 사람 감지로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
-    2차 분석에서 사람이 없거나 확인 불가면 SAFE. 관리자 호출은 사람이 다시 감지됐을 때만 (2026-12-05).
+            ├─ 한 대라도 fault·무응답·시간 초과 (확인 불가) ──► WARNING "경고! 차량 내부를 확인할 수 없습니다!" (빨강, 사진 없음)
+            │     (미검출은 '모든 카메라의 정상 분석 결과'가 있을 때만이다: 1204 최종 state. 사람 감지와 같은 경고·재검사 흐름)
+            └─ 사람 감지 또는 확인 불가로 끝난 분석이 max_retries(2)회 ──► ALERT "관리자 호출중" ──alert_s──► MANAGER ──manager_s──► STANDBY
+    2차 분석에서 모든 카메라가 미검출이면 SAFE, 사람 감지 또는 확인 불가면 관리자 호출.
+    (2026-12-05~12-10 시연 버전 v1.0-demo는 현장 Wi-Fi 때문에 확인 불가를 SAFE로 처리했다. 발표 뒤 원칙대로 되돌림)
     화면의 '관리자 호출' 버튼(sos)은 대기 로고 화면을 포함해 어느 단계에서든 바로 ALERT로 간다 (허가 없음, 2026-12-08: 안전 버튼은 늘 보이고 늘 동작). admin_reset(관리 도구)은 어디서든 STANDBY로.
     무조작 시간 초과: STANDBY 인사 화면 · SAFE (input_timeout_s), INBOUND 번호 입력 (inbound_timeout_s) -> STANDBY.
     사람 감지 경고(WARNING)에는 무조작 시간 초과가 없다 (2026-12-09).
@@ -60,7 +61,7 @@ _FINAL = ("empty", "occupied", "fault")
 @dataclass(frozen=True, slots=True)
 class InspectionOutcome:
     kind: VerdictKind                  # EMPTY / OCCUPIED / UNKNOWN
-    reason: str                        # confirmed / confirmed_without_<nodes> / person_<node> / confirm_fault_<node> / confirm_timeout
+    reason: str                        # confirmed / person_<node> / confirm_fault_<node> / confirm_timeout
     occupied_nodes: tuple[str, ...] = ()
     unknown_nodes: tuple[str, ...] = ()
 
@@ -75,12 +76,12 @@ class Inspection:
     결과 (window_s가 지난 뒤, 위가 먼저, I5):
         OCCUPIED  한 노드라도 'occupied' (3초 안에 한 번이라도 사람을 봄)
         EMPTY     모든 노드의 지금 답이 'empty' (I4) -> 사유 confirmed
-        EMPTY     한 노드라도 'empty'이고 나머지는 'fault'이거나 timeout_s까지 답하지 않음 -> 사유
-                  confirmed_without_<노드> (2026-12-05 팀 결정: 확인 불가가 잦아 '한 대라도 정상이면 통과'.
-                  답하지 않은 노드는 사람을 볼 수도 있으므로 timeout_s까지는 기다린다)
-        UNKNOWN   'empty'인 노드가 하나도 없이 'fault'뿐이거나, timeout_s까지 아무도 'empty'를 주지 않음
                   -> "모든 카메라가 3초 동안 사람을 한 번도 보지 않음". 그 사이 한 대라도 사람을 보면
                      노드의 답이 'occupied'로 바뀌어 OCCUPIED가 된다 (node/confirm.py: empty -> occupied)
+        UNKNOWN   한 노드라도 'fault'이거나 timeout_s까지 답하지 않음 (나머지가 'empty'여도) -> 사유
+                  confirm_fault_<노드> 또는 confirm_timeout. 보지 못한 카메라만 사람을 볼 수 있는 자리였을 수 있다.
+                  답하지 않은 노드는 사람을 볼 수도 있으므로 timeout_s까지는 기다린다.
+                  (v1.0-demo는 '한 대라도 empty면 통과(confirmed_without_<노드>)'였다. 발표 뒤 되돌림)
     'fault'만으로는 바로 확정하지 않는다: 다른 노드가 'occupied'라고 답할 수 있어서다.
 
     'empty'는 받는 순간 근거 나이가 max_evidence_age_ms 이하일 때만 받는다 (나이를 모르면 받지 않음).
@@ -150,27 +151,16 @@ class Inspection:
         occupied = tuple(n for n in self.nodes if self.answers.get(n) == "occupied")
         faults = tuple(n for n in self.nodes if self.answers.get(n) == "fault")
         missing = tuple(n for n in self.nodes if n not in self.answers)
-        ok = tuple(n for n in self.nodes if self.answers.get(n) == "empty")
         if occupied:
             return InspectionOutcome(VerdictKind.OCCUPIED, f"person_{occupied[0]}", occupied, faults)
         if not missing:
             if not faults:
                 return InspectionOutcome(VerdictKind.EMPTY, "confirmed")
-            if ok:
-                return self._partial_pass(faults)
             return InspectionOutcome(VerdictKind.UNKNOWN, f"confirm_fault_{faults[0]}", (), faults)
         if late:
-            if ok:
-                return self._partial_pass(faults + missing)
             reason = f"confirm_fault_{faults[0]}" if faults else "confirm_timeout"
             return InspectionOutcome(VerdictKind.UNKNOWN, reason, (), faults + missing)
         return None                                        # 답하지 않은 노드는 제한 시간까지 기다린다 (사람을 볼 수도 있다)
-
-    @staticmethod
-    def _partial_pass(bad: tuple[str, ...]) -> InspectionOutcome:
-        """한 대라도 3초 동안 사람을 보지 않았으면, 오류·무응답 카메라를 빼고 통과 (2026-12-05 팀 결정).
-        사유에 빠진 카메라를 남긴다 (C 로그의 wizard=SAFE(confirmed_without_A)로 보인다)."""
-        return InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(bad), (), bad)
 
 
 class WizardAction(str, Enum):
@@ -421,21 +411,16 @@ class WizardFSM:
         assert self._inspection is not None
         self._outcome_id = self._inspection.confirm_id
         self._inspection = None
-        if outcome.kind == VerdictKind.UNKNOWN:
-            # 카메라 확인 불가(fault·무응답·시간 초과)는 통과로 처리한다 (2026-12-05 팀 결정, 시연용 임의 수정).
-            # 원칙은 '확인 불가 = 차단'이다. 현장 실측 테스트에서 확인 불가가 잦아 시연 흐름을 보려고 둔 임시 처리이며,
-            # 실제 운영 전에는 반드시 이 변환을 지워 차단(UNKNOWN)으로 되돌린다 (docs/FSM_FLOW.md 시연용 임의 수정).
-            # 대가: 카메라가 전부 고장·끊김이어도 검사 없이 통과한다. 빠진 카메라는 사유로 C 로그와 wizard.reason에만 남는다
-            outcome = InspectionOutcome(VerdictKind.EMPTY, "confirmed_without_" + "_".join(outcome.unknown_nodes),
-                                        (), outcome.unknown_nodes)
         self._outcome = outcome
-        if outcome.kind == VerdictKind.EMPTY:
+        if outcome.kind == VerdictKind.EMPTY:                 # 모든 카메라가 정상으로 미검출일 때만
             self.failures = 0
-            self._go(_S.SAFE, now, outcome.reason)            # confirmed 또는 confirmed_without_<노드>
+            self._go(_S.SAFE, now, outcome.reason)            # confirmed
             return
+        # 사람 감지(OCCUPIED)와 확인 불가(UNKNOWN)는 같은 경고·재검사 흐름을 탄다: 확인 불가 = 차단.
+        # (v1.0-demo는 여기서 확인 불가를 SAFE로 바꿨다. 발표 뒤 되돌림)
         self.failures += 1
         if self.failures >= self.cfg.max_retries:
-            self._go(_S.ALERT, now, "retries_exhausted", keep_outcome=True)   # 2차 분석에서도 사람 감지
+            self._go(_S.ALERT, now, "retries_exhausted", keep_outcome=True)   # 2차 분석에서도 감지 또는 확인 불가
         else:
             self._go(_S.WARNING, now, outcome.reason, keep_outcome=True)
 

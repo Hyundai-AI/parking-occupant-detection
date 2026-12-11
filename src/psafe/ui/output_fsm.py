@@ -125,6 +125,7 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     OutState.WARNING: Look("BLOCKED", "경고! 차량 내에 사람이 탐지되었습니다!",
                            "2회 검출 시, 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.",
                            action="check_inside", voice="warning"),
+    # 확인 불가 경고 (WARNING + 판정 UNKNOWN: 카메라 고장·무응답)는 _look_for가 UNKNOWN_WARNING_LOOK으로 바꾼다
     # 관리자 호출은 시연용이다 (DEC-008): 실제 알림·기록이 없다
     # 관리자 음성(manager.wav, 팀 녹음)은 호출중(ALERT)에서 낸다. 완료(MANAGER)는 무음 (2026-12-05 팀 검토)
     OutState.ALERT: Look("BLOCKED", "관리자 호출중입니다.", "차량 근처에 대기해주세요.", action="call_admin",
@@ -132,6 +133,13 @@ DEFAULT_LOOKS: dict[OutState, Look] = {
     # 호출 완료: 사진도 요청 카드도 없이 상태 카드 하나 (곧 처음 화면으로 돌아간다)
     OutState.MANAGER: Look("BLOCKED", "관리자 호출 완료", "처음 화면으로 돌아갑니다."),
 }
+
+# 확인 불가 경고: 위저드 WARNING인데 분석 결과가 UNKNOWN (카메라 고장·무응답·시간 초과, 사진 없음).
+# 사람 감지와 같은 경고·재검사 흐름이다 (확인 불가 = 차단). 다음 분석에서 감지 또는 확인 불가면 관리자 호출이므로
+# "2회 확인 불가 시"라고 쓰지 않는다 (1차 확인 불가 -> 2차 감지도 호출). 음성은 하차 확인 안내(warning) 그대로
+UNKNOWN_WARNING_LOOK = Look("BLOCKED", "경고! 차량 내부를 확인할 수 없습니다!",
+                            "다시 확인되지 않으면 관리자가 호출됩니다. 모든 인원이 하차한 뒤에 버튼을 눌러주세요.",
+                            action="check_inside", voice="warning")
 
 # 단계와 무관한 안내 음성 (WizardInfo.announce, 확장이 낸다). 이름 -> make_voice 문구
 ANNOUNCE_VOICES = ("window_down", "window_up_exit")
@@ -296,6 +304,8 @@ class OutputFsm:
                 return inbound_look(w.plate)
             if self.state == OutState.STANDBY and w.reason == GREETING_REASON:
                 return GREETING_LOOK
+            if self.state == OutState.WARNING and v.kind == VerdictKind.UNKNOWN:
+                return UNKNOWN_WARNING_LOOK                     # 확인 불가 경고 (사유 문자열이 아니라 판정 종류로 가른다)
             return base
         if self.state == OutState.CHECKING and v.reason == "exit_count_wait":
             return Look(base.level, "하차 인원 확인 중입니다", "잠시만 기다려 주세요.", base.action, base.voice)
