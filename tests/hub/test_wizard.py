@@ -121,8 +121,8 @@ def test_e2_silent_node_loses_empty():
     assert i.step({"A": None}, 3.6) is None
     assert i.step(answers(4.0, B="empty", RGB="empty"), 4.0) is None   # A가 사람을 볼 수도 있으니 제한 시간까지 기다린다
     out = i.step(answers(TIMEOUT + 0.1, B="empty", RGB="empty"), TIMEOUT + 0.1)
-    # 2026-12-05: 한 대라도 정상이면 통과. 끊긴 A의 예전 empty는 쓰지 않았음이 사유에 남는다
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_A", ("A",))
+    # 끊긴 A의 예전 empty는 쓰지 않는다: B·RGB가 정상이어도 A를 확인하지 못했으니 확인 불가
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("A",))
 
 
 def test_e2_silent_node_can_answer_again():
@@ -160,11 +160,11 @@ def test_fault_not_overwritten_by_empty_after_recovery():
     i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
     assert i.step(answers(1.0, A="fault"), 1.0) is None                     # B 답 대기
     out = i.step({"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="empty")}, 1.5)
-    assert (out.kind, out.reason) == (K.EMPTY, "confirmed_without_A")      # A는 빼고 B로 통과 (2026-12-05)
+    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")        # B가 정상이어도 A가 fault면 확인 불가
     i = Inspection(("A", "B"), CID, 0.0, TIMEOUT)
     assert i.step(answers(1.0, A="fault"), 1.0) is None
     out = i.step({"A": Received(recovered, 1.5, 0.0), **answers(1.5, B="fault")}, 1.5)
-    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")        # 정상인 카메라가 없으면 확인 불가
+    assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")        # 정상인 카메라가 없어도 확인 불가
 
 
 def test_fault_can_still_become_occupied():
@@ -188,7 +188,7 @@ def test_no_new_empty_after_timeout():
     i.step(answers(1.0, A="empty", B="empty"), 1.0)
     late = answers(TIMEOUT + 0.1, A="empty", B="empty", RGB="empty")
     out = i.step(late, TIMEOUT + 0.1)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_RGB", ("RGB",))  # 늦은 RGB 답은 안 씀
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("RGB",))  # 늦은 RGB 답은 안 씀
 
 
 def test_occupied_still_accepted_after_timeout():
@@ -210,7 +210,7 @@ def test_i4_missing_node_is_unknown_after_timeout():
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     assert i.step(answers(TIMEOUT, A="empty", B="empty"), TIMEOUT) is None
     out = i.step(answers(TIMEOUT + 0.1, A="empty", B="empty"), TIMEOUT + 0.1)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_RGB", ("RGB",))
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_timeout", ("RGB",))
 
 
 def test_all_nodes_silent_is_unknown_after_timeout():
@@ -223,7 +223,7 @@ def test_all_nodes_silent_is_unknown_after_timeout():
 def test_fault_reported_when_all_answered():
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     out = i.step(answers(1.0, A="empty", B="fault", RGB="empty"), 1.0)
-    assert (out.kind, out.reason, out.unknown_nodes) == (K.EMPTY, "confirmed_without_B", ("B",))   # 2026-12-05
+    assert (out.kind, out.reason, out.unknown_nodes) == (K.UNKNOWN, "confirm_fault_B", ("B",))   # 나머지가 empty여도
 
 
 def test_all_faults_or_fault_and_silent_is_unknown():
@@ -236,8 +236,8 @@ def test_all_faults_or_fault_and_silent_is_unknown():
     assert (out.kind, out.reason) == (K.UNKNOWN, "confirm_fault_A")
 
 
-def test_partial_pass_still_waits_for_silent_node_that_may_see_person():
-    # 오류 카메라를 빼고 통과하더라도, 아직 답하지 않은 카메라는 제한 시간까지 기다린다: 늦게라도 사람을 보면 감지
+def test_fault_still_waits_for_silent_node_that_may_see_person():
+    # 오류 카메라가 있어도 아직 답하지 않은 카메라는 제한 시간까지 기다린다: 늦게라도 사람을 보면 확인 불가보다 사람 감지
     i = Inspection(NODES, CID, 0.0, TIMEOUT)
     assert i.step(answers(1.0, A="empty", B="fault"), 1.0) is None
     out = i.step(answers(5.0, A="empty", B="fault", RGB="occupied"), 5.0)
@@ -329,7 +329,7 @@ def test_analysis_fault_also_waits_full_three_seconds():
     assert w.step == S.ANALYZING                                     # 확인 불가도 3초 뒤에
     while w.step == S.ANALYZING:
         w.answer(A="fault", B="fault", RGB="fault")
-    assert w.t - start >= 3.0 - 1e-9 and w.step == S.SAFE                # 확인 불가는 통과 (2026-12-05)
+    assert w.t - start >= 3.0 - 1e-9 and w.step == S.WARNING             # 확인 불가는 경고 (차단)
 
 
 def test_m3_warning_exited_then_pass():
@@ -361,14 +361,18 @@ def test_m4_second_detection_calls_admin_demo_then_back_to_standby():
     assert (w.step, w.fsm.evidence_id, w.fsm.nodes_active) == (S.STANDBY, None, False)
 
 
-def test_one_camera_fault_others_empty_is_safe_not_unknown():
-    # 2026-12-05 팀 결정: 확인 불가가 잦아, 한 대라도 3초 동안 사람을 보지 않았으면 오류 카메라를 빼고 SAFE
+def test_one_camera_fault_others_empty_is_warning_not_safe():
+    # 미검출은 모든 카메라의 정상 결과가 있을 때만 (1204 최종 state). 고장 난 카메라만 사람을 볼 수 있는 자리였을 수 있다
+    # (v1.0-demo는 오류 카메라를 빼고 SAFE였다: confirmed_without_A)
     w = W()
     w.analyze(A="fault", B="empty", RGB="empty")
-    assert (w.step, w.v.wizard.reason, w.v.kind) == (S.SAFE, "confirmed_without_A", K.EMPTY)
+    assert (w.step, w.v.wizard.reason, w.v.kind) == (S.WARNING, "confirm_fault_A", K.UNKNOWN)
+    assert w.v.wizard.unknown_nodes == ("A",) and w.v.wizard.occupied_nodes == ()
+    assert w.fsm.evidence_id is None                                 # 사람을 본 것이 아니므로 감지 사진 없음
+    assert w.v.wizard.actions == ("exited",) and not w.v.safe
     w = W()
     w.analyze(A="empty", B="fault", RGB="fault")                     # 한 대만 정상이어도
-    assert (w.step, w.v.wizard.reason) == (S.SAFE, "confirmed_without_B_RGB")
+    assert (w.step, w.v.wizard.reason) == (S.WARNING, "confirm_fault_B")
     w = W()
     w.analyze(A="fault", B="occupied", RGB="empty")                  # 사람이 보이면 그대로 감지
     assert w.step == S.WARNING
@@ -786,36 +790,66 @@ def test_manager_has_no_evidence():
     assert w.step == S.MANAGER and w.fsm.evidence_id is None                         # 호출 완료: 사진 없음
 
 
-# 확인 불가(fault·무응답·시간 초과)는 통과로 처리한다 (2026-12-05 팀 결정, 시연용 임의 수정)
-def test_unknown_all_cameras_fault_goes_safe():
+# 확인 불가(fault·무응답·시간 초과)는 차단: 사람 감지와 같은 경고·재검사 흐름 (v1.0-demo의 '확인 불가 -> SAFE'를 되돌림)
+def test_unknown_all_cameras_fault_goes_warning():
     w = W()
     w.analyze(A="fault", B="fault", RGB="fault")
-    assert (w.step, w.v.kind, w.v.wizard.reason) == (S.SAFE, K.EMPTY, "confirmed_without_A_B_RGB")
-    assert w.v.wizard.failures == 0
+    assert (w.step, w.v.kind, w.v.wizard.reason) == (S.WARNING, K.UNKNOWN, "confirm_fault_A")
+    assert w.v.wizard.failures == 1 and not w.v.safe and w.fsm.evidence_id is None
 
 
-def test_unknown_silent_cameras_go_safe_after_timeout():
+def test_unknown_silent_cameras_go_warning_after_timeout():
     w = W()
     start = w.t
     w.press("analyze")
     w.wait(TIMEOUT - 0.4)
     assert w.step == S.ANALYZING                                     # 늦게라도 사람을 볼 수 있으니 제한 시간까지 기다린다
     w.wait(0.8)
-    assert (w.step, w.v.wizard.reason) == (S.SAFE, "confirmed_without_A_B_RGB")
+    assert (w.step, w.v.kind, w.v.wizard.reason) == (S.WARNING, K.UNKNOWN, "confirm_timeout")
     assert w.t - start > TIMEOUT
 
 
-def test_unknown_goes_safe_but_person_still_wins():
+def test_unknown_warning_waits_for_input_like_person_warning():
+    w = W()
+    w.analyze(A="fault", B="empty", RGB="empty")
+    w.wait(60.0)
+    assert (w.step, w.v.wizard.reason) == (S.WARNING, "confirm_fault_A")   # 무조작이어도 대기로 돌아가지 않는다
+
+
+def test_second_unknown_calls_admin():
+    w = W()
+    w.analyze(A="fault", B="fault", RGB="fault")                     # 1차 확인 불가
+    w.wait(3.2)
+    w.analyze("exited", A="empty", B="fault", RGB="empty")           # 2차 확인 불가
+    assert (w.step, w.v.wizard.reason, w.v.wizard.failures) == (S.ALERT, "retries_exhausted", 2)
+    assert w.v.kind == K.UNKNOWN and not w.v.safe and w.fsm.evidence_id is None
+
+
+def test_unknown_and_person_count_toward_the_same_retries():
     w = W()
     w.analyze(A="empty", B="occupied", RGB="empty")                  # 1차 감지
-    assert w.step == S.WARNING
     w.wait(3.2)
-    w.analyze("exited", A="fault", B="fault", RGB="fault")           # 2차 확인 불가 -> SAFE
-    assert (w.step, w.v.wizard.failures) == (S.SAFE, 0)
+    w.analyze("exited", A="fault", B="fault", RGB="fault")           # 2차 확인 불가 -> 관리자 호출
+    assert (w.step, w.v.wizard.failures) == (S.ALERT, 2)
     w = W()
-    w.analyze(A="fault", B="occupied", RGB="fault")                  # 사람이 보이면 그대로 감지
-    assert w.step == S.WARNING
+    w.analyze(A="fault", B="empty", RGB="empty")                     # 1차 확인 불가
+    w.wait(3.2)
+    w.analyze("exited", A="empty", B="occupied", RGB="empty")        # 2차 감지 -> 관리자 호출, 감지 사진
+    assert (w.step, w.v.kind, w.fsm.evidence_id) == (S.ALERT, K.OCCUPIED, CID + 1)
 
+
+def test_unknown_then_all_clear_is_safe():
+    w = W()
+    w.analyze(A="fault", B="empty", RGB="empty")                     # 1차 확인 불가
+    w.wait(3.2)
+    w.analyze("exited", **ALL_EMPTY)                                 # 2차에서 모든 카메라 정상 미검출
+    assert (w.step, w.v.wizard.failures, w.v.kind) == (S.SAFE, 0, K.EMPTY)
+
+
+def test_person_still_wins_over_fault():
+    w = W()
+    w.analyze(A="fault", B="occupied", RGB="fault")                  # 사람이 보이면 확인 불가보다 사람 감지
+    assert (w.step, w.v.kind, w.v.wizard.reason) == (S.WARNING, K.OCCUPIED, "person_B")
 
 
 # ---- 적외선 조명 (ESP32) 확인 대기 (2026-12-07) ----

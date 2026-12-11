@@ -113,12 +113,12 @@ def test_sos_after_pass_does_not_reopen_old_inspection():
 
 
 def test_unknown_outcome_keeps_no_evidence_even_after_sos():
-    # Gemini R2-1 경로 B: 확인 불가(시간 초과)로 끝나면 사진을 두지 않는다 (확인 불가는 통과, 2026-12-05). SOS 뒤에도 마찬가지
+    # Gemini R2-1 경로 B: 확인 불가(시간 초과)로 끝나면 사진을 두지 않는다 (사람을 본 것이 아니므로). SOS 뒤에도 마찬가지
     w = _started()
     w.handle("analyze", w.token, 1.0)
     assert w.evidence_id == CID
     w.step(_live(), {"A": None}, 9.5)
-    assert (w.current, w.evidence_id) == (S.SAFE, None)
+    assert (w.current, w.evidence_id) == (S.WARNING, None)        # 확인 불가 경고: 사진 없음
     w.handle("sos", None, 9.7)
     assert (w.current, w.evidence_id) == (S.ALERT, None)
 
