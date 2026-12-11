@@ -57,7 +57,7 @@ class WizardInfo:
     step: WizardStep
     token: int
     permit: bool                       # INBOUND에서 차량 번호 입력을 마친 뒤(inbound_go)에만 True
-    failures: int                      # 이번 세션에서 사람 감지로 끝난 분석 횟수 (SAFE·리셋에서 0. 확인 불가는 시연용으로 SAFE)
+    failures: int                      # 이번 세션에서 사람 감지 또는 확인 불가로 끝난 분석 횟수 (SAFE·리셋에서 0)
     max_retries: int                   # failures가 이 값에 닿으면 ALERT (현장 2 = 1차 경고 뒤 재분석 1회)
     reason: str                        # 예: standby, welcome, analyzing, confirmed, plate_input, inbound_go, person_A,
                                        #     confirm_timeout, retries_exhausted, sos, manager
